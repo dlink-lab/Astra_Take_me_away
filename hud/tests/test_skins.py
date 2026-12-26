@@ -7,7 +7,6 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skins import DEFAULT_SKIN, SKINS, hud_theme, motion_cells, read_preferences, write_preferences
-from widget import Widget
 
 
 class SkinTests(unittest.TestCase):
@@ -116,6 +115,110 @@ class SkinTests(unittest.TestCase):
             self.assertFalse(read_preferences(p)['minimal'])
             self.assertEqual(read_preferences(p)['view_mode'], 'expanded')
 
+    def test_v129_display_options_language_and_position_size_persist_and_sanitize(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder) / 'ui-settings.json'
+            display = dict(
+                full=['timing', 'cost'],
+                mini=['pace'],
+                card=['rounds'],
+                limit=4,
+                rate_mode='total',
+                wait_style='ring',
+                dragon_motion=False,
+                dragon_ink='#28243D',
+                trend_color='#ABCDEF',
+                wrench_color='theme',
+                ring_color='#12AB34',
+                phrases=dict(normal='按计划用', abundant='速冲'),
+            )
+            write_preferences(
+                p, 'obsidian', False, False, pin=True, position=[-420, 180], scale=1.25,
+                view_mode='expanded', position_size=[348, 608], display=display, language='en',
+            )
+            # 后续只改主题与缩放时，不传 display / language 也必须保留已有设置
+            write_preferences(p, 'frosted', False, False, pin=True, position=[-420, 180],
+                              scale=1.5, view_mode='expanded', position_size=[348, 608])
+            saved = read_preferences(p)
+            self.assertEqual(saved['language'], 'en')
+            self.assertEqual(saved['position_size'], [348, 608])
+            self.assertEqual(
+                saved['display'],
+                dict(
+                    full=['timing', 'cost'],
+                    mini=['pace'],
+                    card=['rounds'],
+                    limit=4,
+                    rate_mode='total',
+                    wait_style='ring',
+                    dragon_motion=False,
+                    dragon_ink='#28243d',
+                    trend_color='#abcdef',
+                    wrench_color='theme',
+                    ring_color='#12ab34',
+                    phrases=dict(normal='按计划用', abundant='速冲'),
+                ),
+            )
+
+            # 非法枚举、线稿色填 theme、无坐标时的尺寸及非法语言均应被过滤回默认安全值
+            p.write_text(json.dumps(dict(
+                skin='obsidian',
+                language='fr',
+                position=None,
+                position_size=[348, 608],
+                display=dict(
+                    rate_mode='bogus',
+                    wait_style='dragon',
+                    dragon_motion='no',
+                    dragon_ink='theme',
+                    wrench_color='#12345g',
+                    ring_color=123,
+                ),
+            )), encoding='utf-8')
+            cleaned = read_preferences(p)
+            self.assertNotIn('language', cleaned)
+            self.assertNotIn('position_size', cleaned)
+            for omitted in ('rate_mode', 'wait_style', 'dragon_motion', 'dragon_ink', 'wrench_color', 'ring_color'):
+                self.assertNotIn(omitted, cleaned['display'])
+
+
+class QtViewModeStateTests(unittest.TestCase):
+    def test_qt_view_modes_preserve_bound_chat_telemetry_and_display_options(self):
+        import importlib.util
+        if not importlib.util.find_spec('PySide6'):
+            self.skipTest('PySide6 not installed')
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication
+        from hud_qt import QtHUDWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            w = QtHUDWindow(home=root / 'home', data=root / 'data', start_services=False)
+            try:
+                sentinel = object()
+                w.thread = 'retained-chat'
+                w.tail = sentinel
+                w.rate = 42.2
+                w.display_options['wait_style'] = 'timer'
+                w.display_options['rate_mode'] = 'total'
+                for mode in ('compact', 'floating', 'auto', 'expanded'):
+                    w.set_view_mode(mode)
+                    self.assertEqual(w.view_mode, mode)
+                    self.assertEqual(w.thread, 'retained-chat')
+                    self.assertIs(w.tail, sentinel)
+                    self.assertEqual(w.rate, 42.2)
+                reloaded = read_preferences(w.preferences_path)
+                self.assertEqual(reloaded['display'].get('wait_style'), 'timer')
+                self.assertEqual(reloaded['display'].get('rate_mode'), 'total')
+            finally:
+                w.meter.db.close()
+                w.close()
+                w.deleteLater()
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+class TkMotionTests(unittest.TestCase):
     def test_final_speed_stays_still_and_running_motion_does_not_change_rate(self):
         self.assertEqual(motion_cells(50, False, False, 0), motion_cells(50, False, False, 10))
         self.assertNotEqual(motion_cells(50, True, False, 0), motion_cells(50, True, False, 0.2))
@@ -128,6 +231,7 @@ class SkinTests(unittest.TestCase):
         self.assertNotEqual(motion_cells(None, False, True, 0), motion_cells(None, False, True, 1))
 
     def test_modes_do_not_change_bound_chat_or_telemetry(self):
+        from tk_hud import Widget
         w = Widget.__new__(Widget)
         w.minimal = False
         w.minimal_var = Mock()

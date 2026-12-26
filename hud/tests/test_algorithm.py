@@ -4,7 +4,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from telemetry import SessionTelemetry
 from rate_filter import StableRate
-from test_telemetry import start,raw,snap,end,amount,obj
+from hud_fixtures import amount, end, obj, raw, snap, start
 
 class AlgorithmTests(unittest.TestCase):
     def setUp(self):self.t=SessionTelemetry('unused','s1')

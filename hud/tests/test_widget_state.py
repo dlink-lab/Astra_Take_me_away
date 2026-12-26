@@ -8,20 +8,14 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from widget import Widget, snapshot_caption
+from runtime import RuntimeEngine, snapshot_caption
 from widget_control import WidgetRequests
 
 A='00000001-0000-7000-8000-000000000001'
 B='00000002-0000-7000-8000-000000000002'
-class Root:
-    def __init__(self):self.hidden=0;self.scheduled=[]
-    def after(self,*args):self.scheduled.append(args)
-    def withdraw(self):self.hidden+=1
-    def deiconify(self):pass
 
 class WidgetStateTests(unittest.TestCase):
     def test_live_initialization_does_not_open_report_database(self):
-        from widget import RuntimeEngine
         with tempfile.TemporaryDirectory() as folder:
             w = RuntimeEngine()
             root = Path(folder)
@@ -61,15 +55,15 @@ class WidgetStateTests(unittest.TestCase):
         w.last_quota_observation = None
         w.tail = SimpleNamespace(rate_limits_at=at, rate_limits=dict(
             primary=dict(window_minutes=10080, used_percent=18, resets_at=at+86400)))
-        with patch('widget.time.time', return_value=at+25):
+        with patch('runtime.time.time', return_value=at+25):
             w.refresh_official()
             self.assertEqual(w.quota_caption, '本地快照 · 14:09:14')
         w.tail.rate_limits_at = at-10
-        with patch('widget.time.time', return_value=at+3600):
+        with patch('runtime.time.time', return_value=at+3600):
             w.refresh_official()
             self.assertEqual(w.quota_caption, '本地快照 · 14:09:14')
         self.assertEqual(snapshot_caption(at, at+86400), '本地快照 · 12-21 14:09:14')
-        with patch('widget.time.time', return_value=at+86401):
+        with patch('runtime.time.time', return_value=at+86401):
             w.refresh_official()
             self.assertEqual(w.quota_caption, '等待快照')
 
@@ -102,14 +96,13 @@ class WidgetStateTests(unittest.TestCase):
         self.assertIsNone(w.confirmed_thread)
 
     def widget(self):
-        w=Widget.__new__(Widget)
+        w=RuntimeEngine()
         w.composer_clicked=False
-        w.root=Root();w.q=queue.Queue();w.epoch=2;w.tails={};w.tail=None
+        w._ui_hide=Mock(wraps=w._ui_hide);w.q=queue.Queue();w.epoch=2;w.tails={};w.tail=None
         w.current_view=None;w.last_composer_reading=None;w.reconnecting_thread=None
         w.follow=True;w.confirmed_thread=B;w.loading=True;w.error=None
         w.selector=None;w.app_active=True
         w.drag_end=Mock()
-        w.show_overlay=lambda:setattr(w,'visible',True)
         w.draw=lambda:None;w.accept_tail=lambda tail:setattr(w,'tail',tail)
         return w
 
@@ -167,10 +160,10 @@ class WidgetStateTests(unittest.TestCase):
         w.accept_ipc(dict(connected=False, ids=[]))
         w.sync_performance = Mock()
         tail = SimpleNamespace(session=A, turn='t1', last_exact=None, totals={'total_tokens':100})
-        Widget.accept_tail(w, tail)
+        RuntimeEngine.accept_tail(w, tail)
         self.assertEqual(w.composer_readout(snap), ('25.0 tok/s', '', True))
         tail.totals['total_tokens'] = 160
-        Widget.accept_tail(w, tail)
+        RuntimeEngine.accept_tail(w, tail)
         snap['session']['total_text'] = '160'
         self.assertEqual(w.composer_readout(snap), ('25.0 tok/s', '', False))
     def test_mcp_reuses_widget_across_data_directories_and_receives_its_pid(self):
@@ -195,20 +188,20 @@ class WidgetStateTests(unittest.TestCase):
         self.assertIsNone(w.confirmed_thread)
         w.bind.assert_called_once_with(B)
     def test_late_previous_chat_load_cannot_replace_new_chat(self):
-        w=self.widget();w.q.put(('loaded',(1,A,'old')));w.q.put(('loaded',(2,B,'new')));w.pump()
+        w=self.widget();w.q.put(('loaded',(1,A,'old')));w.q.put(('loaded',(2,B,'new')));w.pump_queue()
         self.assertEqual(w.tail,'new');self.assertFalse(w.loading);self.assertNotIn(A,w.tails)
     def test_catalog_results_from_previous_account_cannot_restore_stale_sessions(self):
         w=self.widget();w.catalog_cache=object();w.sessions=[];w.catalog_busy=True;w.notice=None
         previous=object()
         w.q.put(('catalog_event',(previous,'catalog',[dict(id=A,files=[])])))
         w.q.put(('catalog_event',(previous,'catalog_done',None)))
-        w.pump()
+        w.pump_queue()
         self.assertEqual(w.sessions,[]);self.assertTrue(w.catalog_busy)
     def test_loaded_data_stays_hidden_until_current_route_is_confirmed(self):
-        w=self.widget();w.confirmed_thread=None;w.q.put(('loaded',(2,B,'new')));w.pump()
+        w=self.widget();w.confirmed_thread=None;w.q.put(('loaded',(2,B,'new')));w.pump_queue()
         self.assertTrue(w.loading);self.assertEqual(w.tail,'new')
     def test_late_poll_and_error_do_not_pollute_new_chat(self):
-        w=self.widget();w.q.put(('polled',(1,'old')));w.q.put(('load_error',(1,'old failure')));w.pump()
+        w=self.widget();w.q.put(('polled',(1,'old')));w.q.put(('load_error',(1,'old failure')));w.pump_queue()
         self.assertIsNone(w.tail);self.assertIsNone(w.error)
     def test_unique_document_confirms_second_frame_but_alias_and_conflict_wait(self):
         for title, connected, ids, immediate in [('乙', False, [], True), ('乙', True, [], False),
@@ -254,13 +247,13 @@ class WidgetStateTests(unittest.TestCase):
         data=dict(frames=[frame],foreground_pid=123)
         w.accept_frames(data);self.assertTrue(w.loading);self.assertEqual(w.load_target,A)
         w.proposed_at-=.3;w.accept_frames(data)
-        self.assertEqual(w.load_target,B);self.assertEqual(w.root.hidden,0);self.assertTrue(w.visible)
+        self.assertEqual(w.load_target,B);w._ui_hide.assert_not_called();self.assertTrue(w.visible)
     def test_same_process_two_native_windows_use_foreground_handle(self):
         w=self.widget();w.sessions=[];w.ipc=dict(connected=False,ids=[]);w.visible=True
         w.host=dict(hwnd=98);w.manual=True;w.follow=False;w.position=lambda frame:None
         frames=[dict(is_codex=True,pid=123,hwnd=h) for h in (98,99)]
         w.accept_frames(dict(frames=frames,foreground_pid=123,foreground_hwnd=99))
-        self.assertEqual(w.host['hwnd'],99);self.assertFalse(w.manual);self.assertEqual(w.root.hidden,0)
+        self.assertEqual(w.host['hwnd'],99);self.assertFalse(w.manual);w._ui_hide.assert_not_called()
     def test_hidden_startup_resolves_sole_host_when_widget_has_focus(self):
         w=self.widget();w.sessions=[];w.ipc=dict(connected=False,ids=[]);w.visible=False
         w.host=None;w.manual=False;w.follow=False;w.position=lambda frame:None
@@ -337,7 +330,7 @@ class WidgetStateTests(unittest.TestCase):
         w=self.widget();w.views={('old',):A};w.tails={A:'old'};w.sessions=[dict(id=A)]
         w.follow=False;panel=Mock();w.selector=panel
         w.windows=[dict(remaining_percent=99)];w.meter=SimpleNamespace(home=Path('unused'))
-        with patch('widget.threading.Thread') as worker:w.reset_account()
+        with patch('runtime.threading.Thread') as worker:w.reset_account()
         self.assertEqual(w.epoch,3);self.assertEqual(w.views,{});self.assertEqual(w.windows,[])
         self.assertIsNone(w.tail);self.assertIsNone(w.thread);self.assertTrue(w.loading)
         self.assertEqual(w.ipc['ids'],[]);worker.return_value.start.assert_called_once()
@@ -354,18 +347,99 @@ class WidgetStateTests(unittest.TestCase):
         w.visible=True;w.host=dict(hwnd=99);w.position=lambda frame:None;w.bind=Mock()
         frame=dict(is_codex=True,pid=123,hwnd=99)
         data=dict(frames=[frame],foreground_pid=123,foreground_hwnd=99)
-        with patch('widget.time.monotonic',return_value=9):w.accept_frames(data)
+        with patch('runtime.time.monotonic',return_value=9):w.accept_frames(data)
         w.bind.assert_not_called()
-        with patch('widget.time.monotonic',return_value=10):w.accept_frames(data)
+        with patch('runtime.time.monotonic',return_value=10):w.accept_frames(data)
         w.bind.assert_called_once_with(A,manual=True)
     def test_selecting_loaded_thread_closes_picker_and_clears_route_loading(self):
         w=self.widget();w.load_target=A;w.tail='loaded';panel=Mock();w.selector=panel
         w.bind(A,manual=True)
         self.assertFalse(w.follow);self.assertFalse(w.loading);self.assertIsNone(w.selector)
         self.assertEqual(w.tail,'loaded');panel.destroy.assert_called_once()
+
+
+class QtPickerTests(unittest.TestCase):
+    def test_qt_picker_reorders_safely_filters_empty_queries_and_closes_on_account_reset(self):
+        import importlib.util
+        if not importlib.util.find_spec('PySide6'):
+            self.skipTest('PySide6 not installed')
+        from PySide6.QtCore import QEvent, QLocale, Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from hud_qt import QtHUDWindow
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch('ui_language.QLocale.system', return_value=QLocale('zh_CN')):
+                w = QtHUDWindow(home=root / 'home', data=root / 'data', start_services=False)
+            try:
+                w.sessions = [dict(id=A, name='甲对话'), dict(id=B, name='乙对话')]
+                w.thread = A
+                w.follow = True
+                w.show_overlay()
+                app.processEvents()
+
+                # 打开后即便后台目录重排，点击首项仍按该行锁定的会话 ID 绑定
+                w.choose()
+                picker = w.selector
+                self.assertIsNotNone(picker)
+                self.assertEqual(picker._list.count(), 2)
+                self.assertIn('当前', picker._list.item(0).text())
+                w.sessions = [dict(id=B, name='乙对话'), dict(id=A, name='甲对话')]
+                with patch.object(w, 'bind') as bind:
+                    picker._pick_item(picker._list.item(0))
+                    app.processEvents()
+                    bind.assert_called_once_with(A, manual=True)
+                self.assertIsNone(w.selector)
+
+                # 搜索无匹配时占位项不可选中，目录突发新增也不会被空项误点选中
+                w.follow = False
+                w.choose()
+                picker = w.selector
+                self.assertIn('恢复自动跟随', picker._follow_btn.text())
+                picker._search.setText('不存在的标题')
+                app.processEvents()
+                self.assertEqual(picker._list.count(), 1)
+                empty_item = picker._list.item(0)
+                self.assertEqual(empty_item.flags(), Qt.NoItemFlags)
+                w.sessions.append(dict(id='00000003-0000-7000-8000-000000000003', name='新会话'))
+                with patch.object(w, 'bind') as bind:
+                    picker._pick_item(empty_item)
+                    app.processEvents()
+                    bind.assert_not_called()
+                QTest.keyClick(picker, Qt.Key_Escape)
+                app.processEvents()
+                self.assertIsNone(w.selector)
+
+                # 切换账号重置状态时自动关闭正在打开的 Qt 对话选择器
+                w.choose()
+                self.assertIsNotNone(w.selector)
+                with patch('runtime.threading.Thread'):
+                    w.reset_account()
+                app.processEvents()
+                self.assertIsNone(w.selector)
+                self.assertTrue(w.follow)
+            finally:
+                w._ui_close_selector()
+                w.meter.db.close()
+                w.close()
+                w.deleteLater()
+                app.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+class TkPickerTests(unittest.TestCase):
+    def widget(self):
+        from tk_hud import Widget
+        w = Widget.__new__(Widget)
+        w.root = Mock()
+        w.show_overlay = Mock()
+        w.selector = None
+        return w
+
     def test_picker_uses_displayed_ids_after_catalog_reorders(self):
         w=self.widget();w.sessions=[dict(id=A,name='甲'),dict(id=B,name='乙')];w.bind=Mock()
-        with patch('widget.tk.Toplevel') as panel,patch('widget.tk.Label'),patch('widget.ttk.Combobox') as combo,patch('widget.ttk.Button') as button:
+        with patch('tk_hud.tk.Toplevel') as panel,patch('tk_hud.tk.Label'),patch('tk_hud.ttk.Combobox') as combo,patch('tk_hud.ttk.Button') as button:
             combo.return_value.current.return_value=0
             w.choose()
             panel.return_value.transient.assert_called_once_with(w.root)
@@ -375,7 +449,7 @@ class WidgetStateTests(unittest.TestCase):
             w.bind.assert_called_once_with(A,manual=True)
     def test_empty_picker_cannot_select_newly_discovered_thread(self):
         w=self.widget();w.sessions=[];w.bind=Mock()
-        with patch('widget.tk.Toplevel'),patch('widget.tk.Label'),patch('widget.ttk.Combobox') as combo,patch('widget.ttk.Button') as button:
+        with patch('tk_hud.tk.Toplevel'),patch('tk_hud.tk.Label'),patch('tk_hud.ttk.Combobox') as combo,patch('tk_hud.ttk.Button') as button:
             combo.return_value.current.return_value=-1
             w.choose();w.sessions=[dict(id=A,name='甲')]
             button.call_args.kwargs['command']()

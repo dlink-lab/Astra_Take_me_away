@@ -86,7 +86,9 @@ class DetectionTests(unittest.TestCase):
         import {EventEmitter} from 'node:events';
         import {PassThrough} from 'node:stream';
         const calls = {};
-        cp.spawn = () => {
+        const commands = [];
+        cp.spawn = (file, argv) => {
+            commands.push(argv);
             const child = new EventEmitter();
             child.stdin = new PassThrough();
             child.stdout = new PassThrough();
@@ -96,6 +98,8 @@ class DetectionTests(unittest.TestCase):
                 const n = Number(prompt.split(' ')[1]);
                 calls[prompt] = (calls[prompt] || 0) + 1;
                 const error = process.env.SCENARIO === 'denied' ? 'invalid_prompt' :
+                    process.env.SCENARIO === 'permanent' ? (n === 328 ? 'status 401' :
+                    n === 303 ? 'status 403' : 'unknown configuration field') :
                     process.env.SCENARIO === 'blocked' ? (n === 328 ? 'model_not_found' :
                     n === 303 ? 'status 429' : 'invalid_prompt') :
                     n === 298 && calls[prompt] === 1 ? 'invalid_prompt' : '';
@@ -111,7 +115,7 @@ class DetectionTests(unittest.TestCase):
         };
         syncBuiltinESMExports();
         await import('./fpd.js');
-        console.error('calls='+JSON.stringify(calls));
+        console.error('trace='+JSON.stringify({calls,commands}));
         """
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
@@ -125,14 +129,30 @@ class DetectionTests(unittest.TestCase):
                 args = spawn.call_args.args[0]
                 env = spawn.call_args.kwargs['env']
             try:
-                for scenario in ('recover','blocked','denied'):
+                # 覆盖两代 CLI 在实际 Node 子进程边界收到的参数，包含补测进程。
+                for scenario, counts, native in (
+                    ('recover', (1,1,2), True), ('blocked', (1,1,2), False),
+                    ('denied', (2,2,2), False), ('permanent', (1,1,1), True),
+                ):
                     result = subprocess.run([str(NODE),'--input-type=module','-e',script,'--',*args[1:]],
-                                            cwd=CLI.parent,env=dict(env, SCENARIO=scenario),
+                                            cwd=CLI.parent,env=dict(env, SCENARIO=scenario, ASTRA_NATIVE_OPTIONS=str(int(native))),
                                             capture_output=True,timeout=20)
-                    self.assertIn(b'calls=',result.stderr,result.stderr[:500])
-                    calls = json.loads(result.stderr.split(b'calls=')[-1])
-                    counts = (2,2,2) if scenario == 'denied' else (1,1,2)
-                    self.assertEqual(calls,dict(zip(prompts,counts)))
+                    self.assertIn(b'trace=',result.stderr,result.stderr[:500])
+                    trace = json.loads(result.stderr.split(b'trace=')[-1])
+                    self.assertEqual(trace['calls'], dict(zip(prompts,counts)), scenario)
+                    self.assertEqual(len(trace['commands']), sum(counts))
+                    for argv in trace['commands']:
+                        self.assertEqual(argv[argv.index('--model')+1], TARGET)
+                        self.assertEqual(argv[argv.index('--sandbox')+1], 'read-only')
+                        for flag in ('--strict-config', '--ignore-user-config', '--no-subagents',
+                                     'features.shell_tool=false', 'features.plugins=false', 'project_doc_max_bytes=0'):
+                            self.assertIn(flag, argv)
+                        for flag, key, value in (('--web-search','web_search','disabled'),
+                                                 ('--effort','model_reasoning_effort','xhigh')):
+                            self.assertEqual(flag in argv, native)
+                            self.assertEqual(f'{key}="{value}"' in argv, not native)
+                            if native:
+                                self.assertEqual(argv[argv.index(flag)+1], value)
                     one = json.loads(result.stdout)['rounds'][0]
                     self.assertEqual([q['prompt'] for q in one['challenges']],prompts)
                     outcome = '成功' if scenario == 'recover' else '再次被拒'

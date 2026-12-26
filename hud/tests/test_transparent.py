@@ -2,7 +2,7 @@ from pathlib import Path
 import sys
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from transparent import KEY,palette,contrast,background_color,sample_points,content_height
+from transparent import KEY,palette,contrast,background_color,sample_points
 
 class TransparentThemeTests(unittest.TestCase):
     def test_approved_dark_and_light_foregrounds_are_exact_inversions(self):
@@ -26,11 +26,5 @@ class TransparentThemeTests(unittest.TestCase):
         for x,y in points:
             self.assertTrue(x<-200+16 or x>-200+328)
             self.assertTrue(438<y<560)
-
-    def test_missing_quota_compacts_body_without_compacting_throughput(self):
-        self.assertEqual(content_height(False,[]),235)
-        self.assertEqual(content_height(False,[{}]),235)
-        self.assertEqual(content_height(False,[{},{}]),256)
-        self.assertEqual(content_height(True,[{}]),114)
 
 if __name__=='__main__':unittest.main()

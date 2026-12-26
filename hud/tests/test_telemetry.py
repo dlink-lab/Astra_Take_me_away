@@ -1,4 +1,3 @@
-from datetime import datetime,timezone
 import json
 from pathlib import Path
 import sys
@@ -6,13 +5,8 @@ import tempfile
 import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from telemetry import SessionTelemetry,usage
+from hud_fixtures import BASE_TIME, amount, end, obj, raw, snap, start
 
-def obj(typ,p,second=0):return dict(type=typ,payload=p,timestamp=f'2026-10-24T00:00:{second:02}Z')
-def amount(i=100,o=20,c=50,r=5):return dict(input_tokens=i,output_tokens=o,cached_input_tokens=c,reasoning_output_tokens=r,total_tokens=i+o)
-def start(turn='t1',s=0):return obj('event_msg',dict(type='task_started',turn_id=turn),s)
-def raw(rid='r1',turn='t1',thread='s1',s=1,a=None):return obj('token_usage_record',dict(thread_id=thread,turn_id=turn,response_id=rid,usage=a or amount()),s)
-def snap(a=None,s=2):return obj('event_msg',dict(type='token_count',info=dict(total_token_usage=a or amount(),last_token_usage=amount())),s)
-def end(turn='t1',ms=10000,s=10,error=None):return obj('event_msg',dict(type='task_complete',turn_id=turn,duration_ms=ms,error=error),s)
 
 class TelemetryTests(unittest.TestCase):
     def setUp(self):self.t=SessionTelemetry(Path('unused'),'s1')
@@ -41,7 +35,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(perf['kind'],'completed_turn');self.assertIsNone(perf['generation_tokens_per_second'])
     def test_running_value_is_explicit_lower_bound(self):
         for row in [start(),raw(a=amount(100,80))]:self.t.consume(row)
-        now=datetime(2026,10,24,tzinfo=timezone.utc).timestamp()+20
+        now=BASE_TIME.timestamp()+20
         perf=self.t.performance(now);self.assertEqual(perf['tokens_per_second'],4)
         self.assertEqual(perf['kind'],'recorded_lower_bound')
     def test_missing_duration_not_guessed(self):

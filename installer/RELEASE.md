@@ -8,7 +8,7 @@
 conda env create -f environment.yml
 ./tools/prepare-dubias.ps1
 conda run -n codex-usage-astra python tools/prepare-context.py
-conda run --no-capture-output -n codex-usage-astra python -m unittest discover -s hud/tests -q
+conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py
 conda run --no-capture-output -n codex-usage-astra python hud/widget.py --backend qt --demo --home .data/demo-home --data .data/demo-ui
 ```
 
@@ -19,6 +19,24 @@ conda run --no-capture-output -n codex-usage-astra python hud/widget.py --backen
 v1.1.0 的 [源码入口](../hud/widget.py) 按需加载 [Tk](../hud/tk_hud.py)，[运行时](../hud/runtime.py) 与 [Qt 浮窗](../hud/hud_qt.py) 可独立加载。正式包仅含 Qt。修改渲染时实际操作折叠、缩放、费用明细、上下文与指纹页。演示模式不启动抽检，也不写抽检配置。验证自动抽检时用隔离目录和模拟请求，覆盖每日首轮（含续聊、跨日、重启和同轮去重）、新对话首轮与随机 20%、自动和手动每批并发 3 次、仅被拒的组换语言补测一次、停止后回收子进程、部分样本与低置信度黄灯、关闭后重启和换号停用。
 
 更新[离线基准](../hud/rate_card.py)时，分别核对[企业美元费率](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing)和[速度倍率](https://learn.chatgpt.com/docs/pricing.md)，同步日期与使用说明。检查初次离线、已有缓存与未知型号，缺价时应提示待定价。
+
+### 日常回归
+
+[统一入口](../tools/run_tests.py)默认发现 `hud/tests` 下全部单元测试，不安装软件。保留 `python -m unittest discover -s hud/tests -q` 作为等价的原生入口。指定 `--group` 可分组运行，重复指定时同一文件只跑一次。使用 `-v` 查看用例名和跳过原因。
+
+| 分组 | 覆盖范围 |
+| --- | --- |
+| `ui` | 真实 Qt 四视图、点击和绘制、定位、主题、缩放，另含 Tk 源码兼容 |
+| `fingerprint` | 模型面板、轮次、Dubias 与 ModelBank、自动抽检和额度守护 |
+| `telemetry` | 账号、索引、日志、时序、费用、上下文、历史与 MCP |
+| `runtime` | 采集和读取恢复、进程、会话路由与窗口状态 |
+| `update` | 清单验签、版本排序、下载与更新提示所在的 Qt 面板 |
+
+```powershell
+conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py --group runtime --group telemetry
+```
+
+新增测试文件时同步核对分组。共享事件和模拟价格用 [hud_fixtures.py](../hud/tests/hud_fixtures.py)，测试签名和相对版本用 [release_fixtures.py](../hud/tests/release_fixtures.py)。仅替换失效入口或失效断言，先查现用调用方及等价覆盖。固定日志日期、历史客户端参数、旧设置迁移和跨位数排序可保留有意义的历史值。禁止用真实 API 或用户资料补齐离线用例。
 
 ### 窗口采集回归
 
@@ -56,7 +74,7 @@ Copy-Item -LiteralPath ./tools/hooks/pre-push -Destination $hook -ErrorAction St
 3. 每次发布同步修改 [release.py](../hud/release.py)、[plugin.json](../hud/plugin.json)、[兼容清单](../hud/.codex-plugin/plugin.json) 的版本及 README。运行单测和本地打包。打包脚本校验两个清单与公钥，构建不会联网发布。
 
 ```powershell
-conda run --no-capture-output -n codex-usage-astra python -m unittest discover -s hud/tests -q
+conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py
 conda run --no-capture-output -n codex-usage-astra python installer/build.py
 ```
 
@@ -64,13 +82,26 @@ conda run --no-capture-output -n codex-usage-astra python installer/build.py
 
 ## 本地回归
 
-在无旧测试安装和测试资料的干净环境执行。0.9.9 和 1.0.0 是同一份当前源码构建的测试版本号，验证更新流程，不代表真实历史版本间的迁移。测试版使用独立安装 ID、资料目录与签名密钥，测试服务仅监听本机 49261 端口。脚本检查离线费率、Qt 依赖、签名与摘要错误、下载失败和更新后重启。请用 Windows「已安装的应用」中的 `Astra_Take_me_away-Test` 卸载，确认保留测试主题。正式包不包含界面测试驱动。
+安装专项使用 Windows 测试 ID `Astra_Take_me_away-Test`、独立签名密钥和本机 49261 端口。它会创建测试注册项和快捷方式，同一用户只运行一个实例。先确认无旧测试安装。每次指定尚不存在的 `--root`，普通套件不会触发这些操作。验收成功后统一入口卸载本次测试应用，检查注册项、快捷方式和偏好保留。失败时保留现场，不直接删除注册表或资料。正式包不包含 [Qt 测试驱动](test_driver.py)。
+
+**真实历史升级**　低版用对应 Git 标签的独立源码快照和该版依赖、Dubias 补丁构建，高版用当前源码构建。两个版本在同一 Windows 用户下使用同一测试密钥和同一个绝对路径 `ASTRA_TEST_DIST`。默认目标取 [release.VERSION](../hud/release.py)，来源取当前历史中比目标低的最高稳定标签，可用 `--old`、`--new` 明确指定。旧标签没有测试驱动或安装协议不兼容时需另行验证，不得将同源码改号记作历史升级。
+
+下面从当前仓库根目录运行。先将 `$oldRoot` 设为已准备好依赖的历史源码目录。构建脚本仅在 `--test-version` 下使用测试标识与测试更新源。
 
 ```powershell
-conda run --no-capture-output -n codex-usage-astra python installer/build.py --test-version 0.9.9
-conda run --no-capture-output -n codex-usage-astra python installer/build.py --test-version 1.0.0
-conda run --no-capture-output -n codex-usage-astra python installer/test_upgrade.py
+$run = Join-Path (Get-Location).Path ("installer/dist/verify-" + [guid]::NewGuid().ToString('N'))
+$env:ASTRA_TEST_DIST = Join-Path $run 'packages'
+$old = (Select-String -Path (Join-Path $oldRoot 'hud/release.py') -Pattern "^VERSION = '(.+)'").Matches[0].Groups[1].Value
+$new = (Select-String -Path 'hud/release.py' -Pattern "^VERSION = '(.+)'").Matches[0].Groups[1].Value
+conda run --no-capture-output -n codex-usage-astra python -s "$oldRoot/installer/build.py" --test-version $old
+conda run --no-capture-output -n codex-usage-astra python -s installer/build.py --test-version $new
+conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py --group installer --root "$run/upgrade" --old $old --new $new
+conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py --group installer --root "$run/recovery" --old $old --new $new --recovery
 ```
+
+**模拟下一版**　用当前源码和上述 `$new` 测试包，另构建一个更高的测试版本。以 `--old $new` 和 `--new <模拟版本>` 运行，使用另一空目录。不要改动正式版本号、标签或发布清单。
+
+2026-12-26 在 Windows x64 用 v1.2.8 标签源码和 v1.2.9 开发版测试包完成升级和故障恢复，另用 v1.2.9 同源码模拟 1.2.10。覆盖错误签名、下载失败、错误摘要、组件、原位重启、锁定与回滚、卸载保留设置。结果仅适用于本机回环源。
 
 ## 获准后发布
 

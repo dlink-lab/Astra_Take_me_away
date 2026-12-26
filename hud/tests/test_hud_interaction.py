@@ -1341,7 +1341,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_current_request_click_during_poll_then_advance_to_next_turn(self):
         from telemetry import SessionTelemetry
-        from test_costs import state, usage
+        from hud_fixtures import state, usage
         w = self.w
         w.set_hover_opens_panel(False)
         w.loading = False

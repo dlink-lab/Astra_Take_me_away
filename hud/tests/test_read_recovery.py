@@ -1,11 +1,11 @@
 import json
 from pathlib import Path
-import sys,tempfile,time,unittest,queue,threading
+import sys,tempfile,time,unittest,queue
 from unittest.mock import Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from telemetry import SessionTelemetry
-from widget import Widget
-from test_telemetry import start,raw
+from runtime import RuntimeEngine
+from hud_fixtures import start,raw
 
 class ReadRecoveryTests(unittest.TestCase):
     def test_only_unobserved_missing_foreign_mirror_is_retired(self):
@@ -35,7 +35,7 @@ class ReadRecoveryTests(unittest.TestCase):
             self.assertEqual(t.outputs,20);self.assertIsNotNone(t.read_warning)
             t.poll();self.assertIsNotNone(t.read_warning)
     def widget(self):
-        w=Widget.__new__(Widget);w.error=None;w.notice=None;w.loading=True
+        w=RuntimeEngine();w.error=None;w.notice=None;w.loading=True
         w.loading_since=time.monotonic()-20;w.route_status='识别中';w.tail=None;w.rate=None
         return w
     def test_timeout_and_minimal_message(self):
@@ -50,11 +50,15 @@ class ReadRecoveryTests(unittest.TestCase):
         self.assertNotIn('s1',w.tails);w.bind.assert_called_once_with('s1',manual=False)
     def test_catalog_adds_new_file_to_existing_reader(self):
         w=self.widget();w.q=queue.Queue();w.sessions=[];w.thread='s1';w.read_locks={}
-        w.tail=Mock(paths=[Path('old')]);w.draw=Mock();w.root=Mock()
-        w.q.put(('catalog',[dict(id='s1',files=['old','new'])]));w.pump()
+        w.tail=Mock(paths=[Path('old')]);w.draw=Mock()
+        w.q.put(('catalog',[dict(id='s1',files=['old','new'])]));w.pump_queue()
         self.assertEqual(w.tail.paths,[Path('old'),Path('new')])
+
+
+class TkCallbackTests(unittest.TestCase):
     def test_callback_failure_reschedules_timer_and_exposes_error(self):
-        w=self.widget();w.closed=False;w.root=Mock();w.draw=Mock()
+        from tk_hud import Widget
+        w=Widget.__new__(Widget);w.closed=False;w.root=Mock();w.draw=Mock()
         def poll_logs():raise ValueError('not shown')
         w.poll_logs=Mock()
         try:poll_logs()

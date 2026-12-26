@@ -10,8 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from costs import estimate
 from hud_model import speed_label
 from telemetry import SessionTelemetry
-from test_costs import state
-from test_telemetry import amount, end, obj, raw, start
+from hud_fixtures import amount, end, obj, raw, snap, start, state
 from turn_stats import turn_metrics
 
 
@@ -118,7 +117,6 @@ class TurnStatsTests(unittest.TestCase):
         self.assertIsNone(display(60))
 
     def test_delayed_snapshot_without_tool_timing_uses_last_output_boundary(self):
-        from test_telemetry import snap
         self.t.consume(snap(a=amount(o=20),s=2))
         self.t.consume(snap(a=amount(o=20),s=22))
         base=self.t.turns['t1'].start
@@ -155,6 +153,26 @@ class TurnStatsTests(unittest.TestCase):
         self.assertEqual(perf['model_tokens_per_second'],60)
         self.assertAlmostEqual(perf['tokens_per_second'],809/55)
         self.assertEqual(recent_turn_history(self.t)[0][0]['rate'],60)
+
+    def test_cross_minute_requests_share_one_point_and_deduplicated_cost(self):
+        from hud_model import recent_turn_history
+        # 两个请求跨过分钟边界。第二条的镜像不能多记费用或给曲线再添一点。
+        self.t.consume(obj('turn_context', dict(turn_id='t1', model='gpt-a', service_tier='default'), 1))
+        self.t.consume(obj('response_item', dict(type='function_call', call_id='wait'), 5))
+        self.t.consume(raw('a', s=5, a=amount(i=1_000_000, c=500_000, o=100_000)))
+        self.t.consume(obj('response_item', dict(type='function_call_output', call_id='wait'), 60))
+        second = raw('b', s=64, a=amount(i=1_000_000, c=500_000, o=100_000))
+        self.t.consume(second)
+        self.t.consume(second)
+        self.t.consume(end(ms=65000, s=65))
+        self.assertEqual(estimate(self.t, state())['turn'], '$16.40')
+        self.assertEqual(len(self.t.requests), 2)
+        for mode, seconds in [('model', 10), ('total', 65), ('model', 10)]:
+            points, count = recent_turn_history(self.t, rate_mode=mode)
+            self.assertEqual((count, len(points), points[0]['turn_id']), (1, 1, 't1'))
+            self.assertEqual(points[0]['basis'], mode)
+            self.assertAlmostEqual(points[0]['rate'], 200000/seconds)
+        self.assertEqual(turn_metrics(self.t)['tool_ms'], 55000)
 
     def test_zero_or_invalid_model_time_falls_back_to_total(self):
         from hud_model import recent_turn_history

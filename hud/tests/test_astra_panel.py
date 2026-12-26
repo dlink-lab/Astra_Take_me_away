@@ -17,6 +17,7 @@ from astra_watch import TARGET
 from hud_qt import QtHUDWindow
 from telemetry import SessionTelemetry
 from widget_control import SHOW_PANEL, WidgetRequests
+from release_fixtures import NEXT_MINOR, NEXT_PATCH, SignedChannel
 
 
 class PanelTests(unittest.TestCase):
@@ -946,12 +947,12 @@ class PanelTests(unittest.TestCase):
         from update_panel import Settings, CHECK_SECONDS, RETRY_SECONDS
         win = self.win
         win.resident = True
-        item = dict(version='1.2.2')
-        self.assertLess(CHECK_SECONDS, 30*60)
-        self.assertLess(RETRY_SECONDS, CHECK_SECONDS)
+        item = dict(version=NEXT_PATCH)
+        self.assertEqual(CHECK_SECONDS, 10*60)
+        self.assertEqual(RETRY_SECONDS, 2*60)
         with patch('update_panel.QTimer.singleShot') as once, \
                 patch('updates.check', side_effect=[None, OSError('offline'), item, item,
-                                                  OSError('offline'), dict(version='1.3.0'), None]) as check:
+                                                  OSError('offline'), dict(version=NEXT_MINOR), None]) as check:
             dialog = win.settings_dialog = Settings(win)
             self.assertTrue(dialog.timer.isActive())
             self.assertLessEqual(dialog.timer.interval(), 30000)
@@ -979,7 +980,7 @@ class PanelTests(unittest.TestCase):
             advance(20000+CHECK_SECONDS, 5)
             self.assertEqual(win.update_available, item)
             advance(20000+CHECK_SECONDS+RETRY_SECONDS, 6)
-            self.assertEqual(win.update_available['version'], '1.3.0')
+            self.assertEqual(win.update_available['version'], NEXT_MINOR)
             self.assertFalse(dialog.isVisible())
             advance(30000, 7)
             self.assertIsNone(win.update_available)
@@ -990,12 +991,12 @@ class PanelTests(unittest.TestCase):
         dialog = w.settings_dialog = Settings(w)
         results = []
         dialog.result.connect(lambda item, error: results.append(item))
-        with patch('update_panel.Thread') as thread, patch('updates.check',return_value=dict(version='1.2.2')):
+        with patch('update_panel.Thread') as thread, patch('updates.check',return_value=dict(version=NEXT_PATCH)):
             dialog.check()
             work = thread.call_args.kwargs['target']
             with patch.object(w, 'closed', True):
                 work()
-                dialog.finish(dict(version='1.2.2'), '')
+                dialog.finish(dict(version=NEXT_PATCH), '')
                 self.assertFalse(results)
                 self.assertIsNone(w.update_available)
 
@@ -1004,7 +1005,7 @@ class PanelTests(unittest.TestCase):
         w = self.win
         w.settings_dialog = Settings(w)
         w._ui_hide()
-        w.settings_dialog.finish(dict(version='1.3.0'), '')
+        w.settings_dialog.finish(dict(version=NEXT_PATCH), '')
         self.assertFalse(w.isVisible())
         w.host = dict(hwnd=1, x=0, y=0, width=1100, height=850, work=[0,0,1100,850],
                       composer_slot=(200,740,640,768))
@@ -1017,6 +1018,7 @@ class PanelTests(unittest.TestCase):
         self.assertFalse(w.settings_dialog.isVisible())
 
     def test_all_views_show_clickable_signed_update_without_installing(self):
+        from io import BytesIO
         from update_panel import Settings
         from composer import ComposerStrip
         w = self.win
@@ -1024,8 +1026,9 @@ class PanelTests(unittest.TestCase):
         w.resident = True
         w.set_hover_opens_panel(True)
         # 对齐下面的模拟宿主句柄，避免真实桌面切窗隐藏待点击的统计条。
+        manifest = SignedChannel(self).manifest()
         with patch.object(w.desktop_colors, 'foreground', return_value=1), \
-                patch('updates.download') as download, patch('updates.check') as check:
+                patch('updates.download') as download, patch('updates.urlopen', side_effect=lambda *a, **kw: BytesIO(manifest)) as check:
             for mode, gap in [('expanded',0), ('compact',0), ('floating',0), ('auto',440), ('auto',155)]:
                 with self.subTest(mode=mode, gap=gap):
                     w.host = dict(hwnd=1, x=0,y=0,width=1100,height=850,work=[0,0,1100,850],
@@ -1036,7 +1039,6 @@ class PanelTests(unittest.TestCase):
                     self.app.processEvents()
                     self.assertNotIn('update-notice', [k for _,k,_ in w._hit_regions])
                     # 由后台定时检查触发，禁止用手工 draw/grab 掩盖漏刷。
-                    check.return_value = dict(version='1.3.0')
                     w.settings_dialog.next_check = 0
                     w.settings_dialog.check_if_due()
                     for _ in range(100):
@@ -1055,7 +1057,7 @@ class PanelTests(unittest.TestCase):
                     QTest.mouseClick(w, Qt.LeftButton, pos=(rect.center()*w.render_scale).toPoint())
                     self.app.processEvents()
                     self.assertTrue(w.settings_dialog.install.isVisible())
-                    self.assertIn('1.3.0', w.settings_dialog.status.text())
+                    self.assertIn(NEXT_PATCH, w.settings_dialog.status.text())
                     self.assertFalse(w.panel_open)
                     w.settings_dialog.hide()
                     w.settings_dialog.finish(None, '')

@@ -232,6 +232,27 @@ class AutoProbeTests(unittest.TestCase):
             auto.tick()
             self.assertEqual(web.call_count,1)
 
+    def test_cancel_review_preserves_first_result_without_replay_on_restart(self):
+        from auto_probe import REVIEW
+        initial = Probe(Turn('chat', 't', time.time(), False, 'high', 'custom', TARGET),
+                        '手动三次', manual=True, attempts=1, target=TARGET)
+        initial.ranked(dict(used=3, ranked=[('other', .99), (TARGET, .01)]))
+        with patch('auto_probe.ModelBankRun') as bank:
+            self.auto.record(initial, review=True)
+            self.auto.tick()
+            self.assertEqual(self.auto.running.reason, REVIEW)
+            self.auto.cancel()
+            bank.return_value.close.assert_called_once()
+            self.assertEqual(self.auto.history[0].status, '已停止')
+            self.assertIs(self.auto.latest('chat', TARGET, 'custom'), initial)
+            restored = self.make_probe()
+            restored.tick()
+            self.assertEqual(restored.latest('chat', TARGET, 'custom').finished_at, initial.finished_at)
+            self.assertFalse(restored.queue)
+            self.assertIsNone(restored.running)
+            bank.assert_called_once()
+            self.detect.assert_not_called()
+
     def test_guard_hello_survives_restart_and_keeps_probe_history_clean(self):
         self.assertFalse(self.auto.guard.enabled)
         self.schedule()

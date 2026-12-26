@@ -54,7 +54,7 @@ class ScaleTests(unittest.TestCase):
                 self.assertEqual(effective_scale(1.25,*dimensions,dict(work=[0,0,100,100])),1.25)
 
 
-class CanvasTests(unittest.TestCase):
+class TkCanvasTests(unittest.TestCase):
     def canvas(self,scale):
         canvas=ScaledCanvas.__new__(ScaledCanvas);canvas.ui_scale=scale
         return canvas

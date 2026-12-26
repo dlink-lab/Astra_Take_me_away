@@ -20,6 +20,7 @@ from hud_model import (
     format_duration_ms,
     format_reset_countdown,
     hud_dimensions,
+    detail_layout,
     quota_alert_level,
     quota_color,
     quota_gap,
@@ -28,7 +29,7 @@ from hud_model import (
     recent_turn_history,
 )
 from telemetry import SessionTelemetry
-from test_telemetry import amount, end, obj, raw, snap, start
+from hud_fixtures import amount, end, obj, raw, snap, start
 
 HAS_PYSIDE6 = importlib.util.find_spec('PySide6') is not None
 
@@ -296,6 +297,21 @@ class HUDModelTests(unittest.TestCase):
         self.assertEqual((x + 344, y + 340), (-32, 1002))
         self.assertGreaterEqual(x, -1920)
         self.assertLessEqual(x + 344, 0)
+
+    def test_quota_layout_reflows_without_moving_speed_or_trend(self):
+        # 以 Qt 绘制和命中区域共用的布局验证，覆盖无快照、一行、双周期及用户隐藏额度。
+        empty, single, double = [detail_layout(n, False, True) for n in (0, 1, 2)]
+        hidden = detail_layout(2, False, True, hidden={'quota'})
+        self.assertGreater(empty.quotas.height, 0)
+        self.assertLess(empty.quotas.height, single.quotas.height)
+        self.assertEqual(double.quotas.height, 2 * single.quotas.height)
+        self.assertEqual(hidden.quotas.height, 0)
+        self.assertEqual(hidden.quota_title.height, 0)
+        for layout in (empty, single, double, hidden):
+            self.assertEqual((layout.speed, layout.trend), (double.speed, double.trend))
+            self.assertGreaterEqual(layout.cost_title.top, layout.quotas.bottom)
+        self.assertLess(hidden.height, empty.height)
+        self.assertEqual(hud_dimensions('compact', 0, False), hud_dimensions('compact', 2, False))
 
     def test_view_mode_cycle_and_dimensions(self):
         self.assertEqual(cycle_view_mode('auto'), 'compact')

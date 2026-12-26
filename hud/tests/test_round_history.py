@@ -7,7 +7,7 @@ from costs import estimate
 from hud_model import cost_detail_layout
 from round_history import QUESTION_PAGE, RoundBrowser
 from telemetry import SessionTelemetry
-from test_costs import state, usage
+from hud_fixtures import obj, state, usage
 
 
 class TurnLedgerTests(unittest.TestCase):
@@ -15,7 +15,7 @@ class TurnLedgerTests(unittest.TestCase):
         self.tail = SessionTelemetry('unused', 'chat')
 
     def record(self, kind, when, p, turn=None):
-        self.tail.consume(dict(type=kind, payload=p, timestamp=f'2026-11-27T10:00:{when:02}Z'), turn)
+        self.tail.consume(obj(kind, p, when), turn)
 
     def test_questions_are_scoped_deduplicated_and_cleaned_from_desktop_and_legacy_records(self):
         self.record('event_msg', 0, dict(type='task_started', turn_id='a'))

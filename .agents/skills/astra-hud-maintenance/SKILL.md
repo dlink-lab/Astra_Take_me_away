@@ -24,7 +24,7 @@ description: 在本仓库维护 Token 测速与模型指纹浮窗、处理个人
 
 ## 开发与验证
 
-按[开发手册](../../../installer/RELEASE.md#开发环境与验证)恢复依赖并实测 Qt。安装入口 desktop.py，源码 widget.py（Tk 按需导入），后台 runtime.py。界面见 hud_qt.py、qt_painters.py、qt_dialogs.py、hud_model.py。只见设置页查 [窗口采集回归](../../../installer/RELEASE.md#窗口采集回归)。
+按[开发手册](../../../installer/RELEASE.md#开发环境与验证)恢复依赖并实测 Qt。安装入口 desktop.py，源码 widget.py，后台 runtime.py。按[回归分组](../../../installer/RELEASE.md#日常回归)区分公共运行时、Qt 与 Tk 兼容。只见设置页查[窗口采集回归](../../../installer/RELEASE.md#窗口采集回归)。
 
 - v1.1.0 起浮窗启动只建会话索引，报表按需建库。压缩前仍保留用量和计时。核对 [telemetry.py](../../../hud/telemetry.py) 的压缩边界、轮次、上下文与费用。分项超快照仅折算显示，保留原估值和前三项分色。状态与心跳原子更新全局文件，旧快照仅供回看。
 - [rate_card.py](../../../hud/rate_card.py) 保存 2026-12-21 核对的离线美元基准。优先使用有效在线数据或缓存，更新基准时核对单价、速度倍率与日期。缺少对应费率时保留「待定价」。
@@ -40,4 +40,4 @@ description: 在本仓库维护 Token 测速与模型指纹浮窗、处理个人
 
 ## 独立发布与更新
 
-按[发布手册](../../../installer/RELEASE.md)维护版本、签名与附件。勿上传私钥和测试包。注意 MSIX 重定向，互斥量统一用解析后的 home。验证启动文件夹 --startup、单浮窗和宿主重连。双包回环测错误签名、下载失败、摘要不符、重启与卸载保留配置。另验公开下载。四视图验后台到达及恢复，仅用下载图标，约 10 分钟检查，失败 2 分钟重试。
+按[发布手册](../../../installer/RELEASE.md)维护版本、签名与附件。勿上传私钥和测试包。注意 MSIX 重定向，互斥量统一用解析后的 home。验证启动文件夹 --startup、单浮窗和宿主重连。[双包回归](../../../installer/RELEASE.md#本地回归)区分历史升级和同源码模拟。另验公开下载。四视图验下载图标，10 分钟检查，失败 2 分钟重试。

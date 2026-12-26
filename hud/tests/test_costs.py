@@ -7,45 +7,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from costs import estimate, price_sample
-from pricing import RATE_URL, SPEED_URL, PriceCatalog, parse_prices, parse_speeds
+from pricing import RATE_URL, SPEED_URL, PriceCatalog, parse_prices
 from telemetry import SessionTelemetry
-
-
-def price_table(model, rates):
-    header = '<tr><th>Model</th><th>Input</th><th>Cached input</th><th>Output</th></tr>'
-    return '<table>' + header + '<tr>' + ''.join(f'<td>{v}</td>' for v in [model, *rates]) + '</tr></table>'
-
-
-def card(extra=''):
-    return ('Per 1 million input tokens. No long-context multiplier applies. '
-            '<h2>Chat models</h2>' + price_table('GPT A', ['$90', '$10', '$200']) +
-            '<h2>ChatGPT Work and Codex models</h2>' +
-            price_table('GPT A', ['$8', '$0.40', '$40']).replace('</table>', extra + '</table>') +
-            '<h2>Deep research</h2>' + price_table('GPT A', ['$20', '$10', '$200']))
-
-
-SPEEDS = r"""## Speed multipliers
-Fast
-| Model | Included usage | Credits / PAYG |
-| GPT A<br />GPT B | 2.5x | 2x |
-Ultrafast
-| Model | Included usage | Credits / PAYG |
-| GPT A | 6x | 3x\* / 6x |
-Eligible overages cost 3x the Standard rate through February 28, 2027. Both cost 6x starting March 1, 2027 (Pacific time).
-## Token rates
-There is no separate cache-write charge.
-"""
-ROW_B = '<tr><td>GPT B</td><td>$2</td><td>$0.1</td><td>$10</td></tr>'
-
-
-def state():
-    return ({'prices': {'data': parse_prices(card(ROW_B))}, 'speeds': {'data': parse_speeds(SPEEDS)},
-             'fx': {'data': {'usd':'1.25', 'cny':'8.75', 'date':'2026-11-27'}}}, frozenset())
-
-
-def usage(inp=1_000_000, cache=500_000, out=100_000):
-    return dict(input_tokens=inp, cached_input_tokens=cache, output_tokens=out,
-                reasoning_output_tokens=out//2, cache_write_input_tokens=inp-cache)
+from hud_fixtures import obj, ROW_B, SPEEDS, card, state, usage
 
 
 class EstimationTests(unittest.TestCase):
@@ -72,7 +36,7 @@ class EstimationTests(unittest.TestCase):
         self.context('a', 'gpt-a', 1)
 
     def record(self, kind, payload, second):
-        self.tail.consume(dict(type=kind, payload=payload, timestamp=f'2026-11-27T10:00:{second:02}Z'))
+        self.tail.consume(obj(kind, payload, second))
 
     def context(self, turn, model, second, **extra):
         self.record('turn_context', dict(turn_id=turn, model=model, effort='max', **extra), second)

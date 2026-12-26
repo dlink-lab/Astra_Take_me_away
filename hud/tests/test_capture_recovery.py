@@ -10,13 +10,13 @@ import unittest
 from unittest.mock import Mock,patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from widget import Widget
+from runtime import RuntimeEngine
 
 
 class CaptureRecoveryTests(unittest.TestCase):
     def test_background_title_only_frame_cannot_activate_or_change_route(self):
         w = self.widget()
-        w.accept_frames = Widget.accept_frames.__get__(w)
+        w.accept_frames = RuntimeEngine.accept_frames.__get__(w)
         w._confirm_background_target = Mock()
         w._route_frame = Mock()
         w.desktop_colors = Mock()
@@ -31,7 +31,7 @@ class CaptureRecoveryTests(unittest.TestCase):
         w._ui_hide.assert_called_once()
 
     def widget(self):
-        w=Widget.__new__(Widget)
+        w=RuntimeEngine()
         w.composer_clicked=False
         w.q=queue.Queue();w.closed=False;w.capture=None
         w.capture_stop=Mock();w.capture_stop.is_set.return_value=False
@@ -39,7 +39,8 @@ class CaptureRecoveryTests(unittest.TestCase):
         w.capture_wake=Mock()
         w.capture_wake.wait.return_value=False
         self.stop_after(w, 1)
-        w.root=Mock();w.draw=Mock();w.accept_frames=Mock()
+        w.draw=Mock();w.accept_frames=Mock()
+        w._ui_hide = Mock(wraps=w._ui_hide)
         w.drag_end=Mock()
         return w
 
@@ -66,7 +67,7 @@ class CaptureRecoveryTests(unittest.TestCase):
             w=self.widget()
             child=Mock(stdout=io.StringIO(text), returncode=1)
             child.poll.return_value=1
-            with patch('widget.subprocess.Popen',return_value=child) as launch:
+            with patch('runtime.subprocess.Popen',return_value=child) as launch:
                 w.capture_loop()
             self.assertNotIn('-ExecutionPolicy', launch.call_args.args[0])
             kind, failure = w.q.get_nowait()
@@ -81,7 +82,7 @@ class CaptureRecoveryTests(unittest.TestCase):
         for error, state in [(PermissionError('private path'), 'blocked'),
                              (FileNotFoundError('private path'), 'missing')]:
             w = self.widget()
-            with patch.object(sys, 'frozen', True, create=True), patch('widget.subprocess.Popen',side_effect=error) as launch:
+            with patch.object(sys, 'frozen', True, create=True), patch('runtime.subprocess.Popen',side_effect=error) as launch:
                 w.capture_loop()
             launch.assert_called_once()
             _, failure = w.q.get_nowait()
@@ -90,7 +91,7 @@ class CaptureRecoveryTests(unittest.TestCase):
 
     def test_launch_failures_retry_with_capped_interruptible_backoff(self):
         w=self.widget();self.stop_after(w, 6)
-        with patch('widget.subprocess.Popen',side_effect=OSError('launch failed')) as launch:
+        with patch('runtime.subprocess.Popen',side_effect=OSError('launch failed')) as launch:
             w.capture_loop()
         self.assertEqual(launch.call_count,6)
         self.assertEqual([c.args[0] for c in w.capture_wake.wait.call_args_list],[1,2,4,8,10,10])
@@ -101,7 +102,7 @@ class CaptureRecoveryTests(unittest.TestCase):
         frame={'frames':[],'targets':0}
         first=Mock(stdout=io.StringIO(''));first.poll.return_value=0
         second=Mock(stdout=io.StringIO(json.dumps(frame)+'\n'));second.poll.return_value=0
-        with patch('widget.subprocess.Popen',side_effect=[first,second]) as launch:w.capture_loop()
+        with patch('runtime.subprocess.Popen',side_effect=[first,second]) as launch:w.capture_loop()
         self.assertEqual(launch.call_count,2)
         self.assertTrue(first.stdout.closed);self.assertTrue(second.stdout.closed)
         self.assertIsNone(w.capture)
@@ -111,7 +112,7 @@ class CaptureRecoveryTests(unittest.TestCase):
         w=self.widget()
         pipe=Mock();pipe.__iter__=Mock(side_effect=UnicodeError('decode'))
         child=Mock(stdout=pipe);child.poll.return_value=None
-        with patch('widget.subprocess.Popen',return_value=child):w.capture_loop()
+        with patch('runtime.subprocess.Popen',return_value=child):w.capture_loop()
         child.terminate.assert_called_once();child.wait.assert_called_once_with(timeout=1)
         pipe.close.assert_called_once()
 
@@ -131,7 +132,7 @@ class CaptureRecoveryTests(unittest.TestCase):
 
     def test_stop_during_backoff_does_not_launch_again(self):
         w=self.widget()
-        with patch('widget.subprocess.Popen',side_effect=OSError()) as launch:w.capture_loop()
+        with patch('runtime.subprocess.Popen',side_effect=OSError()) as launch:w.capture_loop()
         launch.assert_called_once()
 
     def test_capture_loss_hides_old_view_without_discarding_counts(self):
@@ -140,22 +141,22 @@ class CaptureRecoveryTests(unittest.TestCase):
         w.on_capture_lost('reconnecting')
         self.assertTrue(w.loading);self.assertFalse(w.visible);self.assertFalse(w.app_active)
         self.assertIsNone(w.confirmed_thread);self.assertIs(w.tail,tail);self.assertEqual(w.total,345)
-        w.root.withdraw.assert_called_once()
+        w._ui_hide.assert_called_once()
 
     def test_loss_discards_queued_old_frame_but_accepts_new_frame_after_loss(self):
         w=self.widget();w.on_capture_lost=Mock()
-        w.q.put(('frames',{'old':True}));w.q.put(('capture_lost','lost'));w.pump()
+        w.q.put(('frames',{'old':True}));w.q.put(('capture_lost','lost'));w.pump_queue()
         w.accept_frames.assert_not_called();w.on_capture_lost.assert_called_once_with('lost')
-        w.q.put(('capture_lost','lost'));w.q.put(('frames',{'new':True}));w.pump()
+        w.q.put(('capture_lost','lost'));w.q.put(('frames',{'new':True}));w.pump_queue()
         w.accept_frames.assert_called_once_with({'new':True})
 
     def test_manual_binding_recovers_display_after_fresh_foreground_frame(self):
-        w=self.widget();w.accept_frames=Widget.accept_frames.__get__(w)
+        w=self.widget();w.accept_frames=RuntimeEngine.accept_frames.__get__(w)
         w.host={'hwnd':99};w.follow=False;w.loading=True;w.tail=object();w.error=None
-        w.position=Mock();w.visible=False;w.show_overlay=Mock()
+        w.position=Mock();w.visible=False;w._ui_show=Mock(wraps=w._ui_show)
         w.accept_frames({'frames':[{'is_codex':True,'hwnd':99,'pid':123}],
                          'foreground_hwnd':99,'foreground_pid':123})
-        self.assertFalse(w.loading);self.assertTrue(w.app_active);w.show_overlay.assert_called_once()
+        self.assertFalse(w.loading);self.assertTrue(w.app_active);w._ui_show.assert_called_once();self.assertTrue(w.visible)
 
 
 if __name__=='__main__':unittest.main()

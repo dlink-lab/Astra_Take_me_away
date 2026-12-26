@@ -7,25 +7,56 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
+import sys
 import threading
 import time
 import winreg
 
-APP = 'Astra_Take_me_away-Test'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'hud'))
+import release
+
+APP = release.APP_ID + '-Test'
 ROOT = Path(os.environ['LOCALAPPDATA'])/APP
 DEST = Path(os.environ['LOCALAPPDATA'])/'Programs'/APP
 EXE = DEST/'app'/'AstraHUD.exe'
 DIST = Path(os.environ.get('ASTRA_TEST_DIST', Path(__file__).resolve().parent/'dist'/'test')).resolve()
 REG = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + APP
-MANIFEST = 'astra-windows-x64.json'
-OLD, NEW = '0.9.9', '1.0.0'
+MANIFEST = release.MANIFEST
+OLD, NEW = None, None
+
+
+def version_key(value):
+    if not re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', value):
+        raise ValueError(f'Invalid test version: {value}')
+    return tuple(map(int, value.split('.')))
+
+
+def previous_release(new):
+    tags = subprocess.check_output(['git', 'tag', '--merged', 'HEAD', '--list', 'v*'],
+                                   cwd=Path(__file__).parent, text=True)
+    older = [t[1:] for t in tags.splitlines() if re.fullmatch(r'v\d+\.\d+\.\d+', t)
+             and version_key(t[1:]) < version_key(new)]
+    if not older:
+        raise ValueError('No previous release tag found. Specify --old explicitly.')
+    return max(older, key=version_key)
 
 
 def package(version):
     return DIST/version/f'{APP}-{version}-windows-x64.exe'
+
+
+def check_package(version):
+    path = package(version)
+    data = json.loads((path.parent/MANIFEST).read_text(encoding='utf-8'))['release']
+    if (data['version'], data['file'], data['repo']) != (version, path.name, release.REPOSITORY):
+        raise ValueError(f'Unexpected test manifest: {path.parent}')
+    with path.open('rb') as file:
+        if path.stat().st_size != data['size'] or hashlib.file_digest(file, 'sha256').hexdigest() != data['sha256']:
+            raise ValueError(f'Corrupt test installer: {path}')
 
 
 class Channel(BaseHTTPRequestHandler):
@@ -36,7 +67,8 @@ class Channel(BaseHTTPRequestHandler):
         if self.path == '/releases/latest/download/'+MANIFEST:
             data = json.loads((DIST/NEW/MANIFEST).read_text())
             if self.mode == 'bad_signature':
-                data['release']['version'] = '1.1.0'
+                signature = data['signature']
+                data['signature'] = ('B' if signature[0] == 'A' else 'A') + signature[1:]
             body = json.dumps(data).encode()
             self.send_response(200)
             self.end_headers()
@@ -79,8 +111,7 @@ def click(name):
 
 
 def install_into_empty_directory():
-    # Both test versions are built from this checkout. Exercise the real silent
-    # installer before the update, including entries often hidden by Explorer.
+    # Check the real silent installer, including entries often hidden by Explorer.
     # NSIS expects the unquoted /D= argument last, including when it contains spaces.
     command = f'"{package(OLD)}" /S /D={DEST}'
     DEST.mkdir(parents=True)
@@ -287,12 +318,50 @@ def recovery_matrix():
     print('PASS 17/28 transient lock retried, obsolete files removed, user data retained', flush=True)
 
 
+def uninstall_test():
+    """Only remove this run's registered test application. Preserve the private profile."""
+    until(setup_finished)
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG) as key:
+        location = Path(winreg.QueryValueEx(key, 'InstallLocation')[0]).resolve()
+    if location != DEST.resolve() or (DEST/'app'/'AstraHUD.exe').resolve() != EXE:
+        raise RuntimeError('Unexpected test installation location')
+    prefs = ROOT/'data'/'ui-settings.json'
+    before = prefs.read_bytes()
+    subprocess.run([str(DEST/'Uninstall.exe'), '/S'], check=True, timeout=90)
+    until(lambda: not EXE.exists() and not (DEST/'astra.ini').exists())
+    until(setup_finished)
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG):
+            raise AssertionError('Test uninstall registration still present')
+    except FileNotFoundError:
+        pass
+    assert prefs.read_bytes() == before
+    assert not any((shell_path(n)/(APP+'.lnk')).exists() for n in (2, 16))
+    print('PASS test uninstall removed registration and shortcuts, preferences intact')
+
+
 def main():
-    global DEST, EXE, ROOT
+    global DEST, EXE, ROOT, OLD, NEW
     parser = argparse.ArgumentParser()
+    parser.add_argument('--old', help='Source version (default: previous stable tag)')
+    parser.add_argument('--new', default=release.VERSION, help='Target version (default: current HUD version)')
+    parser.add_argument('--uninstall', action='store_true', help='Uninstall the test instance after a successful run')
     parser.add_argument('--recovery', action='store_true', help='Run destructive failure cases only in a new test root')
     parser.add_argument('--root', type=Path, help='New test directory for both program and test data')
     args = parser.parse_args()
+    if not __debug__:
+        parser.error('Checks require Python assertions enabled')
+    try:
+        NEW = args.new
+        version_key(NEW)
+        OLD = args.old or previous_release(NEW)
+        if version_key(OLD) >= version_key(NEW):
+            parser.error('Expected --old < --new')
+        for version in (OLD, NEW):
+            check_package(version)
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    print(f'Test installers: {OLD} -> {NEW} in {DIST}', flush=True)
     if args.recovery and not args.root:
         parser.error('--recovery requires --root')
     if args.root:
@@ -312,8 +381,19 @@ def main():
             raise RuntimeError('A test installation is already registered')
     except FileNotFoundError:
         pass
-    server = ThreadingHTTPServer(('127.0.0.1',49261), Channel)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with ThreadingHTTPServer(('127.0.0.1',49261), Channel) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            exercise(args.recovery, server)
+        finally:
+            server.shutdown()
+    if args.uninstall:
+        uninstall_test()
+    else:
+        print('PASS. Installed test profile retained for manual wizard checks.', flush=True)
+
+
+def exercise(recovery, server):
     install_into_empty_directory()
     process = subprocess.Popen([str(EXE)])
     wait('instance.json', lambda state: state['version'] == OLD and state['pid'] == process.pid)
@@ -327,13 +407,14 @@ def main():
     wait('state.json', lambda s: s['theme'] == 'forest')
     prefs = ROOT/'data'/'ui-settings.json'
     before = prefs.read_bytes()
-    if args.recovery:
+    if recovery:
         server.shutdown()
         recovery_matrix()
         return
     Channel.mode = 'offline'
     click('refresh')
-    wait('state.json', lambda s: s['installer'] and 'Available: v' in s['status'])
+    wait('state.json', lambda s: s['installer'] and f'Available: v{NEW}' in s['status']
+         and s['available']['version'] == NEW)
     assert Channel.downloads == 0
     click('install')
     wait('state.json', lambda s: 'Download failed' in s['status'])
@@ -344,18 +425,20 @@ def main():
     Channel.mode = 'ok'
     click('install')
     process.wait(timeout=120)
-    state = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
-    assert state['theme'] == 'forest' and Path(state['data']).resolve() == prefs.parent.resolve() and prefs.read_bytes() == before
+    instance = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
+    assert Path(instance['exe']).resolve() == EXE
+    assert instance['theme'] == 'forest' and Path(instance['data']).resolve() == prefs.parent.resolve() and prefs.read_bytes() == before
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG) as key:
         assert winreg.QueryValueEx(key, 'DisplayVersion')[0] == NEW
-    state = wait('state.json', lambda s: s['language'] == 'en' and 'Up to date' in s['status'] and not s['visible'])
+    state = wait('state.json', lambda s: s.get('pid') == instance['pid'] and s.get('version') == NEW
+                 and s['language'] == 'en' and 'Up to date' in s['status'] and not s['visible'])
     assert state['qt_only'] and state['encoder'] and state['dubias'] and state['offline_rates']
+    assert state['modelbank'] and state['capture'] and not state['available']
     assert state['pending_probe'] == '更新抽检'
     assert Channel.downloads == 3
     until(setup_finished)
     assert not (DEST/'.rollback').exists() and not (DEST/'.incoming').exists()
-    server.shutdown()
-    print('PASS. Installed test profile retained for manual wizard checks.', flush=True)
+    print(f'PASS {OLD} -> {NEW}: signature, download, digest, restart, settings and components', flush=True)
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from astra_watch import QUESTION, TARGET, fingerprint_card, watch_turn
 from telemetry import SessionTelemetry
+from hud_fixtures import obj
 
 
 class ModelWatchTests(unittest.TestCase):
@@ -16,7 +17,7 @@ class ModelWatchTests(unittest.TestCase):
 
     def push(self, second, kind='turn_context', **data):
         data.setdefault('turn_id', 'current')
-        self.tail.consume(dict(type=kind, payload=data, timestamp=f'2026-11-30T11:22:{second:02d}Z'))
+        self.tail.consume(obj(kind, data, second))
 
     def record(self, second, model=TARGET, **data):
         data.setdefault('response_id', str(second))

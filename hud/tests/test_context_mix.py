@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from context_mix import count_item, local_encoder
 from hud_model import context_rows, context_segments, context_tooltip
 from telemetry import SessionTelemetry
-from test_telemetry import obj, amount, raw
+from hud_fixtures import amount, end, obj, raw, start
 
 
 def message(role, tags, text):
@@ -27,7 +27,6 @@ def snapshot(seconds, size=1000):
 
 class ContextMixTests(unittest.TestCase):
     def test_multiple_sources_skip_superseded_text_but_keep_history(self):
-        from test_telemetry import start, end
         from turn_stats import turn_metrics
         from costs import estimate
         from astra_watch import watch_turn

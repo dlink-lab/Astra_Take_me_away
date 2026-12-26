@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from meter import Meter, csv_report, normalize_windows
+import release
 
 
 def usage(i=100, o=20, cached=50, reasoning=5):
@@ -137,16 +138,31 @@ class MeterTests(unittest.TestCase):
 
     def test_mcp_wire(self):
         self.write(meta()+[record()])
-        requests=[dict(jsonrpc='2.0',id=1,method='initialize',params=dict(protocolVersion='2025-03-26')),
-                  dict(jsonrpc='2.0',method='notifications/initialized'),dict(jsonrpc='2.0',id=2,method='tools/list'),
-                  dict(jsonrpc='2.0',id=3,method='tools/call',params=dict(name='usage_summary',arguments=dict(start='2026-10-24',end='2026-10-24')))]
-        p=subprocess.run([sys.executable,str(ROOT/'meter.py'),'mcp','--home',str(self.home),'--data',str(Path(self.tmp.name)/'mcpdata')],
-                         input='\n'.join(json.dumps(r) for r in requests)+'\n',text=True,encoding='utf-8',capture_output=True,timeout=15)
-        self.assertEqual(p.returncode,0,p.stderr)
-        lines=[json.loads(s) for s in p.stdout.splitlines()]
-        self.assertEqual(len(lines),3)
-        self.assertEqual(len(lines[1]['result']['tools']),4)
-        self.assertEqual(json.loads(lines[2]['result']['content'][0]['text'])['totals']['total_tokens'],120)
+        # 当前协议、历史客户端和未知版本协商均通过真实 stdio，工具只读取临时目录。
+        for requested, negotiated in [('2025-11-25', '2025-11-25'), ('2025-03-26', '2025-03-26'),
+                                      ('unknown', '2025-11-25')]:
+            with self.subTest(protocol=requested):
+                requests = [
+                    dict(jsonrpc='2.0', id=1, method='initialize', params=dict(protocolVersion=requested)),
+                    dict(jsonrpc='2.0', method='notifications/initialized'),
+                    dict(jsonrpc='2.0', id=2, method='tools/list'),
+                    dict(jsonrpc='2.0', id=3, method='tools/call',
+                         params=dict(name='usage_summary', arguments=dict(start='2026-10-24', end='2026-10-24'))),
+                ]
+                proc = subprocess.run(
+                    [sys.executable, '-s', str(ROOT/'meter.py'), 'mcp', '--home', str(self.home),
+                     '--data', str(Path(self.tmp.name)/requested)],
+                    input='\n'.join(map(json.dumps, requests))+'\n', text=True, encoding='utf-8',
+                    capture_output=True, timeout=15)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                lines = [json.loads(s) for s in proc.stdout.splitlines()]
+                self.assertEqual([r['id'] for r in lines], [1, 2, 3])
+                hello, services, report = [r['result'] for r in lines]
+                self.assertEqual(hello['protocolVersion'], negotiated)
+                self.assertEqual(hello['serverInfo']['version'], release.VERSION)
+                self.assertCountEqual([t['name'] for t in services['tools']],
+                                      ['usage_summary', 'refresh_local_usage', 'account_usage', 'open_conversation_meter'])
+                self.assertEqual(json.loads(report['content'][0]['text'])['totals']['total_tokens'], 120)
 
 
 if __name__=='__main__':unittest.main()

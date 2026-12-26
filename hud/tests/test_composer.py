@@ -343,7 +343,7 @@ class ComposerWindowTests(unittest.TestCase):
                     first_dot = int((strip.dots_x-1)*strip.scale)
                     def body(img):
                         return img.copy(0, 0, first_dot, w.height)
-                    with patch('widget.time.monotonic',return_value=100):
+                    with patch('runtime.time.monotonic',return_value=100):
                         w.accept_ipc(dict(connected=False, ids=[]))
                         with patch.object(w, 'update') as repaint:
                             w.draw()
@@ -355,7 +355,7 @@ class ComposerWindowTests(unittest.TestCase):
                     self.assertNotEqual(before, full)
                     images = []
                     for moment, dots in ((100.34, '.'), (100.68, '..')):
-                        with patch('widget.time.monotonic',return_value=moment), patch.object(w, 'update') as repaint:
+                        with patch('runtime.time.monotonic',return_value=moment), patch.object(w, 'update') as repaint:
                             w._update_appearance()
                             repaint.assert_called_once()
                             self.assertGreaterEqual(repaint.call_args.args[0].left(), first_dot)
@@ -538,7 +538,7 @@ class ComposerWindowTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'Windows Tk window')
     def test_tk_displays_pace_only_in_the_wide_strip_and_opens_from_its_click_target(self):
-        from widget import Widget
+        from tk_hud import Widget
         with tempfile.TemporaryDirectory() as folder, patch.object(Widget, 'start_background_services', return_value=False):
             root = Path(folder)
             write_preferences(root/'data/ui-settings.json', 'system', True, False, view_mode='auto')
@@ -566,10 +566,10 @@ class ComposerWindowTests(unittest.TestCase):
                 w.draw()
                 self.assertEqual(painted(), ['-- tok/s'])
                 w.loading = True
-                with patch('widget.time.monotonic',return_value=100):
+                with patch('runtime.time.monotonic',return_value=100):
                     w.draw()
                 self.assertEqual(painted(), ['读取中', '...'])
-                with patch('widget.time.monotonic',return_value=100.35), patch.object(w.canvas,'itemconfigure',wraps=w.canvas.itemconfigure) as repaint:
+                with patch('runtime.time.monotonic',return_value=100.35), patch.object(w.canvas,'itemconfigure',wraps=w.canvas.itemconfigure) as repaint:
                     w.update_composer_dots(True)
                     repaint.assert_called_once_with('composer-dots', text='.')
                 self.assertEqual(painted(), ['读取中', '.'])
@@ -676,7 +676,7 @@ class ComposerWindowTests(unittest.TestCase):
             try:
                 w.follow = False
                 good = self.frame(440)
-                with patch('widget.time.monotonic', return_value=100.0):
+                with patch('runtime.time.monotonic', return_value=100.0):
                     w.accept_frames(good)
                 self.assertTrue(w.visible)
                 self.assertIsNotNone(w.composer_strip)
@@ -684,7 +684,7 @@ class ComposerWindowTests(unittest.TestCase):
                 # 5 秒内同一窗口偶发 UIA 读空时保持显示不闪烁
                 missed = self.frame(440)
                 missed['frames'][0]['composer_controls'] = []
-                with patch('widget.time.monotonic', return_value=103.0):
+                with patch('runtime.time.monotonic', return_value=103.0):
                     w.accept_frames(missed)
                 self.assertTrue(w.visible)
                 self.assertIsNotNone(w.composer_strip)
@@ -699,38 +699,38 @@ class ComposerWindowTests(unittest.TestCase):
                     w.accept_frames(dict(good, foreground_hwnd=99999, foreground_pid=88888, failures=['uia']))
                     self.assertFalse(w.visible)
                     covered.return_value = False
-                    with patch('widget.time.monotonic', return_value=100.0):
+                    with patch('runtime.time.monotonic', return_value=100.0):
                         w.accept_frames(good)
                     self.assertTrue(w.visible)
                     self.assertEqual(w.view_mode, 'auto')
 
                 # 超过 5 秒仍持续读不到锚点时再收起
-                with patch('widget.time.monotonic', return_value=106.0):
+                with patch('runtime.time.monotonic', return_value=106.0):
                     w.accept_frames(missed)
                 self.assertFalse(w.visible)
 
                 # 恢复后，在多屏场景下 Codex 失焦但未被遮挡时保持显示；被遮挡时隐藏
-                with patch('widget.time.monotonic', return_value=110.0):
+                with patch('runtime.time.monotonic', return_value=110.0):
                     w.accept_frames(good)
                 self.assertTrue(w.visible)
                 bg = self.frame(440)
                 bg['foreground_hwnd'] = 99999
                 bg['foreground_pid'] = 88888
-                with patch.object(w.desktop_colors, 'is_uncovered', return_value=True), patch('widget.time.monotonic', return_value=111.0):
+                with patch.object(w.desktop_colors, 'is_uncovered', return_value=True), patch('runtime.time.monotonic', return_value=111.0):
                     w.accept_frames(bg)
                 self.assertTrue(w.visible)
-                with patch.object(w.desktop_colors, 'is_uncovered', return_value=False), patch('widget.time.monotonic', return_value=112.0):
+                with patch.object(w.desktop_colors, 'is_uncovered', return_value=False), patch('runtime.time.monotonic', return_value=112.0):
                     w.accept_frames(bg)
                 self.assertFalse(w.visible)
 
                 # Codex 重启换了新窗口句柄时，即便浮窗已可见也要重申置顶
-                with patch('widget.time.monotonic', return_value=115.0):
+                with patch('runtime.time.monotonic', return_value=115.0):
                     w.accept_frames(good)
                 self.assertTrue(w.visible)
                 restarted = self.frame(440)
                 restarted['foreground_hwnd'] = 88
                 restarted['frames'][0]['hwnd'] = 88
-                with patch.object(w, '_ui_show', wraps=w._ui_show) as reshow, patch('widget.time.monotonic', return_value=116.0):
+                with patch.object(w, '_ui_show', wraps=w._ui_show) as reshow, patch('runtime.time.monotonic', return_value=116.0):
                     w.accept_frames(restarted)
                 reshow.assert_called_once()
             finally:

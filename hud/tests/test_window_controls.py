@@ -1,4 +1,4 @@
-"""Interaction regressions using mock widgets; never operate the desktop."""
+"""Tk 源码兼容入口的鼠标事件。正式 Qt 窗口由 test_hud_interaction 覆盖。"""
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -7,14 +7,14 @@ from unittest.mock import Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from placement import OverlayPlacement
-from widget import Widget
+from tk_hud import Widget
 
 
 def event(x=410,y=220,widget=None):
     return SimpleNamespace(x_root=x,y_root=y,x=10,y=20,widget=widget)
 
 
-class WindowControlTests(unittest.TestCase):
+class TkWindowControlTests(unittest.TestCase):
     def widget(self,pin=False):
         w=Widget.__new__(Widget)
         w.root=Mock();w.root.winfo_x.return_value=400;w.root.winfo_y.return_value=200
