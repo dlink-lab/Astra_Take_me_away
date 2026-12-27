@@ -196,11 +196,10 @@ class ModelPanel(QDialog):
         self.close_btn.setToolTip('收起面板，点击浮窗或桌面快捷方式可重新打开')
         body.addLayout(horizontal(label('模型指纹', 'title'), self.identity, None, self.close_btn))
         self.probe_tab = button('数字指纹', lambda: self.select(), 'tab')
-        self.live_tab = button('逐轮核对', self.jump_to_live, 'tab')
         self.config_tab = button('抽检设置', lambda: self.select(config=True), 'tab')
-        for tab in (self.probe_tab, self.config_tab, self.live_tab):
+        for tab in (self.probe_tab, self.config_tab):
             tab.setCheckable(True)
-        body.addLayout(horizontal(self.probe_tab, self.config_tab, self.live_tab))
+        body.addLayout(horizontal(self.probe_tab, self.config_tab))
 
         self.stack = QStackedWidget()
         self.digital, line = page()
@@ -224,9 +223,6 @@ class ModelPanel(QDialog):
         self.stack.addWidget(self.digital)
         self.config_scroll = self.scroll_page(self.config_page())
         self.stack.addWidget(self.config_scroll)
-        self.live_section = self.live_page()
-        self.live_scroll = self.scroll_page(self.live_section)
-        self.stack.addWidget(self.live_scroll)
         body.addWidget(self.stack, 1)
         self.poll = QTimer(self)
         self.poll.setInterval(450)
@@ -271,14 +267,15 @@ class ModelPanel(QDialog):
         scroll.setWidget(content)
         return scroll
 
-    def live_page(self):
+    def audit_section(self):
         box, line = page()
         self.title = label('', 'signal')
         self.turn = QComboBox()
         self.turn.setFixedWidth(210)
         self.turn.setAccessibleName('选择核对轮次')
         self.turn.currentIndexChanged.connect(self.changed_turn)
-        line.addLayout(horizontal(label('逐轮核对', 'section'), self.title, None, self.turn))
+        self.audit_effort = label('', 'sub')
+        line.addLayout(horizontal(self.title, self.audit_effort, None, self.turn))
         card = QFrame()
         card.setObjectName('card')
         fields = QGridLayout(card)
@@ -328,12 +325,11 @@ class ModelPanel(QDialog):
     def reset_copy(self):
         self.ui.set(self.copy_btn, '复制取样题')
 
-    def select(self, *, config=False, live=False):
-        page = self.live_scroll if live else self.config_scroll if config else self.digital
+    def select(self, *, config=False):
+        page = self.config_scroll if config else self.digital
         self.stack.setCurrentWidget(page)
         self.probe_tab.setChecked(page is self.digital)
         self.config_tab.setChecked(page is self.config_scroll)
-        self.live_tab.setChecked(live)
         self.keep_visible = self.centered or (page is self.digital and self.bank_choice.isChecked())
         if page is self.digital:
             bank = self.bank_choice.isChecked()
@@ -343,6 +339,8 @@ class ModelPanel(QDialog):
         else:
             self.rendered = None
             page.verticalScrollBar().setValue(0)
+            if self.audit_toggle.isChecked():
+                QTimer.singleShot(0, self, self.position_audit)
         self.refresh()
         if self.isVisible():
             area = self.screen().availableGeometry().adjusted(8, 8, -8, -8)
@@ -352,9 +350,7 @@ class ModelPanel(QDialog):
 
     def page_height(self):
         if self.config_tab.isChecked():
-            return 510
-        if self.live_tab.isChecked():
-            return 628
+            return 550
         return 766 if self.host.auto_probe.history else 550
 
     def choose_library(self, bank):
@@ -363,8 +359,18 @@ class ModelPanel(QDialog):
         self.libraries.setCurrentWidget(self.bank_scroll if bank else self.dubias_scroll)
         self.select()
 
-    def jump_to_live(self):
-        self.select(live=True)
+    def toggle_audit(self, expanded):
+        self.ui.set(self.audit_toggle, ('▾  ' if expanded else '▸  ') + '逐轮核对')
+        self.live_section.setVisible(expanded)
+        self.rendered = None
+        self.refresh()
+        # 只在用户手动展开时定位，定时刷新不滚动、不改变窗口位置。
+        QTimer.singleShot(0, self, self.position_audit)
+
+    def position_audit(self):
+        if self.config_tab.isChecked():
+            top = self.audit_toggle.y() - 4 if self.audit_toggle.isChecked() else 0
+            self.config_scroll.verticalScrollBar().setValue(top)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and event.position().y() < 52 and self.windowHandle():
@@ -468,11 +474,11 @@ class ModelPanel(QDialog):
             return
         self.stop_replay()
         host = self.host
-        current = visible_watch(host)
-        if self.config_tab.isChecked():
-            self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText())
-            self.identity.setToolTip('')
+        self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText())
+        self.identity.setToolTip('')
+        if not self.audit_toggle.isChecked():
             return
+        current = visible_watch(host)
         tail = host.tail
         if self.session != host.thread:
             self.session = host.thread
@@ -517,8 +523,7 @@ class ModelPanel(QDialog):
         self.paint_reading(data)
 
     def paint_reading(self, data):
-        self.identity.setToolTip('')
-        self.ui.set(self.identity, '跟随本轮设置' if not data['turn'] else '按该轮核对  ·  ' + data['setting_effort'])
+        self.ui.set(self.audit_effort, '跟随本轮设置' if not data['turn'] else '按该轮核对  ·  ' + data['setting_effort'])
         self.ui.set(self.title, data['title'])
         self.title.setStyleSheet('color:' + self.palette_data[data['tone']])
         rank = self.host._turn_rank.current(self.host.thread, data)
@@ -1085,6 +1090,17 @@ class ModelPanel(QDialog):
         self.auto_status = label('', 'sub', True)
         self.history_link = button('查看记录 ›', lambda: self.choose_library(False), 'link')
         line.addLayout(horizontal(self.auto_status, None, self.stop_auto, self.history_link))
+        divider = QFrame()
+        divider.setObjectName('rule')
+        divider.setFixedHeight(1)
+        line.addWidget(divider)
+        self.audit_toggle = button('▸  逐轮核对', self.toggle_audit, 'link')
+        self.audit_toggle.setCheckable(True)
+        self.audit_toggle.setAccessibleName('逐轮核对')
+        line.addLayout(horizontal(self.audit_toggle, None))
+        self.live_section = self.audit_section()
+        self.live_section.hide()
+        line.addWidget(self.live_section)
         line.addStretch()
         self.last_rows = None
         return box

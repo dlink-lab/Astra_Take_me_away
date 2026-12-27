@@ -76,7 +76,7 @@ class PanelTests(unittest.TestCase):
                 self.assertIsNone(panel.task)
                 panel.reject()
 
-    def test_three_tabs_switch_library_and_open_history_without_sampling(self):
+    def test_two_tabs_with_inline_audit_and_history_without_sampling(self):
         from auto_probe import Probe, Turn
         w = self.win
         w.auto_probe.history.append(Probe(Turn('local','t',1,False,'high'), 'ModelBank 原题',
@@ -84,8 +84,8 @@ class PanelTests(unittest.TestCase):
         self.click_region('model-probe')
         p = w._watch_dialog
         with patch('astra_panel.Detection') as dubias, patch('astra_panel.ModelBankRun') as bank:
-            self.assertEqual(p.stack.count(), 3)
-            self.assertEqual([p.probe_tab.text(),p.config_tab.text(),p.live_tab.text()], ['数字指纹','抽检设置','逐轮核对'])
+            self.assertEqual(p.stack.count(), 2)
+            self.assertEqual([p.probe_tab.text(),p.config_tab.text()], ['数字指纹','抽检设置'])
             self.assertTrue(p.dubias_choice.isChecked() and p.dubias_open.isVisible())
             self.assertTrue(p.run_btn.isVisible() and not p.bank_run.isVisible())
             QTest.mouseClick(p.bank_choice, Qt.LeftButton)
@@ -96,11 +96,20 @@ class PanelTests(unittest.TestCase):
             self.assertFalse(p.bank_choice.isVisible())
             self.assertTrue(p.history_link.isVisible())
             self.assertIn('ModelBank', p.auto_status.text())
-            QTest.mouseClick(p.live_tab, Qt.LeftButton)
-            self.assertIs(p.stack.currentWidget(), p.live_scroll)
+            self.assertFalse(p.live_section.isVisible())
+            self.assertTrue(p.audit_toggle.isVisible())
+            height = p.height()
+            QTest.mouseClick(p.audit_toggle, Qt.LeftButton)
+            QTest.qWait(50)
+            self.assertEqual(p.height(), height)
+            self.assertIs(p.stack.currentWidget(), p.config_scroll)
             self.assertTrue(p.live_section.isVisible())
-            self.assertTrue(p.live_scroll.viewport().rect().contains(
-                p.title.mapTo(p.live_scroll.viewport(),p.title.rect().center())))
+            self.assertTrue(p.config_scroll.viewport().rect().contains(
+                p.title.mapTo(p.config_scroll.viewport(),p.title.rect().center())))
+            QTest.mouseClick(p.audit_toggle, Qt.LeftButton)
+            QTest.qWait(30)
+            self.assertFalse(p.live_section.isVisible())
+            self.assertEqual(p.config_scroll.verticalScrollBar().value(), 0)
             QTest.mouseClick(p.probe_tab, Qt.LeftButton)
             self.assertTrue(p.bank_choice.isChecked())
             QTest.mouseClick(p.dubias_choice, Qt.LeftButton)
@@ -129,7 +138,7 @@ class PanelTests(unittest.TestCase):
         self.assertIn('取自当时设置', tip)
         panel = self.win._watch_dialog
         self.assertTrue(panel.isVisible())
-        QTest.mouseClick(panel.live_tab, Qt.LeftButton)
+        QTest.mouseClick(panel.audit_toggle, Qt.LeftButton)
         self.assertEqual(panel.table.topLevelItemCount(), 1)
         self.win.loading = True
         self.win.draw()
@@ -189,9 +198,10 @@ class PanelTests(unittest.TestCase):
         self.click_region('model-watch')
         panel = self.win._watch_dialog
         self.assertIn('Medium', panel.identity.text())
-        QTest.mouseClick(panel.live_tab, Qt.LeftButton)
+        QTest.mouseClick(panel.audit_toggle, Qt.LeftButton)
         self.assertEqual(panel.title.text(), '设置相符')
-        self.assertIn('High', panel.identity.text())
+        self.assertIn('High', panel.audit_effort.text())
+        self.assertIn('Medium', panel.identity.text())
         self.assertEqual(panel.table.topLevelItem(0).text(2), 'High*')
         QTest.mouseClick(panel.probe_tab, Qt.LeftButton)
         self.assertIn('Medium', panel.identity.text())
@@ -200,8 +210,10 @@ class PanelTests(unittest.TestCase):
             run.assert_called_once_with(effort='medium', home=self.win.meter.home, provider='', target=TARGET)
             self.assertIn('并发采集 3 组', panel.result_msg.text())
             panel.cancel()
-        QTest.mouseClick(panel.live_tab, Qt.LeftButton)
-        self.assertIn('High', panel.identity.text())
+        QTest.mouseClick(panel.config_tab, Qt.LeftButton)
+        self.assertTrue(panel.live_section.isVisible())
+        self.assertIn('High', panel.audit_effort.text())
+        self.assertIn('Medium', panel.identity.text())
         self.assertNotIn('Max', panel.message.text())
 
     def test_effort_selector_controls_both_libraries_without_changing_the_chat(self):
