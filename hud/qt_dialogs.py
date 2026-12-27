@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
@@ -349,6 +350,8 @@ class _ScrollableSettings(QDialog):
         if content_h < 0:
             content_h = self.body.sizeHint().height()
         natural = content_h + self.layout().spacing() + self.footer.sizeHint().height()
+        for i in range(self.layout().indexOf(self.scroll)):
+            natural += self.layout().itemAt(i).sizeHint().height() + self.layout().spacing()
         self.resize(width, natural)
         self.showNormal()
         # Windows 初次显示前返回的标题栏高度可能为零，必须使用显示后的外框尺寸。
@@ -505,7 +508,32 @@ class DisplayDialog(_ScrollableSettings):
         self.buttons = {}
         self.fields = {}
         self.dots = []
-        body = self.body
+        # 分类按钮和页脚固定，滚动只影响当前页。
+        tabs = QHBoxLayout()
+        tabs.setContentsMargins(16, 12, 16, 0)
+        self.layout().insertLayout(0, tabs)
+        self.pages = QStackedWidget()
+        self.body.addWidget(self.pages)
+        self.tabs = QButtonGroup(self)
+        sections = []
+        for index, name in enumerate(('显示模块', '测速', '外观与动画', '提醒')):
+            tab = QPushButton(name)
+            tab.setObjectName('category')
+            tab.setCheckable(True)
+            tab.setAutoDefault(False)
+            tab.setCursor(Qt.PointingHandCursor)
+            tabs.addWidget(tab, 1)
+            self.tabs.addButton(tab, index)
+            page = QWidget()
+            layout = QVBoxLayout(page)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(9)
+            sections.append(layout)
+            self.pages.addWidget(page)
+        self.tabs.button(0).setChecked(True)
+        self.tabs.idClicked.connect(self.pages.setCurrentIndex)
+        self.pages.currentChanged.connect(lambda: self.scroll.verticalScrollBar().setValue(0))
+        body = sections[0]
 
         def heading(title, hint=''):
             row = QHBoxLayout()
@@ -548,6 +576,7 @@ class DisplayDialog(_ScrollableSettings):
         heading('精简速率卡')
         choices('card', DISPLAY_GROUPS['card'])
         body.addSpacing(6)
+        body = sections[3]
         heading('上下文压缩提醒', '按本机记录计数，仅提醒')
         limits = QHBoxLayout()
         limits.setSpacing(3)
@@ -587,6 +616,7 @@ class DisplayDialog(_ScrollableSettings):
             ranges.addWidget(label)
         body.addLayout(ranges)
         body.addSpacing(4)
+        body = sections[1]
         modes = heading('测速方式')
         self.rate_buttons = {}
         for key, title in [('model', '模型均速'), ('total', '综合吞吐')]:
@@ -596,7 +626,20 @@ class DisplayDialog(_ScrollableSettings):
             btn.clicked.connect(lambda checked, k=key: self.choose_rate(k))
             self.rate_buttons[key] = btn
             modes.addWidget(btn)
-        body.addWidget(QLabel('模型均速扣除可识别的工具等待，综合吞吐按整轮时间计算。'))
+        for title, hint in [('模型均速', '扣除可识别的工具等待，适合观察生成速度。'),
+                            ('综合吞吐', '包含工具等待，按整轮时间计算。')]:
+            body.addSpacing(8)
+            heading(title)
+            explanation = QLabel(hint)
+            explanation.setWordWrap(True)
+            body.addWidget(explanation)
+        body.addSpacing(12)
+        heading('计算示例')
+        for text in ('输出 600 Token · 整轮 30 秒 · 工具等待 10 秒',
+                     '模型均速    600 ÷ (30 − 10) = 30 tok/s',
+                     '综合吞吐    600 ÷ 30 = 20 tok/s'):
+            body.addWidget(QLabel(text))
+        body = sections[2]
         def choice_row(title, key, options):
             line = heading(title)
             buttons = {}
@@ -608,13 +651,15 @@ class DisplayDialog(_ScrollableSettings):
                 line.addWidget(btn)
                 buttons[value] = btn
             return buttons
-        heading('速率曲线颜色', '折线、渐变和速率读数同步变化')
+        heading('颜色')
         self.swatches, self.custom_color = self.color_row(body, 'trend_color', '速率曲线颜色')
-        heading('扳手动画颜色', '工具执行时显示')
         self.wrench_swatches, self.wrench_custom = self.color_row(body, 'wrench_color', '扳手动画颜色')
+        self.ring_swatches, self.ring_custom = self.color_row(body, 'ring_color', '思考点与圆环颜色')
+        body.addSpacing(8)
         self.wait_buttons = choice_row('首包等待样式','wait_style',
             [('dragon','龙娘思考'),('ring','呼吸圆环'),('timer','纯计时')])
         dragon_row = heading('龙娘动画')
+        self.dragon_label = dragon_row.itemAt(0).widget()
         self.dragon_motion = QPushButton()
         self.dragon_motion.setCheckable(True)
         self.dragon_motion.clicked.connect(lambda checked: self.choose_chart('dragon_motion',checked))
@@ -623,8 +668,7 @@ class DisplayDialog(_ScrollableSettings):
         for button in (self.dragon_motion, self.dragon_ink):
             button.setAutoDefault(False)
             dragon_row.addWidget(button)
-        heading('思考点与圆环颜色', '等待首包时显示')
-        self.ring_swatches, self.ring_custom = self.color_row(body, 'ring_color', '思考点与圆环颜色')
+        body = sections[3]
         body.addSpacing(4)
         heading('额度提示词', f'每档最多 {PHRASE_LIMIT} 字，留空恢复默认')
         body.addWidget(QLabel('差值 = 剩余额度占比 − 剩余时间占比（百分点）'))
@@ -649,6 +693,8 @@ class DisplayDialog(_ScrollableSettings):
             self.fields[key] = field
             row.addWidget(field)
             body.addLayout(row)
+        for section in sections:
+            section.addStretch()
         footer = self.footer
         reset = QPushButton('恢复显示默认值')
         reset.setAutoDefault(False)
@@ -671,6 +717,10 @@ class DisplayDialog(_ScrollableSettings):
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']}}}
             QLabel, QPushButton, QLineEdit, QSpinBox {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
+            QPushButton#category {{border:none;border-radius:4px;color:{t['muted']}}}
+            QPushButton#category:checked {{background:{tint};color:{t['accent']};font-weight:600}}
+            QPushButton#category:hover {{background:{t['tile']}}}
+            QPushButton#category:focus {{border:1px solid {t['dim']}}}
             QLabel#heading {{color:{t['fg']};font-size:13px;font-weight:600}}
             QPushButton, QLineEdit {{border:1px solid {t['dim']};border-radius:6px;
                 background:transparent;padding:5px 4px;min-height:17px}}
@@ -731,6 +781,9 @@ class DisplayDialog(_ScrollableSettings):
                 choose(color.name())
 
         palette = QHBoxLayout()
+        palette.setSpacing(6)
+        palette.addWidget(QLabel(title))
+        palette.addStretch()
         swatches = {}
         for name, color in (('跟随主题', ''), ('蓝色', '#399cff'), ('青色', '#08b8b0'),
                             ('绿色（默认）', GREEN), ('橙色', '#f58b26'), ('粉色', '#ff4b8c'), ('紫色', '#9972ff')):
@@ -740,11 +793,14 @@ class DisplayDialog(_ScrollableSettings):
             chip.setAutoDefault(False)
             chip.setCursor(Qt.PointingHandCursor)
             chip.setCheckable(True)
-            chip.setFixedSize(78 if not color else 24, 24)
+            chip.setFixedSize(22, 22)
             chip.clicked.connect(lambda checked=False, c=color: choose(c))
             swatches[color] = chip
             palette.addWidget(chip)
-        custom = QPushButton('自选…')
+        custom = QPushButton('+')
+        custom.setFixedSize(22, 22)
+        custom.setAccessibleName(title + ' · 自选…')
+        custom.setStyleSheet('QPushButton {padding:0;min-height:0;border-radius:10px;}')
         custom.setAutoDefault(False)
         custom.clicked.connect(pick)
         palette.addWidget(custom)
@@ -758,12 +814,15 @@ class DisplayDialog(_ScrollableSettings):
             chip.setChecked(color == current)
             if color:
                 chip.setStyleSheet(f'QPushButton {{background:{color};padding:0;min-height:0;'
-                                   'border:none;border-radius:12px;color:#101724;font-weight:bold;}')
+                                   'border:none;border-radius:10px;color:#101724;font-weight:bold;}')
                 self.ui.set(chip, '✓' if current == color else '')
             else:
-                self.ui.set(chip, '跟随主题')
+                self.ui.set(chip, '✓' if not current else '◐')
                 chip.setStyleSheet('QPushButton {min-height:0;padding:1px;}')
-        self.ui.set(custom, current.upper() if current not in swatches else '自选…')
+        custom.setToolTip(current.upper() if current not in swatches else self.ui('自选…'))
+        self.ui.set(custom, '✓' if current not in swatches else '+')
+        fill = f'background:{current};color:#101724;' if current not in swatches else ''
+        custom.setStyleSheet('QPushButton {padding:0;min-height:0;border-radius:10px;'+fill+'}')
 
     def sync(self):
         options = self.hud.display_options
@@ -782,6 +841,8 @@ class DisplayDialog(_ScrollableSettings):
         style = options.get('wait_style','dragon')
         for key, btn in self.wait_buttons.items():
             btn.setChecked(key == style)
+        for control in (self.dragon_label, self.dragon_motion, self.dragon_ink):
+            control.setVisible(style == 'dragon')
         self.dragon_motion.setEnabled(style=='dragon')
         self.dragon_motion.setChecked(options.get('dragon_motion',True))
         self.ui.set(self.dragon_motion,'已开启' if self.dragon_motion.isChecked() else '已关闭')

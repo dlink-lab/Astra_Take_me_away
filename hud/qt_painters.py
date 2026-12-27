@@ -215,7 +215,9 @@ class HUDPainting:
             tag = 'resize-' + corner
             self._hit_regions.append((rect, tag, '拖动等比缩放（也可 Ctrl+滚轮）'))
             hovered = self._hover_target == tag
-            alpha = 215 if hovered else (120 if self.hover else 58)
+            if corner == 'nw' and not (hovered or self.hover):
+                continue
+            alpha = 215 if hovered else (120 if self.hover else 40)
             p.save()
             pen = QPen(_qcolor(theme['accent'] if hovered else theme['muted'], alpha), 1.35, Qt.SolidLine, Qt.RoundCap)
             p.setPen(pen)
@@ -702,7 +704,7 @@ class HUDPainting:
         self._hit_regions.append((rect, 'drag-title', notice or tip))
         if notice:
             p.setFont(self._font(12))
-            p.setPen(QColor(theme['accent']))
+            p.setPen(QColor(theme['muted']))
             message = QFontMetricsF(p.font()).elidedText(notice, Qt.ElideRight, rect.width())
             p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, message)
             return
@@ -733,15 +735,15 @@ class HUDPainting:
             speed = snap['turn']['speed_value'].removeprefix('~')
             active = snap['turn'].get('tool_active')
             ink = theme['muted'] if active else theme['fg']
-            left, sx = 37, 124
+            left, sx = 37, 118
             self._paint_speed_marker(p, 14, 55, 20, theme, snap['turn'], ink)
             if theme.get('pixel_digits'):
                 step = min(4.2, (sx-left-4) / max(1, digit_cells(speed)))
-                self._draw_pixel_number(p, left, 56-3.5*step, speed, step, ink)
+                self._draw_pixel_number(p, sx-5-digit_cells(speed)*step, 56-3.5*step, speed, step, ink)
             else:
                 p.setFont(self._fit_font(speed, sx-left-4, 28, bold=True, mono=True))
                 p.setPen(QColor(ink))
-                p.drawText(QRectF(left, 38.0, sx-left-4, 34.0), Qt.AlignVCenter | Qt.AlignLeft, speed)
+                p.drawText(QRectF(left, 38.0, sx-left-4, 34.0), Qt.AlignVCenter | Qt.AlignRight, speed)
             self._hit_regions.append((QRectF(12,38,158,36),'rate-info',self._rate_tip(snap['turn'])))
             p.setFont(self._font(11.5, mono=True))
             p.setPen(QColor(theme['muted']))
@@ -833,7 +835,9 @@ class HUDPainting:
                 level, tip = status
                 target = QRectF(x+title_width+2, y+4.5, 18, 18)
                 self._compaction_rect = target
-                self._draw_compaction_dot(p, target.center(), theme[level])
+                # 常态不画点，警示出现时保持百分比原位。
+                if level != 'muted':
+                    self._draw_compaction_dot(p, target.center(), theme[level])
                 self._hit_regions.append((target, 'context-compaction', tip))
             pct = ctx['percent']
             color = GREEN if theme['dark'] else GREEN_LIGHT
@@ -875,11 +879,15 @@ class HUDPainting:
                 cursor = stop
             p.restore()
             p.setPen(QColor(theme['muted']))
-            record = f'压缩记录 {compactions} 次' if status else '压缩记录待更新'
+            record = f'压缩 {compactions} 次' if status else '压缩记录待更新'
             text = f"剩余 {compact_tokens(ctx['free'])}  ·  {record}"
             text = self.ui(text)
             p.setFont(self._fit_font(text, width-76, 12))
             p.drawText(QRectF(x, y+40, width-76, 18), Qt.AlignVCenter, text)
+            if status:
+                length = QFontMetricsF(p.font()).horizontalAdvance(self.ui(record))
+                end = x + QFontMetricsF(p.font()).horizontalAdvance(text)
+                self._hit_regions.append((QRectF(end-length, y+40, length, 18), 'context-count', status[1]))
             p.setFont(self._font(12))
             p.setPen(QColor(theme['accent']))
             p.drawText(QRectF(x+width-72, y+40, 72, 18), Qt.AlignRight | Qt.AlignVCenter,
@@ -1030,7 +1038,7 @@ class HUDPainting:
         peak = max((item['rate'] for item in samples if item['valid']), default=None)
         left = box.left() + 11
         right = box.right() - 11
-        top, bottom = box.top() + 29, box.bottom() - 29
+        top, bottom = box.top() + 29, box.bottom() - 12
         step = (right - left) / max(1, len(samples) - 1)
         first_x = left if len(samples) > 1 else (left + right)/2
         selected = len(samples) - 1
@@ -1038,7 +1046,9 @@ class HUDPainting:
             x = first_x + step*i
             hit = QRectF(x-step/2, box.top(), step, box.height()).intersected(box)
             action = f'trend-{i}'
-            self._hit_regions.append((hit, action, ('综合吞吐' if samples[i].get('basis') == 'total' else '模型均速 ≈')
+            self._hit_regions.append((hit, action, (f"输出 {compact_tokens(samples[i].get('output_tokens'))} · "
+                                       f"{short_duration(samples[i].get('duration_ms'))} · "
+                                       + ('综合吞吐' if samples[i].get('basis') == 'total' else '模型均速 ≈'))
                                       if samples[i]['valid'] else '记录不完整'))
             if self._hover_target == action:
                 selected = i
@@ -1057,11 +1067,17 @@ class HUDPainting:
                   if row['valid'] else '记录不完整')
         if row.get('provisional'):
             detail = f"输出 {compact_tokens(row['output_tokens'])}"
-        detail = self.ui(detail)
+        # 峰值常驻右侧，回看时同一栏显示所选速率，曲线位置不随鼠标变化。
+        peak_text = self.ui(f'峰值 {peak:.1f}' if peak is not None else '峰值 —')
+        rate = row.get('rate')
+        reading = f'{rate:.1f} tok/s' if rate is not None else '—'
+        trailing = reading if show_latest or selected != count-1 else peak_text
         space = header.width() - QFontMetricsF(p.font()).horizontalAdvance(heading) - 8
+        wide = f'{self.ui(detail)} · {trailing}'
+        p.setFont(self._font(11, medium=True))
+        detail = wide if trailing == peak_text and QFontMetricsF(p.font()).horizontalAdvance(wide) <= space else trailing
         p.setFont(self._fit_font(detail, space, 12, medium=True))
-        p.drawText(header, Qt.AlignRight | Qt.AlignVCenter,
-                   QFontMetricsF(p.font()).elidedText(detail, Qt.ElideRight, max(1, space)))
+        p.drawText(header, Qt.AlignRight | Qt.AlignVCenter, detail)
         cursor = first_x + selected*step
         p.setPen(QPen(_qcolor(theme['muted'], 74), .9, Qt.DashLine))
         p.drawLine(QPointF(cursor, top-3), QPointF(cursor, bottom+3))
@@ -1076,7 +1092,7 @@ class HUDPainting:
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*item['rate']/(peak or 1))
             runs[-1].append((idx, dot))
         fade = QLinearGradient(0, top, 0, bottom)
-        fade.setColorAt(0, _qcolor(line_color, 62))
+        fade.setColorAt(0, _qcolor(line_color, 30))
         fade.setColorAt(1, _qcolor(line_color, 2))
         for run in runs:
             line = QPainterPath(run[0][1])
@@ -1101,17 +1117,6 @@ class HUDPainting:
                     p.setBrush(QColor(line_color))
                     radius = 1.8
                 p.drawEllipse(dot, radius, radius)
-        # 主读数已显示本轮速度。回看历史、等待首包或隐藏速度模块时保留图内读数。
-        cy = box.bottom()-13
-        if show_latest or selected != len(samples)-1:
-            p.setFont(self._font(13, medium=True, mono=True))
-            p.setPen(QColor(theme['fg']))
-            rate = row.get('rate')
-            p.drawText(QRectF(left, cy-9, 150, 18), Qt.AlignVCenter, f'{rate:.1f} tok/s' if rate is not None else '—')
-        p.setFont(self._font(12))
-        p.setPen(QColor(theme['muted']))
-        peak_text = f'峰值 {peak:.1f}' if peak is not None else '峰值 —'
-        p.drawText(QRectF(right-140, cy-9, 140, 18), Qt.AlignRight | Qt.AlignVCenter, self.ui(peak_text))
         p.restore()
 
     # --- State 3: Expanded Frosted-Glass Detail HUD ---

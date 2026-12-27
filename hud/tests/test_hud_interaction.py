@@ -217,6 +217,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         w.show_display_options()
         dialog=w.display_dialog
+        QTest.mouseClick(dialog.tabs.button(2), Qt.LeftButton)
         def contains(hex_color):
             rect=w._expanded_parts(w._paint_snapshot)[0].trend
             image=w.grab().toImage()
@@ -250,6 +251,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.expand()
         w.show_display_options()
         dialog=w.display_dialog
+        QTest.mouseClick(dialog.tabs.button(2), Qt.LeftButton)
         self.assertTrue(dialog.wrench_swatches['#26bd76'].isChecked())
         self.assertTrue(dialog.rate_buttons['model'].isChecked())
         w.performance=dict(kind='completed_turn',turn_id='tt',tokens_per_second=20,
@@ -354,6 +356,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         w.show_display_options()
         d=w.display_dialog
+        QTest.mouseClick(d.tabs.button(2), Qt.LeftButton)
         self.assertTrue(d.ring_swatches['#26bd76'].isChecked())
         with patch('qt_dialogs.QColorDialog.getColor',return_value=QColor('#aabbcc')):
             QTest.mouseClick(d.ring_custom,Qt.LeftButton)
@@ -638,6 +641,10 @@ class HUDInteractionTests(unittest.TestCase):
             for open_dialog, name in [(w.show_quota_guard,'guard_dialog'), (w.show_display_options,'display_dialog')]:
                 open_dialog()
                 dialog = getattr(w, name)
+                if name == 'display_dialog':
+                    for i in (1, 2, 0, 3):
+                        QTest.mouseClick(dialog.tabs.button(i), Qt.LeftButton)
+                        self.assertEqual(dialog.pages.currentIndex(), i)
                 self.app.processEvents()
                 self.assertTrue(screen.availableGeometry().contains(dialog.frameGeometry()), dialog.frameGeometry())
                 scroll = dialog.scroll
@@ -1213,7 +1220,11 @@ class HUDInteractionTests(unittest.TestCase):
                     continue
                 dot = next(r for r, k, _ in w._hit_regions if k == 'context-compaction')
                 pixel = image.pixelColor(dot.center().toPoint())
-                self.assertEqual(pixel.name(), theme[{0:'muted',6:'warn',12:'danger'}[count]])
+                if count:
+                    self.assertEqual(pixel.name(), theme[{6:'warn',12:'danger'}[count]])
+                else:
+                    self.assertNotEqual(pixel.name(), theme['muted'])
+                self.assertTrue(any(k == 'context-count' and f'{count}' in tip for _, k, tip in w._hit_regions))
                 title, length, _ = labels[w.ui('上下文窗口')]
                 self.assertLess(title.left()+length, dot.left())
                 self.assertGreater(percent.left(), dot.right())
@@ -1222,7 +1233,7 @@ class HUDInteractionTests(unittest.TestCase):
                 amount, length, _ = next(v for k, v in labels.items() if k.endswith(' / 999.99B'))
                 self.assertLessEqual(length, amount.width())
                 self.assertGreater(amount.left(), percent.right())
-                self.assertTrue(any(w.ui(f'压缩记录 {count} 次') in k for k in labels))
+                self.assertTrue(any(w.ui(f'压缩 {count} 次') in k for k in labels))
 
     def test_compaction_dot_uses_deduplicated_session_telemetry(self):
         from telemetry import SessionTelemetry
@@ -1252,6 +1263,7 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_display_options()
         dialog = w.display_dialog
         self.app.processEvents()
+        QTest.mouseClick(dialog.tabs.button(3), Qt.LeftButton)
         normal, tight = dialog.compaction_boxes
         self.assertEqual((normal.value(), tight.value()), (5, 10))
         def enter(box, n):
@@ -1810,7 +1822,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertEqual(panel.probe_records.topLevelItem(0).text(1), '额度守护')
         self.assertEqual(panel.probe_records.topLevelItem(0).text(2), 'Manual')
         self.assertEqual(w.hud_snapshot()['quotas'][0]['pace_label'], '正常用额度')
-        self.assertEqual(w.hud_snapshot()['header']['status_label'], 'Final')
+        self.assertEqual(w.hud_snapshot()['header']['status_label'], 'Calibrated')
         self.assertIn('Probe 3', panel.run_btn.text())
         self.assertEqual(read_preferences(w.preferences_path)['language'], 'en')
         write_preferences(w.preferences_path, 'forest', False, False)

@@ -35,7 +35,7 @@ def english(text):
     text = re.sub(r'(\d+) (秒|分钟|小时|天)(?!\w)', lambda m: m[1]+EN[m[2]], text)
     text = re.sub(r'(\d+) 个(?=\s|$)', r'\1', text)
     text = re.sub(r'(\d+) 条(?=\s|$)', r'\1', text)
-    text = re.sub(r'压缩记录 (\d+) 次', r'Compactions: \1', text)
+    text = re.sub(r'压缩(?:记录)? (\d+) 次', r'Compactions: \1', text)
     text = re.sub(r'^压缩(\d+)次：', lambda m: m[1] + (' compaction: ' if m[1] == '1' else ' compactions: '), text)
     text = re.sub(r'每次命中会向 (.+?) 并发请求 (\d+) 次。', r'Each trigger sends \2 parallel requests to \1. ', text)
     return _phrases().sub(lambda m: EN[m[0]], text)
@@ -91,6 +91,18 @@ class Language:
 
 
 EN = {
+    "计算示例": "Example",
+    "输出 600 Token · 整轮 30 秒 · 工具等待 10 秒": "600 tokens · 30 s total · 10 s waiting for tools",
+    "模型均速    600 ÷ (30 − 10) = 30 tok/s": "Model speed    600 ÷ (30 − 10) = 30 tok/s",
+    "综合吞吐    600 ÷ 30 = 20 tok/s": "Throughput    600 ÷ 30 = 20 tok/s",
+    "显示模块": "Modules",
+    "测速": "Speed",
+    "外观与动画": "Appearance",
+    "提醒": "Alerts",
+    "颜色": "Colors",
+    "扣除可识别的工具等待，适合观察生成速度。": "Excludes known tool waits to show generation speed.",
+    "包含工具等待，按整轮时间计算。": "Uses the whole turn, including time spent waiting for tools.",
+    "等待三组回复超时，未追加请求。": "Timed out waiting for replies. No additional requests.",
     "跟随系统": "System",
     "磨砂暗夜": "Midnight",
     "凝霜浅雾": "Frost",
@@ -211,7 +223,7 @@ EN = {
     "峰值": "Peak",
     "等待所选模块的数据": "Waiting for data",
     "预览": "Demo",
-    "暂无结果": "No result",
+    "暂无结果": "No probe yet",
     "模型指纹": "Fingerprints",
     "等待模型记录": "Waiting for model",
     "模型待核对": "Check model",
@@ -231,7 +243,7 @@ EN = {
     "≈ 为首个可观测模型事件估算，完成后优先用官方记录": "≈ uses the first observed model event. The final reading uses recorded time to first token.",
     "缓存命中": "Cache hit",
     "本轮用时": "This turn",
-    "模型用时": "Model",
+    "模型用时": "Model time",
     "工具用时": "Tools",
     "均时取近 10 轮有效样本 · 模型用时≈本轮减工具（含网络等待）· 并行工具按重叠时间去重": "Average of up to 10 valid turns. Model time includes network waits. Overlapping tool calls count once.",
     "额度守护": "Guard",
@@ -327,7 +339,7 @@ EN = {
     "等待落盘": "Pending",
     "速度未知": "No data",
     "生成中": "Live",
-    "已校准": "Final",
+    "已校准": "Calibrated",
     "等待快照": "Awaiting quota",
     "未知": "Unknown",
     "余 ": "",
@@ -498,7 +510,7 @@ EN = {
     "工具执行中": "Tools active",
     "模型均速扣除可识别的工具等待，综合吞吐按整轮时间计算。": "Model avg excludes measured tool waits. Overall includes them.",
     "模型均速": "Model",
-    "模型速率": "Model",
+    "模型速率": "Speed",
     "正在执行": "Running",
     "工具等待": "Tool wait",
     "输出 Token": "Output tokens",

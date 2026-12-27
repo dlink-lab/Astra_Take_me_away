@@ -306,8 +306,7 @@ class ModelPanel(QDialog):
         for i, width in ((0, 71), (2, 87), (3, 65), (4, 82)):
             self.table.header().setSectionResizeMode(i, QHeaderView.Fixed)
             self.table.setColumnWidth(i, width)
-        self.table.setMinimumHeight(140)
-        self.table.setMaximumHeight(230)
+        self.table.setFixedHeight(110)
         line.addWidget(self.table, 1)
         line.addWidget(label('* 表示档位取自当时的设置。日志和推理 token 数都不能证明实际算力。',
                              'sub', True))
@@ -528,6 +527,9 @@ class ModelPanel(QDialog):
             if entry['effort_mismatch']:
                 item.setForeground(2, QColor(self.palette_data['warn']))
             self.table.addTopLevelItem(item)
+        count = self.table.topLevelItemCount()
+        row_height = self.table.sizeHintForRow(0) if count else self.table.fontMetrics().height()+8
+        self.table.setFixedHeight(min(230, self.table.header().sizeHint().height()+max(3, count)*row_height+4))
         self.table.verticalScrollBar().setValue(scroll)
         self.table.setUpdatesEnabled(True)
 
