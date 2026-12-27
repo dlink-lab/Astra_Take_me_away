@@ -1072,6 +1072,7 @@ class DialogActions:
         self.performance.update(
             timing=dict(ttft_ms=2300, average_ms=43200, average_count=6,
                         elapsed_ms=18400, model_ms=14500, tool_ms=3900),
+            compactions=len(self.tail.compactions),
             context_window=dict(used=155040, limit=258400, free=103360, percent=60,
                                 cached=120000, fresh=34000, output=1040),
             context_mix=dict(counts=dict(exchange=105000, messages=32000, tools=18040), overflow=False))

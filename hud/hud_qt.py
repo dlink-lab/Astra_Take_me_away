@@ -246,6 +246,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._passed_drag_threshold = False
         self._display_state = self._target_display_state()
         self._hit_regions: list[tuple[QRectF, str, str]] = []
+        self._compaction_rect = None
         self._hover_target: str | None = None
         self._hover_tooltip: str = ''
         self._tooltip = _TooltipBubble()
@@ -831,10 +832,18 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             inside = self._pointer_inside()
             fg_ok = self._demo_mode or (not self.host) or (self.desktop_colors.foreground() in allowed)
             self._set_hover(inside and fg_ok)
-            # Token 数与色段边界会在指针静止时发生变化。
+            # 圆点消失时不要把静止指针交给临时移到下方的其他模块。
+            if self._hover_target == 'context-compaction' and self._compaction_rect is None:
+                self._hover_target = None
+                self._tooltip.hide()
+                self.unsetCursor()
+            context_hover = (self._hover_target or '').startswith('context-')
+            restore_dot = self._hover_target is None and self._compaction_rect is not None
             if (inside and fg_ok and self._press_pos is None and not self._menu_open
-                    and self._hover_target and self._hover_target.startswith('context-')):
-                self._update_pointer_target(self._logical_pos(self.mapFromGlobal(QCursor.pos())))
+                    and (context_hover or restore_dot)):
+                pos = self._logical_pos(self.mapFromGlobal(QCursor.pos()))
+                if context_hover or self._compaction_rect.contains(pos):
+                    self._update_pointer_target(pos)
             inline = self.composer_strip and self._display_state == 'pill'
             if self.skin == 'transparent' and not inline and time.monotonic() - self.color_sample_at >= 1.0:
                 self._sample_panel_background(allowed)
@@ -1240,6 +1249,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             return
         self._press_pos = None
         self._pressed_action = None
+        # 缩放或移动后重算指针；原地点击仍保留上下文命中，以便静止时刷新提示。
+        if self.resize_state or self.drag_offset is not None:
+            self._hover_target = None
+            self.setCursor(Qt.ArrowCursor)
         if self.resize_state:
             state = self.resize_state
             self.resize_state = None
@@ -1257,8 +1270,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.save_preferences()
         if self._morph_anim.state() == QVariantAnimation.Paused:
             self._morph_anim.resume()
-        self._hover_target = None
-        self.setCursor(Qt.ArrowCursor)
 
     def set_language(self, choice):
         self.ui.choose(choice)
@@ -1307,6 +1318,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         elif action == 'anttrail':
             self._show_anttrail()
         elif action.startswith('context-'):
+            if action == 'context-compaction':
+                self._hover_tooltip = ''
             self.context_open = not self.context_open
             self.draw()
         elif action in ('model-watch', 'model-probe'):
@@ -1457,6 +1470,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 return
         self._activity_box = None
         self._hit_regions.clear()
+        self._compaction_rect = None
         # During morph animation, smoothly cross-clip/paint the target or pill cleanly
         if self.composer_strip and self._display_state == 'pill':
             self._hit_regions.append((QRectF(0, 0, w, h), 'expand-pill', ''))

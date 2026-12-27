@@ -1075,6 +1075,167 @@ class HUDInteractionTests(unittest.TestCase):
             for state in ('idle', 'aligned', 'waiting', 'empty', 'partial'):
                 self.assertEqual(bulb(state).alpha(), 0)
 
+    def test_compaction_dot_hit_priority_and_inline_toggle(self):
+        w = self.w
+        w.loading = False
+        w.performance.update(context_window=dict(used=153, limit=1000, free=847, percent=15.3), compactions=12)
+        self.expand()
+        pos = self.hit('context-compaction')
+        rects = {key: rect for rect, key, _ in w._hit_regions}
+        dot = rects['context-compaction']
+        self.assertEqual((dot.width(), dot.height()), (18, 18))
+        self.assertTrue(rects['context-window'].contains(dot))
+        self.assertLess(dot.bottom(), rects['context-bar-used'].top())
+        for offset, target in ((-11, 'context-window'), (0, 'context-compaction'), (11, 'context-window')):
+            self.mouse(QEvent.MouseMove, pos + QPoint(round(offset*w.render_scale), 0))
+            self.assertEqual(w._hover_target, target)
+            self.assertEqual(w._tooltip._text.startswith('压缩12次'), offset == 0)
+        self.mouse(QEvent.MouseMove, self.hit('context-bar-used'))
+        self.assertIn('153 Token', w._tooltip._text)
+        for expanded in (True, False):
+            point = self.hit('context-compaction')
+            self.mouse(QEvent.MouseMove, point)
+            self.mouse(QEvent.MouseButtonPress, point)
+            self.mouse(QEvent.MouseButtonRelease, point)
+            w.repaint()
+            self.assertEqual(w.context_open, expanded)
+            self.assertEqual(next(r for r, k, _ in w._hit_regions if k == 'context-compaction'), dot)
+            self.mouse(QEvent.MouseMove, self.hit('context-compaction'))
+            self.assertTrue(w._tooltip.isVisible())
+            self.assertEqual(w._tooltip._text, '压缩12次：建议新开对话')
+
+    def test_compaction_refresh_leaves_other_controls_unchanged(self):
+        w = self.w
+        w.loading = False
+        w.placement = OverlayPlacement([80, 80])  # 向下展开，指针保持在原位。
+        w.performance.update(context_window=dict(used=153, limit=1000, free=847, percent=15.3), compactions=2)
+        self.expand()
+        with patch.object(w.desktop_colors, 'foreground', return_value=w.host['hwnd']):
+            self.mouse(QEvent.MouseMove, self.hit('cost-turn'))
+            with self.subTest(action='cost-turn'), patch.object(w, '_hit_test', wraps=w._hit_test) as hit:
+                w._update_appearance()
+                hit.assert_not_called()
+            for action in ('context-window', 'context-bar-used', 'context-compaction'):
+                with self.subTest(action=action):
+                    point = (self.hit('context-compaction') - QPoint(round(25*w.render_scale), 0)
+                             if action == 'context-window' else self.hit(action))
+                    self.mouse(QEvent.MouseMove, point)
+                    self.mouse(QEvent.MouseButtonPress, point)
+                    self.mouse(QEvent.MouseButtonRelease, point)
+                    w.repaint()
+                    w._update_appearance()
+                    self.assertEqual(w._hover_target, action)
+                    self.assertEqual(w._tooltip.isVisible(), action == 'context-compaction')
+
+    def test_compaction_hover_refreshes_after_language_loading_and_hidden_module(self):
+        w = self.w
+        w.loading = False
+        ctx = dict(used=153, limit=1000, free=847, percent=15.3)
+        w.performance.update(context_window=ctx, compactions=2, timing=dict(elapsed_ms=1000))
+        self.expand()
+        self.mouse(QEvent.MouseMove, self.hit('context-compaction'))
+        self.assertEqual(w._tooltip._text, '压缩2次：紧张')
+
+        def refresh(expected=None):
+            w.draw()
+            w.repaint()
+            with patch.object(w.desktop_colors, 'foreground', return_value=w.host['hwnd']):
+                w._update_appearance()
+            self.assertEqual(any(k == 'context-compaction' for _, k, _ in w._hit_regions), expected is not None)
+            if expected:
+                self.assertTrue(w._tooltip.isVisible())
+                self.assertEqual(w._tooltip._text, expected)
+            else:
+                self.assertNotEqual(w._hover_target, 'context-compaction')
+                self.assertFalse(w._tooltip.isVisible() and w._tooltip._text.startswith('压缩'))
+
+        w.performance['compactions'] = 3
+        refresh('压缩3次：建议新开对话')
+        w.set_language('en')
+        refresh('3 compactions: Consider starting a new chat')
+        w.set_language('zh')
+        w.performance['compactions'] = 4
+        refresh('压缩4次：建议新开对话')
+        w.loading = True
+        refresh()
+        self.assertFalse(w._tooltip.isVisible())
+        w.loading = False
+        w.performance['compactions'] = 0
+        refresh('压缩0次：正常使用')
+        w.performance.update(context_window=None, compactions=1)
+        refresh()
+        w.performance['context_window'] = ctx
+        refresh('压缩1次：正常使用')
+        for bad in (None, -1, 1.5, False, '2'):
+            w.performance['compactions'] = bad
+            refresh()
+        w.performance['compactions'] = 12
+        refresh('压缩12次：建议新开对话')
+        w.display_options['full'] = ['context']
+        refresh()
+        self.assertFalse(w._tooltip.isVisible())
+        w.display_options['full'] = []
+        refresh('压缩12次：建议新开对话')
+
+    def test_compaction_dot_and_usage_warning_fit_narrow_card_independently(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QFontMetricsF
+        w = self.w
+        snap = w.hud_snapshot()
+        image = QImage(264, 65, QImage.Format_RGB32)
+        labels = {}
+
+        class Measure(QPainter):
+            def drawText(self, rect, flags, text):
+                labels[text] = (rect, QFontMetricsF(self.font()).horizontalAdvance(text), self.pen().color().name())
+                return super().drawText(rect, flags, text)
+
+        for language, skin in (('zh', 'forest'), ('en', 'frosted')):
+            w.set_language(language)
+            w.set_skin(skin)
+            theme = w._active_theme()
+            for pct, count in ((94.9, 0), (95, 0), (100, 0), (15.3, 12)):
+                limit = 999_990_000_000
+                used = round(limit*pct/100)
+                snap.update(context_window=dict(used=used, limit=limit, free=limit-used, percent=pct), compactions=count)
+                w._hit_regions.clear()
+                labels.clear()
+                with Measure(image) as painter:
+                    w._paint_context(painter, QRectF(0, 0, 264, 65), snap, theme, None, None)
+                dot = next(r for r, k, _ in w._hit_regions if k == 'context-compaction')
+                pixel = image.pixelColor(dot.center().toPoint())
+                self.assertEqual(pixel.red() > pixel.green(), count == 12)
+                title, length, _ = labels[w.ui('上下文窗口')]
+                self.assertLess(title.left()+length, dot.left())
+                percent, length, ink = labels[f'{pct:.1f}%']
+                self.assertGreater(percent.left(), dot.right())
+                self.assertLessEqual(length, percent.width())
+                self.assertEqual(ink, theme['danger'] if pct >= 95 else theme['fg'])
+                amount, length, _ = next(v for k, v in labels.items() if k.endswith(' / 999.99B'))
+                self.assertLessEqual(length, amount.width())
+                self.assertGreater(amount.left(), percent.right())
+                self.assertTrue(any(w.ui(f'压缩记录 {count} 次') in k for k in labels))
+
+    def test_compaction_dot_uses_deduplicated_session_telemetry(self):
+        from telemetry import SessionTelemetry
+        from hud_fixtures import obj, snap
+        w = self.w
+        w.loading = False
+        tail = SessionTelemetry(Path(self.folder.name), 'synthetic')
+        w.thread = tail.session
+        for at in (1, 1, 2, 2):
+            tail.consume(obj('compacted', {}, at))
+        w.accept_tail(tail)
+        self.assertIsNone(w.hud_snapshot()['compactions'])
+        event = snap(s=3)
+        event['payload']['info']['model_context_window'] = 1000
+        tail.consume(event)
+        w.sync_performance()
+        self.assertEqual(w.hud_snapshot()['compactions'], 2)
+        self.expand()
+        self.mouse(QEvent.MouseMove, self.hit('context-compaction'))
+        self.assertEqual(w._tooltip._text, '压缩2次：紧张')
+
     def test_hover_over_ranked_segments_on_both_sides_of_expansion(self):
         w = self.w
         snap = w.hud_snapshot()

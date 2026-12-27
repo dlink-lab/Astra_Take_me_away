@@ -54,6 +54,21 @@ TOP_COLORS = (GREEN, '#ffb037', '#dd79ff')
 SMALL_COLOR = '#96a5b9'
 
 
+def _valid_compactions(count):
+    return type(count) is int and count >= 0
+
+
+def compaction_status(count):
+    """有效的本机会话记录数才有状态，零次与尚无读数分开。"""
+    if not _valid_compactions(count):
+        return None
+    if count < 2:
+        return 'green', f'压缩{count}次：正常使用'
+    if count == 2:
+        return 'yellow', '压缩2次：紧张'
+    return ('orange' if count == 3 else 'red'), f'压缩{count}次：建议新开对话'
+
+
 def context_rows(snapshot, dark=True):
     ctx, mix = snapshot.get('context_window'), snapshot.get('context_mix')
     if not ctx or not mix:
@@ -688,11 +703,13 @@ def build_hud_snapshot(
         'turn': f'本轮输入 {compact_tokens(turn_input)}  ·  本轮输出 {compact_tokens(turn_output)}  ·  推理输出 {reasoning_badge}',
         'session': f'总计 {compact_tokens(sess_total)}  ·  总输入 {compact_tokens(sess_input)}  ·  总输出 {compact_tokens(sess_output)}',
     }
+    context = perf.get('context_window') if not loading else None
+    compactions = perf.get('compactions') if context else None
     return dict(
         cost=amounts,
-        context_window=perf.get('context_window') if not loading else None,
+        context_window=context,
         context_mix=perf.get('context_mix') if not loading else None,
-        compactions=perf.get('compactions', 0) if not loading else 0,
+        compactions=compactions if _valid_compactions(compactions) else None,
         header=dict(
             chat_title=truncate_text(chat_title, 22),
             full_title=chat_title,

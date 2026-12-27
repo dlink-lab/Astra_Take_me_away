@@ -22,7 +22,7 @@ from PySide6.QtGui import (
 from composer import composer_inks, pace_ink
 from astra_watch import fingerprint_card
 from auto_probe import REVIEW, INSTALL_REASONS, PROBE_COUNT, probe_time
-from hud_model import QUOTA_ROW_HEIGHT, compact_tokens, quota_color
+from hud_model import QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
 from hud_model import short_duration, speed_label
 from hud_model import CONTEXT_ROW, GREEN, GREEN_LIGHT, TOP_COLORS, context_rows, context_segments, context_tooltip, trend_color
 from hud_model import HUD_NAME, cost_buttons
@@ -792,6 +792,21 @@ class HUDPainting:
             self._draw_feedback_banner(p, w, h-44.0, snap, theme)
         self._draw_resize_grips(p, w, h, theme)
 
+    @staticmethod
+    def _draw_compaction_dot(p, center, level, dark):
+        colors = {'green': ('#38d88e', '#10ae67'), 'yellow': ('#ffdf32', '#efc200'),
+                  'orange': ('#ff9235', '#ff7a16'), 'red': ('#ff475c', '#eb2946')}
+        base = QColor(colors[level][0 if dark else 1])
+        gradient = QRadialGradient(center, 5, center - QPointF(1.5, 2))
+        gradient.setColorAt(0, base.lighter(155))
+        gradient.setColorAt(.6, base)
+        gradient.setColorAt(1, base.darker(125))
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(gradient))
+        p.drawEllipse(center, 5, 5)
+        p.restore()
+
     def _paint_context(self, p, box, snap, theme, fill, border):
         ctx = snap['context_window']
         expanded = self.context_open and bool(ctx)
@@ -800,20 +815,37 @@ class HUDPainting:
         self._draw_rounded_box(p, box, 9, fill)
         p.save()
         x, y, width = box.x()+10, box.y(), box.width()-20
-        p.setFont(self._font(13, bold=True))
+        title = self.ui('上下文窗口')
+        title_font = self._font(13, bold=True)
+        metrics = QFontMetricsF(title_font)
+        # 中英文共用标题列，切换语言时圆点不离开静止指针。
+        title_width = max(metrics.horizontalAdvance(title), metrics.horizontalAdvance('上下文窗口'))
+        p.setFont(title_font)
         p.setPen(QColor(theme['fg']))
-        p.drawText(QRectF(x, y+5, 94, 17), Qt.AlignVCenter, self.ui('上下文窗口'))
+        p.drawText(QRectF(x, y+4, title_width+2, 19), Qt.AlignVCenter, title)
         if ctx:
             self._hit_regions.append((box, 'context-window', '点击查看最近一次上下文的构成，按日志的实际窗口上限计算'))
+            compactions = snap.get('compactions')
+            status = compaction_status(compactions)
+            pct_x = x + title_width + (22 if status else 8)
+            pct_font = self._font(14, bold=True, mono=True)
+            pct_width = math.ceil(QFontMetricsF(pct_font).horizontalAdvance('100.0%')) + 2
+            amount = f"{compact_tokens(ctx['used'])} / {compact_tokens(ctx['limit'])}"
+            amount_x = pct_x + pct_width + 6
+            amount_box = QRectF(amount_x, y+4, x+width-amount_x, 19)
+            p.setFont(self._fit_font(amount, amount_box.width()-2, 13, medium=True, mono=True))
+            p.drawText(amount_box, Qt.AlignRight | Qt.AlignVCenter, amount)
+            if status:
+                level, tip = status
+                target = QRectF(x+title_width+2, y+4.5, 18, 18)
+                self._compaction_rect = target
+                self._draw_compaction_dot(p, target.center(), level, theme['dark'])
+                self._hit_regions.append((target, 'context-compaction', tip))
             pct = ctx['percent']
             color = GREEN if theme['dark'] else GREEN_LIGHT
             p.setPen(QColor(theme['danger'] if pct >= 95 else theme['fg']))
-            p.setFont(self._font(14, bold=True, mono=True))
-            p.drawText(QRectF(x+74, y+4, 54, 19), Qt.AlignVCenter, f'{pct:.1f}%')
-            p.setFont(self._font(13, medium=True, mono=True))
-            p.setPen(QColor(theme['fg']))
-            amount = f"{compact_tokens(ctx['used'])} / {compact_tokens(ctx['limit'])}"
-            p.drawText(QRectF(x+130, y+4, width-130, 19), Qt.AlignRight | Qt.AlignVCenter, amount)
+            p.setFont(pct_font)
+            p.drawText(QRectF(pct_x, y+4, pct_width, 19), Qt.AlignVCenter, f'{pct:.1f}%')
             # 同一组累计边界同时用于绘制、鼠标命中和明细高亮，不放大小项。
             scaled = bool(rows and mix['overflow'])
             segments = context_segments(rows, ctx, color, theme['dim'])
@@ -849,7 +881,8 @@ class HUDPainting:
                 cursor = stop
             p.restore()
             p.setPen(QColor(theme['muted']))
-            text = f"剩余 {compact_tokens(ctx['free'])}  ·  压缩记录 {snap['compactions']} 次"
+            record = f'压缩记录 {compactions} 次' if status else '压缩记录待更新'
+            text = f"剩余 {compact_tokens(ctx['free'])}  ·  {record}"
             text = self.ui(text)
             p.setFont(self._fit_font(text, width-76, 12))
             p.drawText(QRectF(x, y+40, width-76, 18), Qt.AlignVCenter, text)

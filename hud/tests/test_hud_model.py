@@ -15,6 +15,7 @@ from hud_model import (
     build_hud_snapshot,
     clean_model_name,
     compact_tokens,
+    compaction_status,
     cost_detail_layout,
     cycle_view_mode,
     format_duration_ms,
@@ -36,6 +37,39 @@ HAS_PYSIDE6 = importlib.util.find_spec('PySide6') is not None
 
 
 class HUDModelTests(unittest.TestCase):
+    def test_compaction_status_uses_actual_nonnegative_integer_count(self):
+        for count, level, tip in (
+            (0, 'green', '压缩0次：正常使用'), (1, 'green', '压缩1次：正常使用'),
+            (2, 'yellow', '压缩2次：紧张'), (3, 'orange', '压缩3次：建议新开对话'),
+            (4, 'red', '压缩4次：建议新开对话'), (5, 'red', '压缩5次：建议新开对话'),
+            (12, 'red', '压缩12次：建议新开对话'), (123456, 'red', '压缩123456次：建议新开对话'),
+        ):
+            with self.subTest(count=count):
+                self.assertEqual(compaction_status(count), (level, tip))
+        for value in (None, False, True, -1, 0.0, 2.5, float('nan'), '3', []):
+            with self.subTest(value=value):
+                self.assertIsNone(compaction_status(value))
+
+    def test_compactions_wait_for_both_snapshot_and_count(self):
+        perf = dict(context_window=dict(used=300, limit=1000, free=700, percent=30))
+        self.assertIsNone(build_hud_snapshot(performance=perf)['compactions'])
+        perf['compactions'] = False
+        self.assertIsNone(build_hud_snapshot(performance=perf)['compactions'])
+        perf['compactions'] = 0
+        self.assertEqual(build_hud_snapshot(performance=perf)['compactions'], 0)
+        perf['compactions'] = 4
+        self.assertIsNone(build_hud_snapshot(performance=perf, loading=True)['compactions'])
+        perf['context_window'] = None
+        self.assertIsNone(build_hud_snapshot(performance=perf)['compactions'])
+
+    @unittest.skipUnless(HAS_PYSIDE6, 'Qt language catalog requires PySide6')
+    def test_compaction_english_singular_plural_and_advice(self):
+        from ui_language import english
+        for count, text in ((0, '0 compactions: Continue as usual'), (1, '1 compaction: Continue as usual'),
+                            (2, '2 compactions: Getting tight'), (3, '3 compactions: Consider starting a new chat'),
+                            (123456, '123456 compactions: Consider starting a new chat')):
+            self.assertEqual(english(compaction_status(count)[1]), text)
+
     def test_formatting_helpers_keep_unknown_distinct_from_zero(self):
         self.assertEqual(compact_tokens(None), '—')
         self.assertEqual(compact_tokens(0), '0')

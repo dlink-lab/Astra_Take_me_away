@@ -36,6 +36,7 @@ def english(text):
     text = re.sub(r'(\d+) 个(?=\s|$)', r'\1', text)
     text = re.sub(r'(\d+) 条(?=\s|$)', r'\1', text)
     text = re.sub(r'压缩记录 (\d+) 次', r'Compactions: \1', text)
+    text = re.sub(r'^压缩(\d+)次：', lambda m: m[1] + (' compaction: ' if m[1] == '1' else ' compactions: '), text)
     text = re.sub(r'每次命中会向 (.+?) 并发请求 (\d+) 次。', r'Each trigger sends \2 parallel requests to \1. ', text)
     return _phrases().sub(lambda m: EN[m[0]], text)
 
@@ -179,6 +180,10 @@ EN = {
     "组有效。领先": "valid. Lead",
     "已校验": "Verified",
     "压缩记录": "Compactions",
+    "压缩记录待更新": "Compactions pending",
+    "正常使用": "Continue as usual",
+    "紧张": "Getting tight",
+    "建议新开对话": "Consider starting a new chat",
     "收起": "Hide",
     "查看构成": "Details",
     "估算超出快照 · 已按比例折算": "Estimates scaled to fit",
