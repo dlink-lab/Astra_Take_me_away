@@ -217,7 +217,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         w.show_display_options()
         dialog=w.display_dialog
-        QTest.mouseClick(dialog.tabs.button(2), Qt.LeftButton)
+        QTest.mouseClick(dialog.tabs.button(1), Qt.LeftButton)
         def contains(hex_color):
             rect=w._expanded_parts(w._paint_snapshot)[0].trend
             image=w.grab().toImage()
@@ -251,7 +251,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.expand()
         w.show_display_options()
         dialog=w.display_dialog
-        QTest.mouseClick(dialog.tabs.button(2), Qt.LeftButton)
+        QTest.mouseClick(dialog.tabs.button(1), Qt.LeftButton)
         self.assertTrue(dialog.wrench_swatches['#26bd76'].isChecked())
         self.assertTrue(dialog.rate_buttons['model'].isChecked())
         w.performance=dict(kind='completed_turn',turn_id='tt',tokens_per_second=20,
@@ -356,7 +356,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         w.show_display_options()
         d=w.display_dialog
-        QTest.mouseClick(d.tabs.button(2), Qt.LeftButton)
+        QTest.mouseClick(d.tabs.button(1), Qt.LeftButton)
         self.assertTrue(d.ring_swatches['#26bd76'].isChecked())
         with patch('qt_dialogs.QColorDialog.getColor',return_value=QColor('#aabbcc')):
             QTest.mouseClick(d.ring_custom,Qt.LeftButton)
@@ -366,6 +366,87 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertTrue(d.swatches['#26bd76'].isChecked())
         d.reset()
         self.assertTrue(d.ring_swatches['#26bd76'].isChecked())
+
+    def test_reply_growth_animates_only_this_turn_without_changing_speed(self):
+        from composer import ComposerStrip
+        w = self.w
+        w._init_demo_data()
+        w._apply_demo_state('running')
+        w.follow = True
+        w.confirmed_thread = w.thread
+        w.performance.update(turn_id='t', output_tokens=1697, model_tokens_per_second=50.26,
+                             sample_age_ms=6000, tokens_per_second=7.27)
+        w.select_rate()
+        frame = dict(hwnd=101, reply_size=[12, 80])
+        w._observe_reply(frame)
+        self.assertEqual(w.hud_snapshot()['turn']['output_state'], 'hold')
+        for i, mode in enumerate(('expanded', 'compact', 'floating', 'auto')):
+            w.set_view_mode(mode)
+            w.panel_open = False
+            if mode == 'auto':
+                w.composer_strip = ComposerStrip.fit(dict(x=0,y=0,width=500,height=100,composer_slot=(20,60,174,88)))
+            frame['reply_size'][1] += 10
+            w._observe_reply(frame)
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            self.assertEqual(w._paint_snapshot['header']['status_label'], '渲染中')
+            self.assertEqual(w._paint_snapshot['turn']['speed_value'], '~50.3')
+            self.assertIsNotNone(w._activity_box)
+            self.assertTrue(w._activity_timer.isActive())
+            with patch('qt_painters.time.monotonic', return_value=10.9):
+                image = w.grab().toImage()
+            with patch('qt_painters.time.monotonic', return_value=11.65):
+                self.assertNotEqual(image, w.grab().toImage())
+        with patch('runtime.time.monotonic',return_value=w._reply_until+.1):
+            w._observe_reply(frame)
+            self.assertEqual(w.hud_snapshot()['turn']['output_state'], 'hold')
+        w._observe_reply(dict(hwnd=101, reply_size=[19, 512]))
+        self.assertEqual(w.hud_snapshot()['turn']['output_state'], 'hold')
+        w.performance['timing'].update(tool_count=1, tool_names=['exec'], tool_elapsed_ms=250)
+        w._observe_reply(dict(hwnd=101, reply_size=[19, 615]))
+        self.assertFalse(w._watch_output)
+        self.assertEqual(w.hud_snapshot()['header']['status_label'], '工具执行中')
+        w.performance['timing']['tool_count'] = 0
+        w._observe_reply(dict(hwnd=101, reply_size=[19, 709]))
+        w._observe_reply(dict(hwnd=101, reply_size=[19, 742]))
+        w.set_language('en')
+        self.assertEqual(w.hud_snapshot()['header']['status_label'], 'Rendering')
+        w.confirmed_thread = 'another'
+        w._observe_reply(frame)
+        self.assertFalse(w._watch_output)
+        self.assertEqual(w.hud_snapshot()['turn']['output_state'], 'hold')
+        w.tail.active = False
+        w.performance.update(kind='completed_turn', model_tokens_per_second=49.93)
+        w.select_rate()
+        self.assertFalse(w.hud_snapshot()['turn']['output_state'])
+        self.assertEqual(w.hud_snapshot()['turn']['speed_value'], '49.9')
+
+    def test_output_color_and_help_follow_settings_and_language(self):
+        from qt_controls import HelpDot
+        from PySide6.QtWidgets import QToolTip
+        w = self.w
+        w.show_display_options()
+        d = w.display_dialog
+        QTest.mouseClick(d.tabs.button(1), Qt.LeftButton)
+        self.assertTrue(d.render_swatches['#26bd76'].isChecked())
+        QTest.mouseClick(d.render_swatches['#399cff'], Qt.LeftButton)
+        self.assertEqual(read_preferences(w.preferences_path)['display']['render_color'], '#399cff')
+        self.assertTrue(d.wrench_swatches['#26bd76'].isChecked())
+        d.reset()
+        self.assertTrue(d.render_swatches['#26bd76'].isChecked())
+        QTest.mouseClick(d.tabs.button(0), Qt.LeftButton)
+        help_dot = next(b for b in d.findChildren(HelpDot) if '600' in b.toolTip())
+        self.assertIn('模型均速', help_dot.toolTip())
+        w.set_language('en')
+        self.assertNotRegex(help_dot.toolTip(), '[一-龥]')
+        help_dot.setFocus()
+        with patch.object(QToolTip, 'showText') as show:
+            QTest.keyClick(help_dot, Qt.Key_Space)
+            QTest.keyClick(help_dot, Qt.Key_Return)
+            QTest.mouseClick(help_dot, Qt.LeftButton)
+            self.assertEqual(show.call_count, 3)
+            self.assertIn('600', show.call_args.args[1])
 
     def test_no_new_output_holds_the_display_until_real_completion(self):
         w = self.w
@@ -636,13 +717,13 @@ class HUDInteractionTests(unittest.TestCase):
         from PySide6.QtWidgets import QPushButton
         w = self.w
         w.auto_probe.demo = w.auto_probe.guard.demo = True
-        screen = SimpleNamespace(availableGeometry=lambda: QRect(-4900, -2400, 680, 392))
+        screen = SimpleNamespace(availableGeometry=lambda: QRect(-4900, -2400, 680, 280))
         with patch.object(w, 'screen', return_value=screen):
             for open_dialog, name in [(w.show_quota_guard,'guard_dialog'), (w.show_display_options,'display_dialog')]:
                 open_dialog()
                 dialog = getattr(w, name)
                 if name == 'display_dialog':
-                    for i in (1, 2, 0, 3):
+                    for i in (1, 0, 2):
                         QTest.mouseClick(dialog.tabs.button(i), Qt.LeftButton)
                         self.assertEqual(dialog.pages.currentIndex(), i)
                 self.app.processEvents()
@@ -693,8 +774,10 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertTrue(dialog.buttons[300,'off'].isChecked())
         self.assertTrue(dialog.buttons[10080,'off'].isChecked())
         self.assertEqual(dialog.intervals.checkedId(), 30)
-        QTest.mouseClick(dialog.intervals.button(15), Qt.LeftButton)
+        self.assertFalse(dialog.intervals.button(15).isEnabled())
         QTest.mouseClick(dialog.buttons[300,'hello'], Qt.LeftButton)
+        self.assertTrue(dialog.intervals.button(15).isEnabled())
+        QTest.mouseClick(dialog.intervals.button(15), Qt.LeftButton)
         QTest.mouseClick(dialog.buttons[10080,'probe'], Qt.LeftButton)
         QTest.mouseClick(dialog.save_button, Qt.LeftButton)
         self.assertFalse(dialog.isVisible())
@@ -891,7 +974,7 @@ class HUDInteractionTests(unittest.TestCase):
                                          event(now-10,week)+'{bad}\n', encoding='utf8')
         def refresh_from_menu():
             menu = self.app.activePopupWidget()
-            next(a for a in menu.actions() if a.text() == '刷新额度快照').trigger()
+            next(a for a in menu.actions() if a.text() == '刷新额度').trigger()
             menu.close()
 
         QTimer.singleShot(0, refresh_from_menu)
@@ -1263,7 +1346,7 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_display_options()
         dialog = w.display_dialog
         self.app.processEvents()
-        QTest.mouseClick(dialog.tabs.button(3), Qt.LeftButton)
+        QTest.mouseClick(dialog.tabs.button(2), Qt.LeftButton)
         normal, tight = dialog.compaction_boxes
         self.assertEqual((normal.value(), tight.value()), (5, 10))
         def enter(box, n):
@@ -1449,26 +1532,15 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         self.assertEqual(read_preferences(w.preferences_path)['view_mode'], 'expanded')
 
-    def test_about_plugin_opens_repository_below_version_only_on_click(self):
+    def test_about_plugin_opens_repository_from_settings_only_on_click(self):
         from PySide6.QtCore import QUrl
         w = self.w
         for opens in (True, False):
-            actions = []
-            def choose_about():
-                menu = self.app.activePopupWidget()
-                try:
-                    actions.extend(a.text() for a in menu.actions())
-                    action = next((a for a in menu.actions() if a.text() == '关于本插件'), None)
-                    if action:
-                        QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
-                finally:
-                    menu.close()
             with patch('qt_dialogs.QDesktopServices.openUrl', return_value=opens) as browser, \
                     patch.object(w, '_show_toast') as toast:
-                QTimer.singleShot(0, choose_about)
-                w._show_context_menu(w.geometry().center())
-                version = next(i for i, label in enumerate(actions) if label.startswith('检查更新'))
-                self.assertEqual(actions[version+1], '关于本插件')
+                w.show_settings()
+                browser.assert_not_called()
+                QTest.mouseClick(w.settings_dialog.about, Qt.LeftButton)
                 browser.assert_called_once_with(QUrl('https://github.com/zhaotingding/Astra_Take_me_away'))
                 if opens:
                     toast.assert_not_called()
@@ -1834,21 +1906,12 @@ class HUDInteractionTests(unittest.TestCase):
             restored.close()
             restored.meter.db.close()
             restored.deleteLater()
-        seen = []
-        def select_chinese():
-            menu = QApplication.activePopupWidget()
-            seen.extend(a.text() for a in menu.actions())
-            for action in menu.actions():
-                if action.text() == 'Language / 语言':
-                    action.menu().actions()[1].trigger()
-                    break
-            menu.close()
-        QTimer.singleShot(0, select_chinese)
-        w._show_context_menu(w.geometry().center())
-        self.assertIn('Panel settings', seen)
+        settings.language_box.setFocus()
+        QTest.keyClick(settings.language_box, Qt.Key_Up)
+        self.app.processEvents()
         self.assertEqual(w.language, 'zh')
         self.assertEqual(settings.language_box.currentData(), 'zh')
-        self.assertEqual(panel.config_tab.text(), '指纹配置')
+        self.assertEqual(panel.config_tab.text(), '抽检设置')
         self.assertEqual(panel.inputs[0].toPlainText(), '17 8 33')
         self.assertEqual(panel.bank_inputs[0].toPlainText(), '42 31 98')
         self.assertEqual(guard.save_button.text(), '保存设置')
@@ -1901,11 +1964,13 @@ class HUDInteractionTests(unittest.TestCase):
             choose.assert_called_once()
         run_menu('锁定位置')
         self.assertEqual(menus[0], menus[1])
+        self.assertEqual(len([x for x in menus[0] if x]), 11)
+        self.assertTrue({'固定完整面板', '退出 Astra', '视图', '显示设置…', '刷新额度', '重新读取对话'} <= set(menus[0]))
         self.assertTrue(w.pin)
         run_menu('解锁位置', gear=True)
         self.assertFalse(read_preferences(w.preferences_path)['pin'])
         with patch('updates.check', side_effect=OSError('offline')) as check:
-            run_menu('检查更新')
+            run_menu('设置与更新')
             QTest.qWait(80)
             check.assert_called_once()
             self.assertIn('检查失败', w.settings_dialog.status.text())
@@ -2140,8 +2205,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         def open_editor():
             menu = QApplication.activePopupWidget()
-            panel = next(a.menu() for a in menu.actions() if a.text() == '面板设置')
-            panel.actions()[-1].trigger()
+            next(a for a in menu.actions() if a.text() == '显示设置…').trigger()
             menu.close()
         QTimer.singleShot(0, open_editor)
         w._show_context_menu(w.geometry().center())
@@ -2219,11 +2283,12 @@ class HUDInteractionTests(unittest.TestCase):
         w = self.w
         def change_setting():
             menu = QApplication.activePopupWidget()
-            settings = next(action.menu() for action in menu.actions() if action.text() == '面板设置')
-            settings.actions()[0].trigger()
+            next(a for a in menu.actions() if a.text() == '显示设置…').trigger()
             menu.close()
         QTimer.singleShot(0, change_setting)
         w._show_context_menu(w.geometry().center())
+        QTest.mouseClick(w.display_dialog.hover_toggle, Qt.LeftButton)
+        w.display_dialog.accept()
         self.assertTrue(read_preferences(w.preferences_path)['hover_opens_panel'])
         w._set_hover(True, force=True)
         w._commit_hover_expand()

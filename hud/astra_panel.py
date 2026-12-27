@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
+from qt_controls import HelpDot, Switch, control_styles, setting_row
 from accounts import auth_signature
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
                           modelbank_task, pasted_samples, valid_bank_reply)
@@ -195,16 +196,17 @@ class ModelPanel(QDialog):
         self.close_btn.setToolTip('收起面板，点击浮窗或桌面快捷方式可重新打开')
         body.addLayout(horizontal(label('模型指纹', 'title'), self.identity, None, self.close_btn))
         self.probe_tab = button('数字指纹', lambda: self.select(), 'tab')
-        self.config_tab = button('指纹配置', lambda: self.select(config=True), 'tab')
-        for tab in (self.probe_tab, self.config_tab):
+        self.live_tab = button('逐轮核对', self.jump_to_live, 'tab')
+        self.config_tab = button('抽检设置', lambda: self.select(config=True), 'tab')
+        for tab in (self.probe_tab, self.config_tab, self.live_tab):
             tab.setCheckable(True)
-        body.addLayout(horizontal(self.probe_tab, self.config_tab))
+        body.addLayout(horizontal(self.probe_tab, self.config_tab, self.live_tab))
 
         self.stack = QStackedWidget()
         self.digital, line = page()
         line.setSpacing(6)
-        self.dubias_choice = button('Dubias', lambda: self.choose_library(False), 'library')
-        self.bank_choice = button('ModelBank', lambda: self.choose_library(True), 'library')
+        self.dubias_choice = button('Dubias', lambda: self.choose_library(False), 'segment')
+        self.bank_choice = button('ModelBank', lambda: self.choose_library(True), 'segment')
         for choice in (self.dubias_choice, self.bank_choice):
             choice.setCheckable(True)
             choice.setFixedWidth(105)
@@ -222,6 +224,9 @@ class ModelPanel(QDialog):
         self.stack.addWidget(self.digital)
         self.config_scroll = self.scroll_page(self.config_page())
         self.stack.addWidget(self.config_scroll)
+        self.live_section = self.live_page()
+        self.live_scroll = self.scroll_page(self.live_section)
+        self.stack.addWidget(self.live_scroll)
         body.addWidget(self.stack, 1)
         self.poll = QTimer(self)
         self.poll.setInterval(450)
@@ -234,9 +239,8 @@ class ModelPanel(QDialog):
         self.adjust_history_widths()
 
     def adjust_history_widths(self):
-        for table in (self.probe_records, self.auto_table):
-            table.setColumnWidth(2, 89 if self.ui.en else 78)
-            table.setColumnWidth(7, 100 if self.ui.en else 114)
+        self.probe_records.setColumnWidth(2, 89 if self.ui.en else 78)
+        self.probe_records.setColumnWidth(7, 100 if self.ui.en else 114)
 
     def refresh_language(self):
         # Keep pending requests, selected turn, drafts and copied numbers intact.
@@ -295,7 +299,7 @@ class ModelPanel(QDialog):
         self.message.setMinimumHeight(36)
         line.addWidget(self.message)
         self.count = label('', 'sub')
-        line.addLayout(horizontal(label('逐请求明细', 'section'), None, self.count))
+        line.addLayout(horizontal(label('逐请求明细', 'section'), HelpDot('* 表示档位取自当时的设置。日志和推理 token 数都不能证明实际算力。', '逐请求明细'), None, self.count))
         self.table = QTreeWidget()
         self.table.setAccessibleName('本轮请求记录')
         self.table.setRootIsDecorated(False)
@@ -309,12 +313,11 @@ class ModelPanel(QDialog):
             self.table.setColumnWidth(i, width)
         self.table.setFixedHeight(110)
         line.addWidget(self.table, 1)
-        line.addWidget(label('* 表示档位取自当时的设置。日志和推理 token 数都不能证明实际算力。',
-                             'sub', True))
         self.copy_btn = button('复制取样题', self.copy_challenge)
         self.copy_btn.setFixedWidth(126)
-        self.copy_btn.setToolTip('不会自动发送。将题目单独发到想测的对话，回复会在本机计分。')
-        line.addLayout(horizontal(self.copy_btn, label('单独发到要测的对话，按正常用量计。单样本只给排名。', 'sub', True)))
+        self.copy_btn.setToolTip('不会自动发送。将题目单独发到想测的对话，回复会在本机计分。\n单独发到要测的对话，按正常用量计。单样本只给排名。')
+        line.addLayout(horizontal(self.copy_btn, None))
+        line.addStretch()
         return box
 
     def copy_challenge(self):
@@ -325,20 +328,34 @@ class ModelPanel(QDialog):
     def reset_copy(self):
         self.ui.set(self.copy_btn, '复制取样题')
 
-    def select(self, *, config=False):
-        self.stack.setCurrentWidget(self.config_scroll if config else self.digital)
-        self.probe_tab.setChecked(not config)
-        self.config_tab.setChecked(config)
-        self.keep_visible = self.centered or (not config and self.bank_choice.isChecked())
-        if config:
-            self.rendered = None
-            self.config_scroll.verticalScrollBar().setValue(0)
-        else:
+    def select(self, *, config=False, live=False):
+        page = self.live_scroll if live else self.config_scroll if config else self.digital
+        self.stack.setCurrentWidget(page)
+        self.probe_tab.setChecked(page is self.digital)
+        self.config_tab.setChecked(page is self.config_scroll)
+        self.live_tab.setChecked(live)
+        self.keep_visible = self.centered or (page is self.digital and self.bank_choice.isChecked())
+        if page is self.digital:
             bank = self.bank_choice.isChecked()
             self.dubias_open.setVisible(not bank)
             self.bank_open.setVisible(bank)
             self.libraries.currentWidget().verticalScrollBar().setValue(0)
+        else:
+            self.rendered = None
+            page.verticalScrollBar().setValue(0)
         self.refresh()
+        if self.isVisible():
+            area = self.screen().availableGeometry().adjusted(8, 8, -8, -8)
+            self.resize(self.width(), min(self.page_height(), area.height()))
+            if self.geometry().bottom() > area.bottom():
+                self.move(self.x(), area.bottom() - self.height() + 1)
+
+    def page_height(self):
+        if self.config_tab.isChecked():
+            return 510
+        if self.live_tab.isChecked():
+            return 628
+        return 766 if self.host.auto_probe.history else 550
 
     def choose_library(self, bank):
         self.dubias_choice.setChecked(not bank)
@@ -347,7 +364,7 @@ class ModelPanel(QDialog):
         self.select()
 
     def jump_to_live(self):
-        self.config_scroll.verticalScrollBar().setValue(self.live_section.y())
+        self.select(live=True)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and event.position().y() < 52 and self.windowHandle():
@@ -369,7 +386,7 @@ class ModelPanel(QDialog):
             g = QRect(host['x'], host['y'], host['width'], host['height'])
         screen = QApplication.screenAt(g.center()) or QApplication.primaryScreen()
         area = screen.availableGeometry().adjusted(8, 8, -8, -8)
-        self.resize(min(842, area.width()), min(766, area.height()))
+        self.resize(min(842, area.width()), min(self.page_height(), area.height()))
         x = g.left() - self.width() - 10
         if x < area.left():
             x = g.right() + 10
@@ -452,6 +469,10 @@ class ModelPanel(QDialog):
         self.stop_replay()
         host = self.host
         current = visible_watch(host)
+        if self.config_tab.isChecked():
+            self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText())
+            self.identity.setToolTip('')
+            return
         tail = host.tail
         if self.session != host.thread:
             self.session = host.thread
@@ -475,10 +496,10 @@ class ModelPanel(QDialog):
                 self.turn.blockSignals(True)
                 self.turn.clear()
                 turns = sorted(((r['start'], k) for k, r in tail.turns.items() if r['start']), reverse=True)
-                self.add_turn('跟随本轮  ·  ' + clock_text(current['start'], True) + '    ▾')
+                self.add_turn('跟随本轮  ·  ' + clock_text(current['start'], True))
                 for i, (stamp, ident) in enumerate(turns):
                     if ident != tail.turn:
-                        self.add_turn(f'第 {len(turns)-i} 轮  ·  {clock_text(stamp, True)}    ▾', ident)
+                        self.add_turn(f'第 {len(turns)-i} 轮  ·  {clock_text(stamp, True)}', ident)
                 self.turn.setCurrentIndex(max(0, self.turn.findData(last)) if last else 0)
                 self.turn.blockSignals(False)
                 self.choices_key = key
@@ -496,6 +517,7 @@ class ModelPanel(QDialog):
         self.paint_reading(data)
 
     def paint_reading(self, data):
+        self.identity.setToolTip('')
         self.ui.set(self.identity, '跟随本轮设置' if not data['turn'] else '按该轮核对  ·  ' + data['setting_effort'])
         self.ui.set(self.title, data['title'])
         self.title.setStyleSheet('color:' + self.palette_data[data['tone']])
@@ -542,11 +564,13 @@ class ModelPanel(QDialog):
     def clear_samples(self):
         self.show_samples(None, follow=False)
         self.empty_bars()
-        self.ui.set(self.result_title, '手动结果')
-        self.ui.set(self.result_msg, '仅在本机计算。请保留原始顺序，每组约 300 个 1 到 355 之间的整数。')
+        self.ui.set(self.result_title, '')
+        self.ui.set(self.result_msg, '')
+        self.result_help.hide()
 
     def sample_edited(self):
         self.empty_bars()
+        self.result_help.show()
         self.ui.set(self.result_title, '本地计分')
         self.ui.set(self.result_msg, '数字已编辑，点击「本地计分」重新计算。')
         self.sample_source = None
@@ -642,8 +666,9 @@ class ModelPanel(QDialog):
 
     def show_saved_summary(self, probe):
         self.empty_bars()
-        self.ui.set(self.result_title, '原批次结果' if probe else '手动结果')
-        self.ui.set(self.result_msg, probe.explanation if probe else '可粘贴数字或选择一条历史记录。')
+        self.result_help.setVisible(bool(probe))
+        self.ui.set(self.result_title, '原批次结果' if probe else '')
+        self.ui.set(self.result_msg, probe.explanation if probe else '')
         if probe and probe.reviewed:
             self.ui.set(self.result_title, REVIEW + ' · ' + probe.verdict)
 
@@ -683,7 +708,9 @@ class ModelPanel(QDialog):
             self.ui.set(heading, '独立抽测  ·  ' + short)
             heading.setToolTip(target)
         info = ('自定义模型' if self.host.auto_probe.override else '跟随对话')
-        self.probe_guide.setText(self.ui(info) + ' · ' + self.ui(self.probe_notice() + ' 不发送聊天正文。'))
+        self.probe_guide.setText(self.ui(info))
+        self.probe_help.explain(self.ui, self.probe_notice() + ' 不发送聊天正文。')
+        self.review_cost.setVisible(self.host.auto_probe.review_enabled)
         effort = self.task.effort if self.task and not self.task.manual else current
         self.bank_controls(effort)
         if self.task:
@@ -743,6 +770,7 @@ class ModelPanel(QDialog):
             self.refresh_effort()
             return
         self.empty_bars()
+        self.result_help.show()
         try:
             if manual:
                 slots = self.sample_source.samples if self.sample_source else None
@@ -982,9 +1010,13 @@ class ModelPanel(QDialog):
         box, line = page()
         line.setSpacing(8)
         self.auto_mode = label('', 'note')
-        self.jump_live = button('逐轮核对 ↓', self.jump_to_live, 'copySlot')
         self.all_off = button('全部关闭', self.disable_all)
-        line.addLayout(horizontal(label('自动抽检', 'section'), self.auto_mode, None, self.jump_live, self.all_off))
+        line.addWidget(label('抽检目标', 'section'))
+        target_card = QFrame()
+        target_card.setObjectName('card')
+        target_rows = QVBoxLayout(target_card)
+        target_rows.setContentsMargins(12, 10, 12, 10)
+        line.addWidget(target_card)
         auto = self.host.auto_probe
         self.model_login = auto.login
         self.model_input = QLineEdit(auto.override)
@@ -993,7 +1025,7 @@ class ModelPanel(QDialog):
         self.model_input.returnPressed.connect(self.save_target)
         self.model_apply = button('应用', self.save_target)
         self.model_follow = button('跟随对话', lambda: self.save_target(follow=True))
-        line.addLayout(horizontal(label('抽检模型', 'section'), self.model_input, self.model_apply, self.model_follow))
+        target_rows.addLayout(horizontal(label('抽检模型', 'section'), self.model_input, self.model_apply, self.model_follow))
         self.effort_choice = QComboBox()
         self.effort_choice.setAccessibleName('抽检推理强度')
         self.effort_choice.setFixedWidth(166)
@@ -1002,46 +1034,32 @@ class ModelPanel(QDialog):
         self.translate_efforts()
         self.effort_choice.setCurrentIndex(self.effort_choice.findData(auto.effort_mode))
         self.effort_choice.currentIndexChanged.connect(self.save_effort)
-        effort_row = horizontal(label('抽检推理强度', 'section'), self.effort_choice,
-                                label('仅用于独立抽检，不改对话设置。', 'sub', True))
-        effort_row.setStretch(2, 1)
-        line.addLayout(effort_row)
-        self.review_toggle = button('', self.toggle_review, 'toggle')
-        self.review_toggle.setCheckable(True)
-        self.review_toggle.setFixedSize(86, 32)
-        self.review_toggle.setAccessibleName('ModelBank 复核')
+        target_rows.addLayout(setting_row('抽检推理强度', self.effort_choice, '仅用于独立抽检，不改对话设置。'))
         self.model_status = label('', 'field')
-        model_row = horizontal(self.model_status, label('ModelBank 复核', 'section'), self.review_toggle)
-        model_row.setStretch(0, 1)
-        line.addLayout(model_row)
+        target_rows.addLayout(setting_row('当前目标', self.model_status))
+        self.review_toggle = Switch(self.host, 'ModelBank 复核', self.toggle_review)
         for item in (self.model_input, self.model_apply, self.model_follow, self.effort_choice, self.review_toggle):
             item.setDisabled(self.host._demo_mode)
-        self.request_hint = label('', 'note', True)
-        line.addWidget(self.request_hint)
+        self.request_hint = HelpDot('', '自动触发')
+        line.addSpacing(4)
+        line.addLayout(horizontal(label('自动触发', 'section'), self.request_hint, self.auto_mode, None, self.all_off))
         card = QFrame()
         card.setObjectName('card')
-        grid = QGridLayout(card)
-        grid.setContentsMargins(13, 12, 13, 12)
-        grid.setVerticalSpacing(8)
-        grid.setColumnStretch(0, 1)
+        rows = QVBoxLayout(card)
+        rows.setContentsMargins(12, 7, 12, 7)
+        rows.setSpacing(5)
         self.toggles = []
-        for i, (title, desc) in enumerate((
-                ('每日首轮抽检', '按本地日期，首次发送消息时抽检，续聊也算。'),
-                ('新对话抽检', '每个新对话的首轮抽检一次。'),
-                ('随机抽检', '每轮独立抽签，工具调用和重试不另算。'))):
-            toggle = button('已关闭', self.save_auto, 'toggle')
-            toggle.setCheckable(True)
-            toggle.setAccessibleName(title)
-            toggle.setToolTip('按所选模型和推理强度抽检，复核沿用同一档位。')
-            toggle.setFixedSize(86, 32)
+        for title, desc in (('每日首轮抽检', '按本地日期，首次发送消息时抽检，续聊也算。'),
+                            ('新对话首轮', '每个新对话的首轮抽检一次。'),
+                            ('随机抽检', '每轮独立抽签，工具调用和重试不另算。默认 20%。')):
+            toggle = Switch(self.host, title, self.save_auto)
             self.toggles.append(toggle)
-            grid.addWidget(label(title, 'section'), i*2, 0)
-            grid.addWidget(label(desc, 'sub', True), i*2+1, 0)
-            grid.addWidget(toggle, i*2, 1, 2, 1)
+            row = setting_row(title, toggle, desc)
+            rows.addLayout(row)
         self.rate = QSpinBox()
         self.rate.setRange(1, 100)
         self.rate.setSuffix('%')
-        self.rate.setFixedSize(64, 32)
+        self.rate.setFixedSize(64, 28)
         self.rate.setButtonSymbols(QSpinBox.NoButtons)
         self.rate.setAlignment(Qt.AlignCenter)
         self.rate.setAccessibleName('随机抽检概率')
@@ -1050,31 +1068,24 @@ class ModelPanel(QDialog):
         self.rate.valueChanged.connect(self.save_auto)
         minus = button('−', self.rate.stepDown)
         plus = button('+', self.rate.stepUp)
-        for control in (minus, plus):
-            control.setFixedSize(32, 32)
-            control.setDisabled(self.host._demo_mode)
-        grid.addLayout(horizontal(label(f'每轮概率  ·  默认 {DEFAULT_PERCENT}%', 'note'), None,
-                                  minus, self.rate, plus), 6, 0, 1, 2)
-        grid.addWidget(label('每批取样', 'note'), 7, 0)
-        grid.addWidget(label(f'{PROBE_COUNT} 路并发  ·  被拒换语言 1 次', 'field'), 7, 1, Qt.AlignRight)
+        self.rate_controls = (minus, self.rate, plus)
+        for control in self.rate_controls:
+            if control is not self.rate:
+                control.setFixedSize(28, 28)
+            control.setStyleSheet('padding:0;min-height:0;')
+            row.insertWidget(row.count()-1, control)
+        review = setting_row('ModelBank 复核', self.review_toggle, '按所选模型和推理强度抽检，复核沿用同一档位。')
+        review.insertWidget(3, label('可能额外消耗额度', 'sub'))
+        rows.addLayout(review)
         line.addWidget(card)
         self.auto_hint = label('', 'note', True)
         line.addWidget(self.auto_hint)
         self.stop_auto = button('停止本次', self.cancel_auto)
         self.stop_auto.setToolTip('停止当前抽检，保留开关。已发请求仍可能消耗额度。')
         self.auto_status = label('', 'sub', True)
-        line.addLayout(horizontal(label('全部抽检记录', 'section'), self.auto_status, None, self.stop_auto))
-        self.auto_table = self.record_table()
-        self.auto_table.setFixedHeight(146)
-        line.addWidget(self.auto_table)
-        self.grade_hint = label(GRADE_RULE + '\n抽检结果仅适用于独立样本。关闭面板后抽检继续，退出浮窗后停止。', 'sub', True)
-        line.addWidget(self.grade_hint)
-        divider = QFrame()
-        divider.setFixedHeight(1)
-        divider.setObjectName('rule')
-        line.addWidget(divider)
-        self.live_section = self.live_page()
-        line.addWidget(self.live_section)
+        self.history_link = button('查看记录 ›', lambda: self.choose_library(False), 'link')
+        line.addLayout(horizontal(self.auto_status, None, self.stop_auto, self.history_link))
+        line.addStretch()
         self.last_rows = None
         return box
 
@@ -1118,7 +1129,8 @@ class ModelPanel(QDialog):
             self.rate.blockSignals(True)
             self.rate.setValue(auto.percent)
             self.rate.blockSignals(False)
-        self.rate.setDisabled(self.host._demo_mode)
+        for control in self.rate_controls:
+            control.setEnabled(auto.random and not self.host._demo_mode)
         watch = visible_watch(self.host)
         target = auto.target(watch)
         if auto.login != self.model_login:
@@ -1127,21 +1139,20 @@ class ModelPanel(QDialog):
         with QSignalBlocker(self.effort_choice):
             self.effort_choice.setCurrentIndex(self.effort_choice.findData(auto.effort_mode))
         self.review_toggle.setChecked(auto.review_enabled)
-        self.ui.set(self.review_toggle, '已开启' if auto.review_enabled else '已关闭')
         self.model_follow.setEnabled(not self.host._demo_mode and bool(auto.override or self.model_input.text()))
         status = self.ui('自定义模型' if auto.override else '跟随对话') + ' · ' + (target or self.ui('等待读取模型'))
         self.model_status.setText(self.model_status.fontMetrics().elidedText(status, Qt.ElideMiddle, max(130, self.width()-304)))
         self.model_status.setToolTip(target)
-        self.ui.set(self.request_hint, self.probe_notice() + ' 不发送聊天正文，模型或档位未知时跳过。')
+        self.request_hint.explain(self.ui, self.probe_notice() + ' 不发送聊天正文，模型或档位未知时跳过。\n'
+                                  '安装或更新后读到档位会抽检一次。同一轮命中多项只抽一批。')
         self.ui.set(self.auto_mode, auto.mode)
         self.all_off.setEnabled((enabled or auto.review_enabled) and not self.host._demo_mode)
         for toggle, checked in zip(self.toggles, (auto.daily, auto.new, auto.random)):
             toggle.setChecked(checked)
-            self.ui.set(toggle, '已开启' if checked else '已关闭')
             toggle.setDisabled(self.host._demo_mode)
         hint = '自动抽检已关闭。'
         if enabled:
-            hint = '安装或更新后读到档位会抽检一次。同一轮命中多项只抽一批。'
+            hint = '启动自动抽检会消耗额度或 API 费用。'
             if auto.daily:
                 today = time.strftime('%Y-%m-%d')
                 hint = ('今日首轮已触发。' if auto.last_daily == today else '等待今日首轮。') + hint
@@ -1151,6 +1162,7 @@ class ModelPanel(QDialog):
         self.ui.set(self.auto_hint, '演示模式不启动自动抽检。' if self.host._demo_mode else auto.history_error or auto.error or hint)
         if auto.running and auto.running.reason == REVIEW:
             self.ui.set(self.auto_hint, REVIEW + ' · ' + auto.running.status + ' · 额外最多 6 次请求')
+        self.stop_auto.setVisible(bool(auto.running))
         self.stop_auto.setEnabled(bool(auto.running))
         self.refresh_records()
 
@@ -1194,8 +1206,15 @@ class ModelPanel(QDialog):
                 summary += ' · 本对话暂无抽检'
         if auto.queue:
             summary += f' · {len(auto.queue)} 排队'
-        for status in (self.auto_status, self.probe_status):
-            self.ui.set(status, auto.history_error or summary)
+        self.ui.set(self.probe_status, auto.history_error or summary)
+        recent = latest or next(iter(auto.history), None)
+        entry = running or self.pending_probe or recent
+        brief = summary
+        if entry:
+            brief = ' · '.join(filter(None, (probe_time(entry.finished_at) if entry.finished_at else '',
+                                           entry.reason, entry.verdict if entry.finished_at and entry.winner else entry.status)))
+        self.ui.set(self.auto_status, brief)
+        self.auto_status.setToolTip(self.ui(summary))
         rows = [(probe_time(p.finished_at) if p.finished_at else '—', p.finished_at, p is latest,
                  self.chat_name(p), p.reason,
                  effort_text(p.source.effort), p.decision_model if p.reviewed else p.status, p.samples_text,
@@ -1203,31 +1222,31 @@ class ModelPanel(QDialog):
                  p.verdict, p.lamp, p.source.thread, p.target, '抽检模型 · ' + (p.target or '—') + '\n' + p.explanation) for p in items]
         if self.last_rows == rows:
             return
-        for table in (self.auto_table, self.probe_records):
-            table.setVisible(bool(rows))
-            table.clear()
-            for stamp, at, pinned, name, reason, effort, status, used, confidence, verdict, signal, thread, target, detail in rows:
-                item = QTreeWidgetItem([stamp, name, *map(self.ui, (reason, effort, status, used, confidence, verdict)), target or '—'])
-                item.setToolTip(8, target or '—')
-                if reason == 'ModelBank 原题':
-                    item.setText(2, 'ModelBank')
-                if reason == REVIEW:
-                    item.setText(2, self.ui('复核'))
-                    item.setToolTip(2, self.ui(REVIEW))
-                item.setData(0, Qt.UserRole, at)
-                item.setForeground(7, QColor(self.host._lamp_color(signal, self.palette_data)))
-                if pinned:
-                    font = table.font()
-                    font.setBold(True)
-                    item.setFont(0, font)
-                    item.setForeground(0, QColor(self.palette_data['accent']))
-                item.setToolTip(0, self.ui(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(at)) if at else '等待完成'))
-                item.setToolTip(1, name + '\n' + thread)
-                item.setToolTip(3, self.ui('请求推理档位 · ' + effort))
-                for column in (4, 5, 6, 7):
-                    item.setToolTip(column, self.ui(status + ('\n' + detail if detail else '')))
-                table.addTopLevelItem(item)
-            table.scrollToTop()
+        table = self.probe_records
+        table.setVisible(bool(rows))
+        table.clear()
+        for stamp, at, pinned, name, reason, effort, status, used, confidence, verdict, signal, thread, target, detail in rows:
+            item = QTreeWidgetItem([stamp, name, *map(self.ui, (reason, effort, status, used, confidence, verdict)), target or '—'])
+            item.setToolTip(8, target or '—')
+            if reason == 'ModelBank 原题':
+                item.setText(2, 'ModelBank')
+            if reason == REVIEW:
+                item.setText(2, self.ui('复核'))
+                item.setToolTip(2, self.ui(REVIEW))
+            item.setData(0, Qt.UserRole, at)
+            item.setForeground(7, QColor(self.host._lamp_color(signal, self.palette_data)))
+            if pinned:
+                font = table.font()
+                font.setBold(True)
+                item.setFont(0, font)
+                item.setForeground(0, QColor(self.palette_data['accent']))
+            item.setToolTip(0, self.ui(time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(at)) if at else '等待完成'))
+            item.setToolTip(1, name + '\n' + thread)
+            item.setToolTip(3, self.ui('请求推理档位 · ' + effort))
+            for column in (4, 5, 6, 7):
+                item.setToolTip(column, self.ui(status + ('\n' + detail if detail else '')))
+            table.addTopLevelItem(item)
+        table.scrollToTop()
         self.last_rows = rows
 
     def bank_page(self):
@@ -1237,7 +1256,7 @@ class ModelPanel(QDialog):
         self.bank_source = self.bank_key = None
         self.bank_import_failed = False
         self.bank_local = self.bank_one_click = False
-        self.bank_open = button('打开 ModelBank ↗', self.open_bank, 'toggle')
+        self.bank_open = button('打开 ModelBank ↗', self.open_bank, 'link')
         self.bank_open.setToolTip('可选的手动检测入口。一键抽测无需打开官网。')
         self.bank_count = label('暂无记录', 'sub')
         line.addLayout(horizontal(label('ModelBank 抽检记录', 'section'), None, self.bank_count))
@@ -1255,11 +1274,13 @@ class ModelPanel(QDialog):
             self.bank_history.setColumnWidth(col, width)
         self.bank_history.itemClicked.connect(self.bank_selection)
         line.addWidget(self.bank_history)
-        self.bank_paste = button('粘贴题组', lambda: self.load_bank_task(QApplication.clipboard().text()), 'copySlot')
-        self.bank_file = button('离线任务…', self.load_bank_file, 'copySlot')
+        self.bank_paste = button('粘贴题组', lambda: self.load_bank_task(QApplication.clipboard().text()), 'link')
+        self.bank_file = button('离线任务…', self.load_bank_file, 'link')
         self.bank_change = button('更换题组', self.reset_bank)
         self.bank_heading = label('', 'section')
-        line.addLayout(horizontal(self.bank_heading, None,
+        self.bank_help = HelpDot('需安装 Edge 或 Chrome。取题失败时不会发起模型请求。\n'
+                                 '自动取题并回填 3 组数字，失败组原题重试一次。最多 6 次，消耗额度或 API 费用。', 'ModelBank')
+        line.addLayout(horizontal(self.bank_heading, self.bank_help, None,
                                   self.bank_change, self.bank_paste, self.bank_file))
         self.bank_guide = label('', 'note', True)
         line.addWidget(self.bank_guide)
@@ -1277,8 +1298,10 @@ class ModelPanel(QDialog):
         self.bank_run = button('', lambda: self.run_probe(False, bank=True), 'primary')
         self.bank_stop = button('停止', self.cancel)
         self.bank_copy = button('复制三组回复 JSON · 回官网查看结果', self.copy_bank_reply, 'primary')
-        line.addLayout(horizontal(self.bank_confirm, self.bank_run, self.bank_stop, self.bank_copy))
-        self.bank_status = label('需安装 Edge 或 Chrome。取题失败时不会发起模型请求。', 'note', True)
+        line.addLayout(horizontal(self.bank_confirm, self.bank_run, self.bank_stop, self.bank_copy, None))
+        self.bank_status = label('', 'note', True)
+        self.bank_status.setProperty('collapseEmpty', True)
+        self.bank_status.hide()
         line.addWidget(self.bank_status)
         divider = QFrame()
         divider.setFixedHeight(1)
@@ -1289,7 +1312,8 @@ class ModelPanel(QDialog):
         self.bank_raw.setCheckable(True)
         self.bank_raw.hide()
         self.bank_clear = button('清空输入', self.clear_bank_inputs)
-        line.addLayout(horizontal(self.bank_info, None, self.bank_raw, self.bank_clear))
+        self.bank_rules = HelpDot('双库冲突、目标收录不明时保留存疑。只有首测和复核都支持不一致时才亮大红灯。', '手动样本')
+        line.addLayout(horizontal(self.bank_info, self.bank_rules, None, self.bank_raw, self.bank_clear))
         self.bank_origin = label('', 'field', True)
         self.bank_origin.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.bank_origin.hide()
@@ -1302,7 +1326,6 @@ class ModelPanel(QDialog):
         line.addLayout(horizontal(self.bank_score, None, self.bank_hint))
         self.bank_summary = label('', 'field', True)
         line.addWidget(self.bank_summary)
-        line.addWidget(label('双库冲突、目标收录不明时保留存疑。只有首测和复核都支持不一致时才亮大红灯。', 'sub', True))
         line.addStretch()
         return box
 
@@ -1337,7 +1360,7 @@ class ModelPanel(QDialog):
         self.bank_clear.setEnabled(not busy)
         samples_visible = not (review or collecting)
         self.bank_clear.setVisible(samples_visible and not saved)
-        for field in (self.bank_info, self.bank_score, self.bank_hint, *self.bank_inputs,
+        for field in (self.bank_info, self.bank_rules, self.bank_score, self.bank_hint, *self.bank_inputs,
                       *self.bank_copies, *self.bank_labels):
             field.setVisible(samples_visible)
         self.bank_score.setEnabled(not busy and filled)
@@ -1353,11 +1376,9 @@ class ModelPanel(QDialog):
             guide = '核对下方三题均来自 ModelBank，且只要求输出数字。确认后才会显示抽测按钮。'
         elif checked and filled:
             guide = '请按原题顺序填完三组纯数字回复，或清空输入后使用并发抽测。'
-        elif checked:
-            guide = '并发请求 3 次，失败组原题重试一次，最多 6 次。自定义线路可能产生 API 费用。'
         else:
-            guide = ('自动取题并回填 3 组数字，失败组原题重试一次。最多 6 次，消耗额度或 API 费用。'
-                     if quick else '手动样本仅在本机计分。清空后可开始新一轮自动取题。')
+            guide = '' if (quick or checked) else '手动样本仅在本机计分。清空后可开始新一轮自动取题。'
+        self.bank_guide.setVisible(bool(guide))
         self.ui.set(self.bank_guide, guide)
 
     def open_dubias(self):
@@ -1579,7 +1600,7 @@ class ModelPanel(QDialog):
             column = QVBoxLayout()
             column.setSpacing(4)
             caption = label(f'样本 {i+1}', 'sub')
-            copy = button('复制', lambda checked=False, n=i: self.copy_slot(n, bank), 'copySlot')
+            copy = button('复制', lambda checked=False, n=i: self.copy_slot(n, bank), 'link')
             copy.setAccessibleName(f'复制第 {i+1} 组数字')
             copy.setEnabled(False)
             copies.append(copy)
@@ -1602,8 +1623,9 @@ class ModelPanel(QDialog):
         box, line = page()
         line.setSpacing(6)
         self.probe_status = label('', 'sub')
-        self.dubias_open = button('打开 Dubias ↗', self.open_dubias, 'toggle')
-        line.addLayout(horizontal(label('全部抽检记录', 'section'), label('点选记录查看数字', 'sub'),
+        self.dubias_open = button('打开 Dubias ↗', self.open_dubias, 'link')
+        self.grade_hint = HelpDot(GRADE_RULE + '\n抽检结果仅适用于独立样本。关闭面板后抽检继续，退出浮窗后停止。', '全部抽检记录')
+        line.addLayout(horizontal(label('全部抽检记录', 'section'), self.grade_hint,
                                   None, self.probe_status))
         self.probe_records = self.record_table()
         # 有余量时多展示几条历史，矮窗口仍优先为抽测与样本留出空间。
@@ -1612,14 +1634,17 @@ class ModelPanel(QDialog):
         line.addWidget(self.probe_records, 1)
         self.probe_heading = label('', 'section')
         self.probe_guide = label('', 'note', True)
-        line.addWidget(self.probe_heading)
-        line.addWidget(self.probe_guide)
+        self.probe_help = HelpDot('', '独立抽测')
+        line.addLayout(horizontal(self.probe_heading, self.probe_help, self.probe_guide, None))
         self.run_btn = button(f'并发抽测 {PROBE_COUNT} 组 · 使用额度', lambda: self.run_probe(False), 'primary')
         self.run_btn.setMinimumWidth(220)
         self.stop_btn = button('停止', self.cancel)
         self.stop_btn.hide()
         # 主操作按内容宽度靠左，不再铺满整行。
-        line.addLayout(horizontal(self.run_btn, self.stop_btn, None))
+        self.review_cost = label('复核可能额外消耗额度或 API 费用', 'sub', True)
+        commands = horizontal(self.run_btn, self.stop_btn, self.review_cost)
+        commands.setStretch(2, 1)
+        line.addLayout(commands)
         self.route_hint = label('', 'note', True)
         self.route_hint.hide()
         line.addWidget(self.route_hint)
@@ -1646,10 +1671,15 @@ class ModelPanel(QDialog):
         self.score_btn = button('本地计分', lambda: self.run_probe(True))
         self.clear_btn = button('清空输入', self.clear_samples)
         line.addLayout(horizontal(self.score_btn, self.clear_btn, None, label('仅本机计分 · 不发请求', 'sub')))
-        self.result_title = label('手动结果', 'section')
-        self.result_msg = label('手动抽测和本地计分的结果显示在这里。', 'note', True)
-        line.addWidget(self.result_title)
+        self.result_title = label('', 'section')
+        self.result_msg = label('', 'note', True)
+        self.result_help = HelpDot('置信度只在库内候选之间分配，无法据此核实推理档位、预算或模型权重。', '手动结果')
+        line.addLayout(horizontal(self.result_title, self.result_help, None))
+        self.result_help.hide()
         line.addWidget(self.result_msg)
+        for field in (self.result_msg, self.result_title):
+            field.setProperty('collapseEmpty', True)
+            field.hide()
         self.bars = []
         for _ in range(3):
             model = label('', 'field')
@@ -1664,7 +1694,6 @@ class ModelPanel(QDialog):
             line.addLayout(horizontal(model, progress, value))
             self.bars.append((model, progress, value))
         self.empty_bars()
-        line.addWidget(label('置信度只在库内候选之间分配，无法据此核实推理档位、预算或模型权重。', 'sub', True))
         line.addStretch()
         return box
 
@@ -1679,9 +1708,6 @@ class ModelPanel(QDialog):
         self.rendered = None
         surface, tile, fg, muted = (t[k] for k in ('surface', 'tile', 'fg', 'muted'))
         accent, edge = t['accent'], t['dim']
-        ink = '#0b1723' if QColor(accent).lightnessF() > .50 else '#ffffff'
-        tone = QColor(accent)
-        tint = f'rgba({tone.red()},{tone.green()},{tone.blue()},0.14)'
         self.setStyleSheet(f"""
             QWidget {{font-family: "Microsoft YaHei UI"; font-size: 12px; color:{fg};}}
             QWidget#shell {{background:{surface}; border:1px solid {edge}; border-radius:15px;}}
@@ -1699,35 +1725,19 @@ class ModelPanel(QDialog):
             QTreeWidget,QLineEdit,QPlainTextEdit,QComboBox,QPushButton,QSpinBox {{
                 background:{tile}; color:{fg}; border:1px solid {edge}; border-radius:7px; padding:6px 9px;}}
             QPlainTextEdit {{padding:5px; font-family:"Consolas","Microsoft YaHei UI";}}
-            QComboBox::drop-down {{border:none; width:19px;}}
             QComboBox QAbstractItemView {{color:{fg}; background:{tile}; selection-background-color:{edge};}}
             QTreeWidget {{background:{surface}; padding:0; border-radius:6px; outline:0;}}
             QTreeWidget::item {{height:25px; padding:0 3px; border-bottom:1px solid {edge};}}
             QTreeWidget::item:selected {{background:{tile}; color:{accent};}}
             QHeaderView::section {{background:{tile}; color:{muted}; font-size:11px; border:none; padding:5px 6px;}}
             QHeaderView {{background:{tile};}}
-            QPushButton {{font-weight:normal;}}
-            QPushButton#copySlot {{color:{accent}; padding:2px 8px; font-size:11px;}}
-            QPushButton#tab {{color:{muted}; background:transparent; border:0; border-bottom:2px solid {edge};
-                              border-radius:0; padding:7px 10px;}}
-            QPushButton#tab:checked {{color:{fg}; border-bottom-color:{accent}; font-weight:600;}}
-            QPushButton#tab:hover, QPushButton#tab:focus {{color:{accent};}}
-            QPushButton#tab:checked:focus {{border-bottom-color:{fg};}}
-            QPushButton#library {{background:transparent;color:{muted};padding:5px 12px;}}
-            QPushButton#library:checked {{background:{tint};color:{accent};border-color:{accent};}}
-            QPushButton#toggle {{background:transparent; color:{muted};}}
-            QPushButton#toggle:checked {{background:{tint}; color:{accent}; border-color:{accent};}}
             QPushButton#close {{background:transparent; color:{muted}; font-size:20px; padding:0; border:0;}}
             QPushButton#close:hover {{background:{tile}; color:{fg};}}
-            QPushButton#primary {{background:{accent}; color:{ink}; border-color:{accent}; font-weight:600; height:23px; padding:6px 18px;}}
-            QPushButton:hover, QComboBox:hover, QPlainTextEdit:focus, QPushButton:focus {{
-                border:1px solid {accent}; color:{accent};}}
-            QPushButton#primary:hover {{border-color:{fg}; color:{ink};}}
-            QPushButton:disabled, QPushButton#primary:disabled {{background:{tile}; color:{muted}; border-color:{edge};}}
+            QComboBox:hover, QPlainTextEdit:focus {{border-color:{accent}}}
             QScrollBar:vertical {{border:none; width:7px; background:transparent;}}
             QScrollBar::handle:vertical {{background:{muted}; border-radius:3px; min-height:20px;}}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0;}}
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{background:transparent;}}
             QProgressBar {{background:{edge}; border:none; border-radius:3px;}}
             QProgressBar::chunk {{background:{accent}; border-radius:3px;}}
-        """)
+        """ + control_styles(t))

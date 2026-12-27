@@ -129,8 +129,45 @@ public static class AstraCapture {
         }
     }
 
+    // 只在浮窗等待用量时读取对话区直接子项。保留角色锚点和长度，不返回正文。
+    static readonly Condition Transcript = new AndCondition(
+        new PropertyCondition(UI.ControlTypeProperty, ControlType.Group),
+        new OrCondition(new[] { "对话", "對話", "Conversation", "Chat" }.Select(name =>
+            (Condition)new PropertyCondition(UI.NameProperty, name)).ToArray()));
+    static readonly Regex Speaker = new Regex(@"^(?:ChatGPT|Codex|Assistant)\s*(?:说|說|said|says)?\s*[:：]$",
+                                             RegexOptions.IgnoreCase);
+    static readonly CacheRequest ReplyCache = ReplyProperties();
+    static CacheRequest ReplyProperties() {
+        var cache = Properties(true);
+        cache.Add(UI.ClassNameProperty);
+        return cache;
+    }
+
+    static int[] ReplySize(UI root) {
+        var group = root.FindFirst(TreeScope.Descendants, Transcript);
+        if (group == null || !(group.Current.ClassName ?? "").Contains("thread-scroll-container")) return null;
+        int marker = 0, length = 0;
+        bool visible = false;
+        using (ReplyCache.Activate()) {
+            foreach (UI node in group.FindAll(TreeScope.Children, Text)) {
+                var el = node.Cached;
+                string text = el.Name ?? "";
+                if ((el.ClassName ?? "").StartsWith("sr-only")) {
+                    if (text == "最新一条回复" || text == "最新一條回覆" || text == "Latest reply") break;
+                    marker = Speaker.IsMatch(text) ? ((int[])node.GetCachedPropertyValue(UI.RuntimeIdProperty)).Last() : 0;
+                    length = 0;
+                    visible = false;
+                } else if (marker != 0 && text.Length > 0) {
+                    length += text.Length;
+                    visible = !el.IsOffscreen;
+                }
+            }
+        }
+        return visible && length > 0 ? new[] { marker, length } : null;
+    }
+
     static object Frame(IntPtr hwnd, IntPtr foreground, uint foregroundPid, uint owner,
-                        bool single, bool deep, bool composer) {
+                        bool single, bool deep, bool composer, bool progress) {
         var root = UI.FromHandle(hwnd);
         var rect = root.Current.BoundingRectangle;
         bool active = hwnd == foreground || (owner != 0 && owner == foregroundPid);
@@ -172,12 +209,19 @@ public static class AstraCapture {
             try { controls = Composer(root); }
             catch (ElementNotAvailableException) { } // The composer may be remounted while streaming.
         }
+        int[] reply = null;
+        if (active && progress) {
+            try { reply = ReplySize(root); }
+            catch (ElementNotAvailableException) { }
+            catch (InvalidOperationException) { }
+            catch (COMException) { }
+        }
         string text = string.Join("\n", names);
         if (text.Length > 200000) text = text.Substring(text.Length - 200000);
         var area = Screen.FromHandle(hwnd).WorkingArea;
         return new {
             hwnd = hwnd.ToInt64(), pid = MeterWindow.ProcessId(hwnd), title = MeterWindow.Title(hwnd),
-            document_title = title, text, headers, header_keys = keys, composer_controls = controls,
+            document_title = title, reply_size = reply, text, headers, header_keys = keys, composer_controls = controls,
             lightweight = !active, is_codex = true, work = new[] { area.Left, area.Top, area.Right, area.Bottom },
             x = (int)rect.X, y = (int)rect.Y, width = (int)rect.Width, height = (int)rect.Height
         };
@@ -188,7 +232,7 @@ public static class AstraCapture {
         catch (EntryPointNotFoundException) { }
         Console.OutputEncoding = new UTF8Encoding(false);
         var json = new JavaScriptSerializer();
-        bool deep = !adaptive, composer = true;
+        bool deep = !adaptive, composer = true, progress = false;
         int idle = 0;
         while (true) {
             var foreground = MeterWindow.GetForegroundWindow();
@@ -199,7 +243,7 @@ public static class AstraCapture {
             var failures = new List<string>();
             foreach (IntPtr hwnd in visible) {
                 try {
-                    frames.Add(Frame(hwnd, foreground, foregroundPid, owner, visible.Length == 1, deep, composer));
+                    frames.Add(Frame(hwnd, foreground, foregroundPid, owner, visible.Length == 1, deep, composer, progress));
                 } catch (UnauthorizedAccessException) {
                     failures.Add("access_denied");
                 } catch (Exception) {
@@ -216,6 +260,7 @@ public static class AstraCapture {
                 var mode = Console.ReadLine();
                 if (mode == null) return 0;
                 deep = mode.Contains("deep");
+                progress = mode.Contains("progress");
                 composer = mode.Contains("composer");
                 idle = visible.Length == 0 ? idle + 1 : 0;
             }

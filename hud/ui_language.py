@@ -3,7 +3,7 @@ import re
 from functools import lru_cache
 
 from PySide6.QtCore import QLocale
-from PySide6.QtWidgets import QLabel, QPushButton, QLineEdit, QPlainTextEdit, QTreeWidget, QWidget
+from PySide6.QtWidgets import QCheckBox, QLabel, QPushButton, QLineEdit, QPlainTextEdit, QTreeWidget, QWidget
 
 
 LANGUAGES = {'system': '跟随系统 / System', 'zh': '简体中文', 'en': 'English'}
@@ -20,6 +20,8 @@ def english(text):
         return text
     if text in EN:
         return EN[text]
+    if '\n' in text:
+        return '\n'.join(english(line) for line in text.split('\n'))
     if not re.search(r'[\u3400-\u9fff]', text):
         return text
     text = re.sub(r'第 (\d+) 题 · (\d+) 个数字', r'Prompt \1 · \2 numbers', text)
@@ -61,6 +63,8 @@ class Language:
     def set(self, widget, text):
         widget.setProperty('uiText', text)
         widget.setText(self(text))
+        if widget.property("collapseEmpty"):
+            widget.setVisible(bool(text))
 
     def apply(self, root):
         """Bind static controls once and retranslate open dialogs without rebuilding them."""
@@ -68,7 +72,7 @@ class Language:
             props = ['toolTip', 'accessibleName']
             if widget is root:
                 props.append('windowTitle')
-            if isinstance(widget, (QLabel, QPushButton)):
+            if isinstance(widget, (QLabel, QPushButton, QCheckBox)):
                 props.append('text')
             if isinstance(widget, (QLineEdit, QPlainTextEdit)):
                 props.append('placeholderText')
@@ -91,6 +95,36 @@ class Language:
 
 
 EN = {
+    "可能额外消耗额度": "May use extra quota",
+    "渲染中": "Rendering",
+    "渲染动画颜色": "Output animation",
+    "回答文字正在增加，显示最近一次测速。": "Reply text is growing. Showing the last measured rate.",
+    "等待用量更新，保留最近一次测速。": "Waiting for usage. Showing the last measured rate.",
+    "说明": "Help",
+    "显示设置…": "Display settings…",
+    "显示设置": "Display settings",
+    "显示": "Display",
+    "外观": "Appearance",
+    "视图": "View",
+    "设置与更新 · v": "Settings & updates · v",
+    "关于本插件 ↗": "About Astra ↗",
+    "模型指纹…": "Fingerprints…",
+    "重新读取对话": "Reload chat",
+    "刷新额度": "Refresh quota",
+    "输入栏与胶囊": "Input strip and pill",
+    "抽检设置": "Probe settings",
+    "抽检目标": "Probe target",
+    "当前目标": "Current target",
+    "查看记录 ›": "View history ›",
+    "自动触发": "Automatic triggers",
+    "新对话首轮": "New chats",
+    "复核可能额外消耗额度或 API 费用": "Rechecks may use extra quota or API credits",
+    "自动发送会消耗额度。": "Automatic messages use quota.",
+    "线稿": "Outline",
+    "输入栏统计条和独立悬浮胶囊共用。": "Shared by the input strip and floating pill.",
+    "每轮独立抽签，工具调用和重试不另算。默认 20%。": "Each turn is sampled independently. Tools and retries do not count. Default 20%.",
+    "选择对话后固定，按 Esc 关闭。": "Select a chat to pin it. Press Esc to close.",
+    "启动自动抽检会消耗额度或 API 费用。": "Automatic probes use quota or API credits.",
     "计算示例": "Example",
     "输出 600 Token · 整轮 30 秒 · 工具等待 10 秒": "600 tokens · 30 s total · 10 s waiting for tools",
     "模型均速    600 ÷ (30 − 10) = 30 tok/s": "Model speed    600 ÷ (30 − 10) = 30 tok/s",
@@ -599,7 +633,6 @@ EN = {
     "关闭  Esc": "Close  Esc",
     "跟随本轮设置": "Current turn settings",
     "收起面板，点击浮窗或桌面快捷方式可重新打开": "Close this panel. Reopen it from the HUD or desktop shortcut.",
-    "指纹配置": "Probe settings",
     "手动抽测": "Manual",
     "选择核对轮次": "Select a turn",
     "逐轮核对": "Turn audit",
@@ -1116,7 +1149,7 @@ EN = {
     "请求": "Request",
     "待抽测": "Pending",
     "中 · 并发 ": " in progress · ",
-    " 组，可在指纹配置中停止本次。": " samples. Stop in Probe settings.",
+    " 组，可在抽检设置中停止本次。": " samples. Stop in Probe settings.",
     "等待读取额度": "Waiting for quota",
     "分": "m",
     "日": "d",

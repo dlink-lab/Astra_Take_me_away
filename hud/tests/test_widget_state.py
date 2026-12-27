@@ -97,6 +97,7 @@ class WidgetStateTests(unittest.TestCase):
 
     def widget(self):
         w=RuntimeEngine()
+        w.performance = {}
         w.composer_clicked=False
         w._ui_hide=Mock(wraps=w._ui_hide);w.q=queue.Queue();w.epoch=2;w.tails={};w.tail=None
         w.current_view=None;w.last_composer_reading=None;w.reconnecting_thread=None

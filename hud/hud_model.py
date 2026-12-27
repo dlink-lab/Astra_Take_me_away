@@ -311,7 +311,7 @@ def display_options(raw=None):
     if (isinstance(limits, list) and len(limits) == 2 and all(_valid_compactions(n) for n in limits)
             and limits[0] < limits[1] <= MAX_COMPACTION_LIMIT and tuple(limits) != COMPACTION_LIMITS):
         options['compaction_limits'] = list(limits)
-    for key in ('trend_color','wrench_color','ring_color'):
+    for key in ('trend_color','wrench_color','ring_color','render_color'):
         color = raw.get(key)
         if isinstance(color, str) and (color == 'theme' or re.fullmatch('#[0-9a-fA-F]{6}', color)):
             options[key] = color.lower()
@@ -545,6 +545,7 @@ def build_hud_snapshot(
     tail=None,
     rate=None,
     performance=None,
+    rendering=False,
     total=None,
     windows=None,
     quota_caption='等待快照',
@@ -570,6 +571,7 @@ def build_hud_snapshot(
     first_wait = (active and status_code == 'waiting' and not working and timing.get('ttft_ms') is None
                   and timing.get('elapsed_ms') is not None and not perf.get('output_tokens')
                   and getattr(tail, 'session', thread) == thread)
+    output_state = ''
     if working:
         count = timing['tool_count']
         status_code, status_tone = 'tool', 'warn'
@@ -577,7 +579,8 @@ def build_hud_snapshot(
     elif first_wait:
         status_label = '等待首包'
     elif status_code == 'running' and rate_mode == 'model' and perf.get('sample_age_ms', 0) >= 5000:
-        status_label = '等待用量'
+        output_state = 'render' if rendering else 'hold'
+        status_label = '渲染中' if rendering else '等待用量'
     pulse = bool(loading or (active and not working and not first_wait))
     finished_at = None
     if perf_kind == 'completed_turn' and not active and not loading and getattr(tail,'session',None) == thread:
@@ -753,6 +756,7 @@ def build_hud_snapshot(
             duration_text=duration_text,
             timing=timing,
             tool_active=bool(working),
+            output_state=output_state,
             first_wait=first_wait,
             dragon=expression,
             wait_text=(f"{timing['elapsed_ms']/1000:.1f}s" if timing['elapsed_ms'] < 60000

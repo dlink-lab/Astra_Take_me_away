@@ -32,6 +32,7 @@ class CaptureRecoveryTests(unittest.TestCase):
 
     def widget(self):
         w=RuntimeEngine()
+        w.performance = {}
         w.composer_clicked=False
         w.q=queue.Queue();w.closed=False;w.capture=None
         w.capture_stop=Mock();w.capture_stop.is_set.return_value=False

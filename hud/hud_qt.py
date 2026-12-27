@@ -927,7 +927,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _on_activity_tick(self):
         turn = self._paint_snapshot['turn']
-        if not (self.visible and self.app_active and self._activity_box and (turn.get('tool_active') or turn.get('first_wait'))):
+        if not (self.visible and self.app_active and self._activity_box and (turn.get('tool_active') or turn.get('first_wait') or turn.get('output_state'))):
             self._activity_timer.stop()
             return
         b, s = self._activity_box, self.render_scale
@@ -971,7 +971,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         else:
             self._idle_frame = None
         self._paint_snapshot = snap
-        if not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait')):
+        if not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')):
             self._activity_timer.stop()
         if self._morph_anim.state() == QVariantAnimation.Stopped and self._press_pos is None and not self._menu_open and self.selector is None:
             if target != self._display_state:
@@ -992,7 +992,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             key = (self.composer_strip.logical_width, self.render_scale, self.composer_background,
                    self.update_available and self.update_available['version'],
                    tuple(self.display_options['mini']), badge, bool((badge or self.update_available) and waiting),
-                   speed, pace, snap['turn'].get('tool_active'), snap['turn'].get('first_wait'),
+                   speed, pace, snap['turn'].get('output_state'), snap['turn'].get('tool_active'), snap['turn'].get('first_wait'),
                    snap['turn'].get('dragon'), snap['turn'].get('basis'),
                    pace_ink(self.composer_background, snap['lowest_quota']) if pace else None)
             if key == self._strip_paint_key:
@@ -1457,7 +1457,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                   snap['header']['pulse'])
             return
         b = self._activity_box
-        if b and (snap['turn'].get('tool_active') or snap['turn'].get('first_wait')) and self._morph_anim.state() == QVariantAnimation.Stopped:
+        if b and (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')) and self._morph_anim.state() == QVariantAnimation.Stopped:
             dirty = QRectF(b.x()*scale,b.y()*scale,b.width()*scale,b.height()*scale).toAlignedRect()
             if dirty.contains(event.rect()):
                 if self.composer_strip and self._display_state == 'pill':
@@ -1485,7 +1485,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self._activity_box and self.visible and self.app_active:
             # 首包小头像每秒约 6 帧。工具扳手和呼吸环保持原来的刷新频率。
             portrait = snap['turn'].get('first_wait') and self.display_options.get('wait_style','dragon') == 'dragon'
-            interval = 160 if portrait else 66
+            interval = 160 if portrait or snap['turn'].get('output_state') else 66
             if self._activity_timer.interval() != interval:
                 self._activity_timer.setInterval(interval)
             if not self._activity_timer.isActive():

@@ -313,6 +313,9 @@ class HUDPainting:
         def speed(value):
             return f'{value:.2f} tok/s' if value is not None else '—'
         lines = [f"模型均速 ≈  {speed(turn.get('model_rate'))}", f"综合吞吐  {speed(turn.get('total_rate'))}"]
+        if turn.get('output_state'):
+            lines.insert(0, '回答文字正在增加，显示最近一次测速。' if turn['output_state'] == 'render'
+                         else '等待用量更新，保留最近一次测速。')
         if turn.get('sample_age_ms') is not None:
             lines.append(f"距上次输出记录  {short_duration(turn['sample_age_ms'])}")
         if turn.get('output_tokens') is not None:
@@ -340,6 +343,8 @@ class HUDPainting:
         # 字号和数字坐标只取决于数值。波浪号、扳手共用左侧的固定方格。
         if turn.get('tool_active'):
             self._paint_wrench(p, x, y, size, theme)
+        elif turn.get('output_state'):
+            self._paint_output(p, x, y, size, theme, turn['output_state'])
         elif turn.get('dragon') and self.display_options.get('wait_style','dragon') == 'dragon':
             self._paint_dragon(p, QRectF(x,y-size/2,size,size),theme,turn['dragon'])
         elif turn['speed_value'].startswith('~'):
@@ -471,6 +476,9 @@ class HUDPainting:
         p.restore()
 
     def _paint_activity(self, p, x, y, size, theme, turn):
+        if turn.get('output_state'):
+            self._paint_output(p, x, y, size, theme, turn['output_state'])
+            return
         if not turn.get('first_wait'):
             self._paint_wrench(p, x, y, size, theme)
             return
@@ -500,6 +508,28 @@ class HUDPainting:
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(ink))
         p.drawEllipse(QPointF(), size*.085, size*.085)
+        p.restore()
+
+    def _paint_output(self, p, x, y, size, theme, state):
+        # 固定区域局部重绘，不从动画反推速度。
+        self._activity_box = QRectF(x, y-size/2, size, size)
+        p.save()
+        p.translate(x, y-size/2)
+        p.scale(size/18, size/18)
+        color = trend_color(self.display_options, theme, 'render_color')
+        phase = time.monotonic() % 1.2 / 1.2
+        if state == 'render':
+            p.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(2, 4), QPointF(15, 4))
+            p.drawLine(QPointF(2, 9), QPointF(12, 9))
+            end = 3 + int(phase*6)*2
+            p.drawLine(QPointF(2, 14), QPointF(end, 14))
+            p.drawLine(QPointF(end+2, 12), QPointF(end+2, 16))
+        else:
+            p.setPen(Qt.NoPen)
+            for i in range(3):
+                p.setBrush(_qcolor(color, 80 if i != int(phase*3) else 245))
+                p.drawEllipse(QPointF(3+6*i, 9), 1.7, 1.7)
         p.restore()
 
     def _paint_wrench(self, p, x, y, size, theme):
@@ -754,7 +784,7 @@ class HUDPainting:
         if 'status' not in hidden:
             dur = snap['turn']['duration_text']
             badge_txt = f"{snap['header']['status_label']}" + (f' · {dur}' if dur != '—' else '')
-            if snap['turn'].get('tool_active') or snap['turn'].get('first_wait'):
+            if snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state'):
                 badge_txt = snap['header']['status_label']
             brect = QRectF(174, 46, w-190, 20)
             p.setFont(self._fit_font(badge_txt, brect.width()-6, 11, medium=True))
@@ -1230,7 +1260,7 @@ class HUDPainting:
         self._paint_match_lamp(p, QPointF(lamp_x, bar.center().y()+1), signal, theme)
         signal_tip = '当前对话暂无新版三组抽检结果。旧版记录只在历史中显示。'
         if testing:
-            signal_tip = f'{running.reason}中 · 并发 {PROBE_COUNT} 组，可在指纹配置中停止本次。'
+            signal_tip = f'{running.reason}中 · 并发 {PROBE_COUNT} 组，可在抽检设置中停止本次。'
         elif latest:
             outcome = '' if latest.winner else ' · ' + latest.status
             signal_tip = f'{latest.reason} · 目标 {latest.target}{outcome}\n{latest.explanation}'

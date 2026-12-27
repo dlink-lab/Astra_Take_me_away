@@ -175,7 +175,9 @@ class RuntimeEngine:
         self.reconnecting_thread = None
         self.composer_dots_started = None
         self.composer_dots = ''
-        self.app_active = False
+        self.app_active = self._watch_output = False
+        self._reply_sample = None
+        self._reply_until = 0.0
         self.route_source = '等待窗口'
         self.error = None
         self.visible = False
@@ -313,6 +315,8 @@ class RuntimeEngine:
         if self.thread and self.thread not in self.tails:
             self.read_locks.pop(self.thread, None)
         generation = self.epoch
+        self._reply_sample = None
+        self._reply_until = 0.0
         self.load_target = ident
         self.thread = ident
         self._ui_set_title(HUD_NAME + ' · ' + ident[:8])
@@ -443,6 +447,8 @@ class RuntimeEngine:
                     mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
                     if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
                         mode += ' composer'
+                    if getattr(self, '_watch_output', False):
+                        mode += ' progress'
                     process.stdin.write(mode + '\n')
                     process.stdin.flush()
                     self.capture_heartbeat = time.monotonic()
@@ -540,7 +546,9 @@ class RuntimeEngine:
         self.confirmed_thread = None
         self.reconnecting_thread = None
         self.proposed = None
-        self.app_active = False
+        self.app_active = self._watch_output = False
+        self._reply_sample = None
+        self._reply_until = 0.0
         self.hover = False
         self.no_hosts_since = None
         if getattr(self, 'resident', False):
@@ -640,7 +648,9 @@ class RuntimeEngine:
         covered = self._small_overlay_covered(active[0] if len(active) == 1 else getattr(self, 'host', None))
         if covered or len(active) != 1 or active[0].get('lightweight'):
             self.drag_end()
-            self.app_active = False
+            self.app_active = self._watch_output = False
+            self._reply_sample = None
+            self._reply_until = 0.0
             self._confirm_background_target(frames, data)
             # Routing/loading within Codex never hides the overlay. Only leaving the app does.
             if covered or (not data.get('failures') and not data.get('error')):
@@ -686,6 +696,7 @@ class RuntimeEngine:
         self.attached = True
         self.refresh_composer_strip()
         self._route_frame(frame)
+        self._observe_reply(frame)
         if 'composer_slot' in frame and self.view_mode == 'auto':
             # 已展开的面板有自己的停靠位置；启动时暂缺输入栏，不能把整块面板隐藏。
             resident = getattr(self, 'resident', False)
@@ -710,6 +721,35 @@ class RuntimeEngine:
             self.position(frame)
             if not self.visible or host_changed:
                 self._ui_show()
+
+    def _observe_reply(self, frame):
+        # 身份与本轮用量都必须匹配。切换对话、工具和新样本会清除之前的增长信号。
+        perf = self.performance
+        self._watch_output = bool(
+            perf.get('kind') == 'recorded_lower_bound' and perf.get('sample_age_ms', 0) >= 3000
+            and self.thread and not self.loading and not self.error and self.tail and self.tail.active
+            and self.display_options.get('rate_mode') != 'total' and not perf.get('timing', {}).get('tool_count'))
+        if self._watch_output:
+            if self.follow:
+                self._watch_output = self.confirmed_thread == self.thread
+            else:
+                # 手动固定时前台可能是另一会话，只认唯一匹配的窗口标题。
+                title = chat_document_title(frame)
+                self._watch_output = bool(title and {s['id'] for s in current_title_matches(
+                    self.sessions, {title})} == {self.thread})
+        size = frame.get('reply_size') if self._watch_output else None
+        if not size:
+            self._reply_sample = None
+            self._reply_until = 0.0
+            return
+        now = time.monotonic()
+        key = (frame.get('hwnd'), self.thread, perf.get('turn_id'), perf.get('output_tokens'), size[0])
+        previous = self._reply_sample
+        if not previous or previous[0] != key or now - previous[2] > 2.5 or size[1] < previous[1]:
+            self._reply_until = 0.0
+        elif size[1] > previous[1]:
+            self._reply_until = now + 1.8
+        self._reply_sample = key, size[1], now
 
     def _confirm_background_target(self, frames, data):
         # A background window may corroborate an existing read, never select another chat.
@@ -1217,6 +1257,7 @@ class RuntimeEngine:
             tail=self.tail,
             rate=self.rate,
             performance=self.performance,
+            rendering=getattr(self, '_reply_until', 0) > time.monotonic(),
             total=self.total,
             windows=self.windows,
             quota_caption=self.quota_caption,
