@@ -27,3 +27,5 @@ astra-probe-history.tmp
 supervisor-state.json
 widget-status*.json
 *.lnk
+
+/dubias/runtime/

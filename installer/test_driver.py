@@ -3,12 +3,13 @@ import os
 from pathlib import Path
 import sys
 import release
+import modelbank_pipe
 from runtime import capture_command
 from local_io import write_json_atomic
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtTest import QTest
 from context_mix import local_encoder
-from dubias_local import NODE, CLI
+from dubias_local import TOOLS
 
 
 def observe(hud, root):
@@ -16,7 +17,7 @@ def observe(hud, root):
     encoder = bool(local_encoder())
     backend, command = capture_command()
     capture = backend == 'bundled' and Path(command[0]).is_file()
-    modelbank = (NODE.parent/'modelbank.cjs').is_file()
+    modelbank = callable(modelbank_pipe.browser_paths)
 
     def choose(box, value):
         index = box.findData(value)
@@ -43,7 +44,7 @@ def observe(hud, root):
         state = dict(pid=os.getpid(), version=release.VERSION, capture=capture, modelbank=modelbank,
                      language=hud.language, pending_probe=hud.install_reason, status=dialog.status.text(), available=hud.update_available, theme=hud.skin,
                      working=dialog.working, installer=dialog.install.isVisible(), encoder=encoder,
-                     dubias=NODE.is_file() and CLI.is_file(), visible=dialog.isVisible(),
+                     dubias=(TOOLS/'rerank.dll').is_file() and (TOOLS/'shared_detector.bin').is_file(), visible=dialog.isVisible(),
                      qt_only='tkinter' not in sys.modules, offline_rates=bool(hud.price_catalog.state[0]))
         write_json_atomic(root/'state.json', state)
     dialog.poll_state = QTimer(dialog)

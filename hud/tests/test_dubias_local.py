@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dubias_local import CLI, NODE, Detection, native_codex, pasted_samples, read_result, ProbeError, RejectedSample, _provider_env
+from dubias_local import TOOLS, Detection, native_codex, pasted_samples, read_result, ProbeError, RejectedSample, _provider_env
 from astra_watch import TARGET
 
 
@@ -66,7 +66,7 @@ class DetectionTests(unittest.TestCase):
                 samples = [dict(state='truncated',rawText=a,expectedCount=q['expected_count'],
                                 count=q['expected_count'],scoredNumbers=[i]*q['expected_count'])
                            for i,(q,a) in enumerate(zip(questions,answers),1)]
-                task.output.write(json.dumps(dict(rounds=[dict(samples=samples,analysis=dict(decision='not_model'))])).encode())
+                (Path(task.temp.name)/"report.json").write_bytes(json.dumps(dict(rounds=[dict(samples=samples,analysis=dict(decision='not_model'))])).encode())
                 with self.assertRaises(RejectedSample):
                     task.read()
                 self.assertEqual(task.bank_reply,dict(set=ident,answers=answers))
@@ -80,43 +80,9 @@ class DetectionTests(unittest.TestCase):
     def test_modelbank_retries_failed_prompt_once_without_replaying_good_slots(self):
         from dubias_local import _replacement_note, _bank_answers
         # 真实取样器和命令行参数，只有子进程替换为本地模拟，记录每道原题的调用次数。
-        script = r"""
-        import cp from 'node:child_process';
-        import {syncBuiltinESMExports} from 'node:module';
-        import {EventEmitter} from 'node:events';
-        import {PassThrough} from 'node:stream';
-        const calls = {};
-        const commands = [];
-        cp.spawn = (file, argv) => {
-            commands.push(argv);
-            const child = new EventEmitter();
-            child.stdin = new PassThrough();
-            child.stdout = new PassThrough();
-            child.stderr = new PassThrough();
-            child.stdin.on('data', data => setImmediate(() => {
-                const prompt = data.toString();
-                const n = Number(prompt.split(' ')[1]);
-                calls[prompt] = (calls[prompt] || 0) + 1;
-                const error = process.env.SCENARIO === 'denied' ? 'invalid_prompt' :
-                    process.env.SCENARIO === 'permanent' ? (n === 328 ? 'status 401' :
-                    n === 303 ? 'status 403' : 'unknown configuration field') :
-                    process.env.SCENARIO === 'blocked' ? (n === 328 ? 'model_not_found' :
-                    n === 303 ? 'status 429' : 'invalid_prompt') :
-                    n === 298 && calls[prompt] === 1 ? 'invalid_prompt' : '';
-                const send = value => child.stdout.write(JSON.stringify(value)+'\n');
-                if (error) send({type:'turn.failed',error:{code:error,message:error}});
-                else {
-                    send({type:'item.completed',item:{type:'agent_message',text:('12 96 41 5 ').repeat(90)}});
-                    send({type:'turn.completed'});
-                }
-                child.emit('close',error ? 1 : 0,null);
-            }));
-            return child;
-        };
-        syncBuiltinESMExports();
-        await import('./fpd.js');
-        console.error('trace='+JSON.stringify({calls,commands}));
-        """
+        from collections import Counter
+        import worker
+        from unittest.mock import MagicMock
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
             (home/'auth.json').touch()
@@ -129,16 +95,34 @@ class DetectionTests(unittest.TestCase):
                 args = spawn.call_args.args[0]
                 env = spawn.call_args.kwargs['env']
             try:
-                # 覆盖两代 CLI 在实际 Node 子进程边界收到的参数，包含补测进程。
+                # 覆盖两代 CLI 在轻量取样器 CLI边界收到的参数，包含补测进程。
                 for scenario, counts, native in (
                     ('recover', (1,1,2), True), ('blocked', (1,1,2), False),
                     ('denied', (2,2,2), False), ('permanent', (1,1,1), True),
                 ):
-                    result = subprocess.run([str(NODE),'--input-type=module','-e',script,'--',*args[1:]],
-                                            cwd=CLI.parent,env=dict(env, SCENARIO=scenario, ASTRA_NATIVE_OPTIONS=str(int(native))),
-                                            capture_output=True,timeout=20)
-                    self.assertIn(b'trace=',result.stderr,result.stderr[:500])
-                    trace = json.loads(result.stderr.split(b'trace=')[-1])
+                    trace = dict(calls=Counter(),commands=[])
+                    def start(argv, **kwargs):
+                        trace['commands'].append(argv)
+                        proc=MagicMock()
+                        def communicate(prompt,timeout):
+                            prompt=prompt.decode()
+                            trace['calls'][prompt]+=1
+                            n=int(prompt.split()[1])
+                            error={'denied':'invalid_prompt',
+                                   'permanent':{328:'status 401',303:'status 403',298:'unknown configuration field'}[n],
+                                   'blocked':{328:'model_not_found',303:'status 429',298:'invalid_prompt'}[n],
+                                   'recover':'invalid_prompt' if n==298 and trace['calls'][prompt]==1 else ''}[scenario]
+                            proc.returncode=int(bool(error))
+                            if error:
+                                return json.dumps(dict(type='turn.failed',error=dict(code=error,message=error))).encode(),b''
+                            return (json.dumps(dict(type='item.completed',item=dict(type='agent_message',text='12 96 41 5 '*90)))+
+                                    '\n{"type":"turn.completed"}').encode(), b''
+                        proc.communicate.side_effect=communicate
+                        return proc
+                    opts=worker.options(args[args.index('--run-dubias')+1:])
+                    with patch('worker.subprocess.Popen',side_effect=start),patch('worker.KillJob'), \
+                            patch.dict(os.environ,dict(env,ASTRA_NATIVE_OPTIONS=str(int(native))),clear=True):
+                        one=worker.run(opts,TOOLS)['rounds'][0]
                     self.assertEqual(trace['calls'], dict(zip(prompts,counts)), scenario)
                     self.assertEqual(len(trace['commands']), sum(counts))
                     for argv in trace['commands']:
@@ -153,7 +137,6 @@ class DetectionTests(unittest.TestCase):
                             self.assertEqual(f'{key}="{value}"' in argv, not native)
                             if native:
                                 self.assertEqual(argv[argv.index(flag)+1], value)
-                    one = json.loads(result.stdout)['rounds'][0]
                     self.assertEqual([q['prompt'] for q in one['challenges']],prompts)
                     outcome = '成功' if scenario == 'recover' else '再次被拒'
                     notes = [f'第{i}组 原题重试 {outcome}' for i,n in enumerate(counts,1) if n == 2]
@@ -183,36 +166,90 @@ class DetectionTests(unittest.TestCase):
             self.assertFalse(job.root.exists())
 
     def test_modelbank_retries_only_transient_navigation_once(self):
-        script = """
-        const assert = require('node:assert/strict');
-        const {openPage} = require(process.argv[1]);
-        const fs = require('node:fs');
-        async function check(first, next, expected) {
-            const calls = [];
-            const page = {goto: async url => {
-                calls.push(url);
-                const item = calls.length === 1 ? first : next;
-                if (item instanceof Error) throw item;
-                return {ok: () => item === 200, status: () => item};
-            }};
-            if (expected) await assert.rejects(openPage(page), {message:expected});
-            else await openPage(page);
-            assert.deepEqual(calls, Array(next ? 2 : 1).fill('https://modelbank.ai/zh/verify?mode=manual'));
-            assert.equal(fs.existsSync('retry.txt'), Boolean(next));
-            fs.rmSync('retry.txt', {force:true});
-        }
-        (async () => {
-            await check(200);
-            await check(new Error('net::ERR_CONNECTION_RESET'), 200);
-            await check(503, Object.assign(new Error('secret'), {name:'TimeoutError'}), 'timeout');
-            await check(403, null, 'denied');
-            await check(429, null, 'limited');
-            await check(new Error('net::ERR_CERT_DATE_INVALID'), null, 'tls');
-        })().catch(e => { console.error(e); process.exitCode = 1; });
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            subprocess.run([str(NODE), '-e', script, str(NODE.parent/'modelbank.cjs')],
-                           cwd=folder, check=True, timeout=15)
+        from unittest.mock import Mock
+        import modelbank_pipe as pipe
+        for statuses,expected in [([200],''),(['ERR_CONNECTION_RESET',200],''),([503,'TIMED_OUT'],'timeout'),
+                                  ([403],'denied'),([429],'limited'),([404],'http'),(['ERR_CERT_DATE_INVALID'],'tls')]:
+            browser=Mock(fail='')
+            def navigate():
+                code=statuses[browser.navigate.call_count-1]
+                browser.status=code if isinstance(code,int) else None
+                if code!=200:raise RuntimeError(str(code))
+            browser.navigate.side_effect=navigate
+            with patch.object(pipe,'publish') as retry,patch.object(pipe.time,'sleep'):
+                if expected:
+                    with self.assertRaises(RuntimeError):
+                        pipe.open_page(browser)
+                    self.assertEqual(browser.fail,expected)
+                else:
+                    pipe.open_page(browser)
+                self.assertEqual(browser.navigate.call_count,len(statuses))
+                self.assertEqual(retry.call_count,len(statuses)-1)
+
+    def test_missing_report_and_redacted_error(self):
+        import worker
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch('dubias_local.KillJob'),patch('dubias_local.subprocess.Popen'):
+                job=Detection(samples=[{'text':'1 2','expected_count':300}]*3,target=TARGET)
+            try:
+                job.proc.returncode=1
+                with self.assertRaises(ProbeError) as failure:job.read()
+                self.assertEqual(failure.exception.status,'报告异常')
+                self.assertNotIn(job.temp.name,str(failure.exception))
+            finally:
+                job.close()
+        from concurrent.futures import Future
+        from score import Engine
+        engine=Engine(TOOLS)
+        q=engine.run('gen',[1])[0]
+        sample=Future()
+        sample.set_result(dict(code=1,stderr='\033[31mSAMPLE_KEY\033[0m',stdout='',timedOut=False))
+        with patch.dict(os.environ,ASTRA_PROVIDER_API_KEY='SAMPLE_KEY'):
+            error=worker.parse(engine,sample,q,10)['error']
+            self.assertIn('[REDACTED]',error)
+            self.assertNotIn('SAMPLE_KEY',error)
+            self.assertNotIn('[31m',error)
+
+    def test_single_timeout_keeps_other_samples_and_retries_only_that_slot(self):
+        from collections import Counter
+        import worker
+        from dubias_local import _number_slots
+        counts = Counter()
+        def collect(opts, question):
+            length = question['expected_count']
+            counts[length] += 1
+            if length == 298:
+                raise subprocess.TimeoutExpired('mock', 1)
+            event = dict(type='item.completed', item=dict(type='agent_message', text='1 2 3 4 '*83))
+            return dict(code=0, stdout=json.dumps(event)+'\n{"type":"turn.completed"}', stderr='', timedOut=False)
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(worker, 'collect', side_effect=collect):
+            file = Path(folder)/'questions.json'
+            file.write_text(json.dumps([dict(expected_count=n, prompt=str(n)) for n in (328,303,298)]))
+            opts = worker.options(['--model', TARGET, '--codex-cli-path', 'mock', '--effort', 'high',
+                                   '--challenges', str(file), '--retries', '1'])
+            one = worker.run(opts, TOOLS)['rounds'][0]
+            self.assertEqual(counts, {328:1,303:1,298:2})
+            self.assertEqual([len(s['text'].split()) for s in _number_slots(one)], [328,303,0])
+            self.assertIn('Timed out', one['samples'][2]['error'])
+
+    def test_browser_pumps_during_wait_and_rejects_child(self):
+        import modelbank_pipe as pipe
+        from unittest.mock import Mock
+        b=pipe.Browser.__new__(pipe.Browser)
+        b.sess='main'
+        b.inbox=pipe.queue.Queue()
+        b.strict=True
+        b.write_call=Mock()
+        for url in ['https://modelbank.ai/static/verify/rk.123.bin','https://modelbank.ai/a','https://other.invalid']:
+            b.inbox.put(dict(method='Fetch.requestPaused',sessionId='main',
+                             params=dict(requestId='1',request=dict(method='GET',url=url))))
+        b.inbox.put(dict(method='Target.attachedToTarget',sessionId='main'))
+        with patch.object(Path,'exists',return_value=False), self.assertRaises(pipe.IsolationError):
+            b.wait_reply(1)
+        self.assertEqual([c.args[0] for c in b.write_call.call_args_list],
+                         ['Fetch.continueRequest','Fetch.failRequest','Fetch.failRequest'])
+        with self.assertRaises(TimeoutError):b.wait_reply(0)
 
     def test_modelbank_retry_waits_for_questions_and_reports_missing_result(self):
         from dubias_local import ModelBankRun
@@ -466,37 +503,28 @@ class DetectionTests(unittest.TestCase):
             self.assertNotIn('--tokenizer', argv)
 
     def test_concurrent_workers_replace_only_refused_samples_once(self):
-        # 使用锁定版本的真实调度器，注入本地请求函数，避免触碰登录和网络。
-        script = """
-        import assert from 'node:assert/strict';
-        import {runDetection} from './fpd-hyeq2036.js';
-        const options = {codexCli:true, count:3, parallel:3, repeat:1, retries:0};
-        for (const rejected of [[], [1], [0,1,2]]) {
-            const calls = [];
-            const releases = [];
-            async function request(_, question) {
-                const n = calls.push(question) - 1;
-                if (n < 3) await new Promise(resolve => releases.push(resolve));
-                return {state:'failed', promptRejected:n >= 3 || rejected.includes(n)};
-            }
-            const result = runDetection(options, {}, {}, () => {}, new AbortController().signal,
-                                        undefined, undefined, request);
-            assert.equal(releases.length, 3);
-            releases.reverse().forEach(done => done());
-            const [round] = (await result).rounds;
-            assert.equal(calls.length, 3 + rejected.length);
-            for (const [i, question] of round.challenges.entries()) {
-                if (rejected.includes(i)) {
-                    assert.notEqual(question.languageId, calls[i].languageId);
-                    assert.equal(round.samples[i].replacedLanguage, calls[i].languageId);
-                } else {
-                    assert.equal(question, calls[i]);
-                }
-            }
-        }
-        """
-        subprocess.run([str(NODE), '--input-type=module', '-e', script], cwd=CLI.parent,
-                       env=dict(os.environ, ASTRA_REPLACE_REJECTED_SAMPLE='1'), check=True, timeout=20)
+        import threading
+        import worker
+        for rejected in ([],[1],[0,1,2]):
+            calls=[]
+            ready=threading.Barrier(3,timeout=5)
+            def request(o,question):
+                calls.append(question)
+                if len(calls)<=3: ready.wait()
+                return dict(code=1,stdout='',stderr='',timedOut=False)
+            def parse(engine,future,q,timeout):
+                future.result()
+                return dict(state='failed',promptRejected=calls.index(q) in rejected)
+            with patch.object(worker,'invoke',side_effect=request),patch.object(worker,'parse',side_effect=parse), \
+                    patch.dict(os.environ,ASTRA_REPLACE_REJECTED_SAMPLE='1'):
+                one=worker.run(worker.options(['--model',TARGET,'--codex-cli-path','mock','--effort','high']),TOOLS)['rounds'][0]
+            self.assertEqual(len(calls),3+len(rejected))
+            for i,q in enumerate(calls[:3]):
+                if i in rejected:
+                    index=next(j for j,s in enumerate(one['samples']) if s.get('replacedLanguage')==q['languageId'])
+                    self.assertNotEqual(one['challenges'][index]['languageId'],q['languageId'])
+                else:
+                    self.assertIn(q,one['challenges'])
 
     def test_retry_note_preserves_slot_and_final_score_only(self):
         samples = [dict(state='complete', count=310), dict(state='failed', promptRejected=True,
@@ -744,13 +772,12 @@ class DetectionTests(unittest.TestCase):
     def test_modelbank_visible_ranks_are_parsed_without_sending_target(self):
         from dubias_local import ModelBankRun, valid_bank_score
         import subprocess
-        code = """const {parseRanking}=require(process.argv[1]);
-        process.stdout.write(JSON.stringify(parseRanking(process.argv[2])));"""
+        from modelbank_pipe import parse_ranking
         content = ('最像的模型\ngpt-6.2-astra\nGPT\n52.4%\n置信度\n指纹库收录 83 个模型，'
                    '按库内匹配度排序。全部候选合计 100%。\n1\ngpt-6.2-astra\nGPT\n52.4%\n'
                    '2\ngpt-6.3-astra\nGPT\n46.7%\n3\ngpt-6-astra/6.1-sol\nGPT\n0.8%\n'
                    '4\ngpt-6.2-sol\nGPT\n0.1%\n5\nstep-5\nStep\n0.1%\n')
-        data=subprocess.check_output([str(NODE),'-e',code,str(NODE.parent/'modelbank.cjs'),content])
+        data=json.dumps(parse_ranking(content)).encode()
         with tempfile.TemporaryDirectory() as folder:
             run=ModelBankRun.__new__(ModelBankRun)
             run.root=Path(folder)

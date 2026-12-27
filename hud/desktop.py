@@ -8,6 +8,20 @@ import sys
 import time
 import traceback
 
+# 子任务必须在读取桌面配置和创建单实例锁之前退出。
+if __name__ == '__main__' and sys.argv[1:2] in (['--run-dubias'], ['--run-bank']):
+    try:
+        if sys.argv[1] == '--run-dubias':
+            import worker
+            worker.main(Path(__file__).resolve().parents[1]/'dubias'/'runtime')
+        else:
+            import modelbank_pipe
+            modelbank_pipe.main()
+    except Exception:
+        # 父进程根据退出码和结构化报告诊断，避免弹出含路径的异常。
+        sys.exit(1)
+    sys.exit(0)
+
 import release
 from local_io import write_json_atomic
 from native_window import create_mutex

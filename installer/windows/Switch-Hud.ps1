@@ -10,7 +10,8 @@ if ($cfg.plugin_root -ne $addon -and $cfg.plugin_root -ne $prior.plugin_root) {
     throw 'The original HUD has changed. The new version was left untouched.'
 }
 if ($Mode -eq 'Enable') {
-    foreach ($item in @('hud/widget.py','hud/astra_panel.py','hud/auto_probe.py','hud/turn_stats.py','hud/context_mix.py','dubias/node.exe','dubias/node_modules/lmfpd/bin/fpd.js')) {
+    foreach ($item in @('hud/widget.py','hud/astra_panel.py','hud/auto_probe.py','hud/turn_stats.py','hud/context_mix.py','hud/worker.py','hud/modelbank_pipe.py',
+                         'dubias/runtime/core.js','dubias/runtime/rerank.dll','dubias/runtime/models.json','dubias/runtime/shared_detector.bin')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $item) -PathType Leaf)) {throw "Missing $item"}
     }
     $cfg.plugin_root = $addon

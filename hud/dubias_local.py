@@ -1,5 +1,6 @@
 """Dubias 独立抽测和手动样本的本地计分。手动与自动共用同一批次设置。"""
 import errno
+import sys
 from functools import lru_cache
 import json
 import os
@@ -17,9 +18,15 @@ from local_io import cli_version, desktop_codex as native_codex, write_json_atom
 from lifecycle import KillJob
 
 
-TOOLS = Path(__file__).resolve().parent.parent / 'dubias'
-CLI = TOOLS / 'node_modules' / 'lmfpd' / 'bin' / 'fpd.js'
-NODE = TOOLS / 'node.exe'
+TOOLS = Path(__file__).resolve().parents[1] / 'dubias' / 'runtime'
+
+
+def runner(mode):
+    if getattr(sys, 'frozen', False):
+        return [sys.executable, mode]
+    return [sys.executable, '-B', '-s', str(Path(__file__).with_name('desktop.py')), mode]
+
+
 PROBE_COUNT = 3
 REQUEST_TIMEOUT = 180
 # 三组并发，每组最多补测一次，另留启动和计分时间。
@@ -463,8 +470,7 @@ class Detection:
         self.output = None
         self.job = self.proc = None
         try:
-            self.output = tempfile.TemporaryFile('w+b')
-            command = [str(NODE), str(CLI), '--json', '--no-update-check']
+            command = runner('--run-dubias')
             if self.manual:
                 path = Path(self.temp.name) / 'numbers.json'
                 path.write_text(json.dumps(samples), encoding='utf-8')
@@ -485,6 +491,7 @@ class Detection:
                     route.update(request_max_retries=0, stream_max_retries=0)
                     provider_env['ASTRA_PROVIDER'] = json.dumps(route, ensure_ascii=False)
                 if self.hello:
+                    self.output = tempfile.TemporaryFile('w+b')
                     command = _hello_command(executable, self.effort, provider_env, self.target, native)
                 else:
                     command.extend(['--codex-cli-path', str(executable), '--model', self.target,
@@ -515,7 +522,7 @@ class Detection:
                 # 取消任务时，三个 CLI 的临时工作目录随批次一起回收。
                 env['TEMP'] = env['TMP'] = self.temp.name
             self.proc = subprocess.Popen(command, cwd=self.temp.name, env=env, stdin=subprocess.DEVNULL,
-                                         stdout=self.output, stderr=subprocess.DEVNULL,
+                                         stdout=self.output or subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                          creationflags=subprocess.CREATE_NO_WINDOW)
             self.job = KillJob(self.proc)
             if os.name == 'nt' and not self.job.handle:
@@ -525,15 +532,18 @@ class Detection:
             raise
 
     def read(self):
-        self.output.seek(0)
         if self.hello:
+            self.output.seek(0)
             if not self.proc.returncode:
                 for line in self.output:
                     event = json.loads(line)
                     if isinstance(event, dict) and event.get('type') == 'turn.completed':
                         return
             raise ProbeError('发送失败', 'CLI 未确认 HELLO 完成，不重复发送。')
-        raw = self.output.read()
+        try:
+            raw = (Path(self.temp.name)/'report.json').read_bytes()
+        except OSError:
+            raw = b''  # 统一交由 read_result 转换为不含本机路径的报告异常。
         if self.bank_set:
             # 回填只用数字原文，避免把 Dubias 裁剪过的计分序列作为原始回复。
             try:
@@ -565,6 +575,7 @@ class Detection:
 
 BANK_ERRORS = {
     'browser': '无法启动隔离浏览器，请检查是否安装 Edge 或 Chrome。',
+    'reply_timeout': '等待三组回复超时，未追加请求。',
     'context': '隔离浏览器已启动，但无法创建检测页面。',
     'bridge': '取题进程意外退出，请检查插件安装和安全软件拦截记录。',
     'deadline': '浏览器取题超过 75 秒，已停止，未请求模型。',
@@ -626,7 +637,7 @@ class ModelBankRun:
         env['TMP'] = env['TEMP'] = self.temp.name
         env['ASTRA_BANK_WAIT_MS'] = str((BATCH_TIMEOUT + 10) * 1000)
         try:
-            self.proc = subprocess.Popen([str(NODE), str(TOOLS/'modelbank.cjs')], cwd=self.root, env=env,
+            self.proc = subprocess.Popen(runner('--run-bank'), cwd=self.root, env=env,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             self.job = KillJob(self.proc)
