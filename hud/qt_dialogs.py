@@ -472,7 +472,8 @@ class QuotaGuardDialog(_ScrollableSettings):
             QLabel#info {{color:{t['muted']};padding:2px 0}}
             QPushButton {{padding:7px 13px;background:transparent;border:1px solid {t['dim']};border-radius:6px}}
             QPushButton:checked {{background:{tint};border-color:{t['accent']};color:{t['accent']}}}
-            QPushButton:hover {{border-color:{t['accent']}}}
+            QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
+            QPushButton:checked:focus {{border-color:{t['fg']}}}
             QPushButton#save {{background:{t['accent']};border-color:{t['accent']};color:{ink};font-weight:600}}
         """)
 
@@ -634,8 +635,9 @@ class DisplayDialog(_ScrollableSettings):
             QPushButton, QLineEdit {{border:1px solid {t['dim']};border-radius:6px;
                 background:transparent;padding:5px 4px;min-height:17px}}
             QLineEdit {{color:{t['fg']};background:{t['tile']};padding-left:9px;font-size:13px}}
-            QLineEdit:focus, QPushButton:hover {{border-color:{t['accent']}}}
+            QLineEdit:focus, QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
             QPushButton:checked {{color:{t['accent']};background:{tint};border-color:{t['accent']}}}
+            QPushButton:checked:focus {{border-color:{t['fg']}}}
             QPushButton:disabled {{color:{t['faint']}}}
             QPushButton#limit {{border:0;background:transparent;color:{t['accent']};padding:1px}}
             QPushButton#limit:disabled {{color:{t['muted']}}}

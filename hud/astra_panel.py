@@ -940,7 +940,7 @@ class ModelPanel(QDialog):
 
     def probe_notice(self):
         if self.host.auto_probe.review_enabled:
-            return '并发请求 3 次，仅被拒的组换语言补测一次，最多 6 次。存疑或不一致时用 ModelBank 复核，失败组按原题重试一次，额外消耗最多 6 次请求的额度或 API 费用。'
+            return '并发请求 3 次，仅被拒的组换语言补测一次，最多 6 次。存疑或不一致时由 ModelBank 复核，失败组原题重试一次。复核额外消耗额度或 API 费用，两库合计最多 12 次。'
         return '并发请求 3 次，仅被拒的组换语言补测一次，最多 6 次。消耗额度或 API 费用。'
 
     def save_target(self, *, follow=False):
@@ -1576,8 +1576,10 @@ class ModelPanel(QDialog):
         line.addLayout(horizontal(label('全部抽检记录', 'section'), label('点选记录查看数字', 'sub'),
                                   None, self.probe_status))
         self.probe_records = self.record_table()
-        self.probe_records.setFixedHeight(116)
-        line.addWidget(self.probe_records)
+        # 有余量时多展示几条历史，矮窗口仍优先为抽测与样本留出空间。
+        self.probe_records.setMinimumHeight(116)
+        self.probe_records.setMaximumHeight(144)
+        line.addWidget(self.probe_records, 1)
         self.probe_heading = label('', 'section')
         self.probe_guide = label('', 'note', True)
         line.addWidget(self.probe_heading)
@@ -1676,8 +1678,11 @@ class ModelPanel(QDialog):
             QHeaderView {{background:{tile};}}
             QPushButton {{font-weight:normal;}}
             QPushButton#copySlot {{color:{accent}; padding:2px 8px; font-size:11px;}}
-            QPushButton#tab {{color:{muted}; background:transparent; border-color:transparent; padding:7px 10px;}}
-            QPushButton#tab:checked {{background:{tint}; color:{accent}; border-color:{accent};}}
+            QPushButton#tab {{color:{muted}; background:transparent; border:0; border-bottom:2px solid {edge};
+                              border-radius:0; padding:7px 10px;}}
+            QPushButton#tab:checked {{color:{fg}; border-bottom-color:{accent}; font-weight:600;}}
+            QPushButton#tab:hover, QPushButton#tab:focus {{color:{accent};}}
+            QPushButton#tab:checked:focus {{border-bottom-color:{fg};}}
             QPushButton#library {{background:transparent;color:{muted};padding:5px 12px;}}
             QPushButton#library:checked {{background:{tint};color:{accent};border-color:{accent};}}
             QPushButton#toggle {{background:transparent; color:{muted};}}

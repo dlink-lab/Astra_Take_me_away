@@ -640,7 +640,7 @@ EN = {
     "目标未收录，仅显示最相似候选": "Target not in the library. Closest candidate only.",
     "按触发轮次的模型和档位抽检，自定义模型优先。": "Follow the triggering turn’s model and effort unless a model is pinned.",
     "并发请求 3 次，仅被拒的组换语言补测一次，最多 6 次。": "3 parallel calls. Rejected prompts retry once in another language (6 calls max). ",
-    "存疑或不一致时用 ModelBank 复核，失败组按原题重试一次，额外消耗最多 6 次请求的额度或 API 费用。": "Uncertain or mismatched results trigger a ModelBank recheck. Failed prompts retry once, up to 6 extra calls using quota or API credits.",
+    "存疑或不一致时由 ModelBank 复核，失败组原题重试一次。复核额外消耗额度或 API 费用，两库合计最多 12 次。": "ModelBank rechecks uncertain results or mismatches, retrying failed prompts once. Rechecks use extra quota or API credits. Both checks together use up to 12 calls.",
     "消耗额度或 API 费用。": "Uses quota or API credits.",
     "不发送聊天正文，模型或档位未知时跳过。": "No chat sent. Skipped if model or effort is unknown.",
     "不发送聊天正文。": "No chat sent.",

@@ -943,6 +943,20 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertNotIn('hidden-model', ''.join(texts))
                 self.assertNotIn('hidden-chat', ''.join(texts))
 
+    def test_view_notice_keeps_version_button_and_cost_rows_in_place(self):
+        w = self.w
+        self.expand()
+        w._toast_text = ''
+        def targets():
+            w.grab()
+            return {action: rect.getRect() for rect, action, _ in w._hit_regions
+                    if action in ('version', 'cost-turn', 'cost-session')}
+        before = targets()
+        self.assertIn('version', before)
+        self.assertIn('cost-turn', before)
+        w._show_toast('视图：常驻完整面板')
+        self.assertEqual(targets(), before)
+
     def test_pulse_avoids_remeasuring_expanded_card_and_preserves_hits(self):
         w = self.w
         self.expand()
