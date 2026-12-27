@@ -30,6 +30,7 @@ from hud_model import (
     reset_clock_text,
     short_duration,
     recent_turn_history,
+    trend_bounds,
 )
 from telemetry import SessionTelemetry
 from hud_fixtures import amount, end, obj, raw, snap, start
@@ -343,6 +344,24 @@ class HUDModelTests(unittest.TestCase):
         self.assertEqual((x + 344, y + 340), (-32, 1002))
         self.assertGreaterEqual(x, -1920)
         self.assertLessEqual(x + 344, 0)
+
+    def test_trend_uses_compact_height_and_damped_scale(self):
+        with_chart = detail_layout(2, False, True)
+        without = detail_layout(2, False, False)
+        self.assertEqual(with_chart.height - without.height, 80)
+        self.assertEqual(with_chart.trend.height, 71)
+        for rates in ((0,), (42.0,), (49.9, 50.1), (38, 50), (0, 100), (3, 4)):
+            low, high = trend_bounds(rates)
+            self.assertGreaterEqual(low, 0)
+            self.assertLessEqual(low, min(rates))
+            self.assertGreaterEqual(high, max(rates))
+            self.assertGreaterEqual(high - low, 10)
+        low, high = trend_bounds((49.9, 50.1))
+        self.assertLess(38 * .2 / (high - low), 1)
+        low, high = trend_bounds((38, 50))
+        self.assertGreater(38 * 12 / (high - low), 28)
+        low, high = trend_bounds((42.0,))
+        self.assertEqual((low + high) / 2, 42.0)
 
     def test_quota_layout_reflows_without_moving_speed_or_trend(self):
         # 以 Qt 绘制和命中区域共用的布局验证，覆盖无快照、一行、双周期及用户隐藏额度。

@@ -23,7 +23,7 @@ from composer import composer_inks, pace_ink
 from astra_watch import fingerprint_card
 from auto_probe import REVIEW, INSTALL_REASONS, PROBE_COUNT, probe_time
 from hud_model import COMPACTION_LIMITS, QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
-from hud_model import short_duration, speed_label
+from hud_model import short_duration, speed_label, trend_bounds
 from hud_model import CONTEXT_ROW, GREEN, GREEN_LIGHT, TOP_COLORS, context_rows, context_segments, context_tooltip, trend_color
 from hud_model import HUD_NAME, cost_buttons
 from pixel import GLYPHS, digit_cells
@@ -1035,10 +1035,16 @@ class HUDPainting:
             p.drawText(box, Qt.AlignCenter, self.ui('正在读取速度曲线…' if self.loading else '等待首笔有效用量'))
             p.restore()
             return
-        peak = max((item['rate'] for item in samples if item['valid']), default=None)
+        # 本轮估算只更新末点。落在历史范围内时，旧点不随估算值上下漂移。
+        rates = tuple(item['rate'] for item in samples if item['valid'])
+        peak = max(rates, default=None)
+        history = rates[:-1] if samples[-1].get('provisional') and samples[-1]['valid'] else rates
+        floor, ceiling = trend_bounds(history or rates)
+        if history and len(history) < len(rates):
+            floor, ceiling = min(floor, rates[-1]), max(ceiling, rates[-1])
         left = box.left() + 11
         right = box.right() - 11
-        top, bottom = box.top() + 29, box.bottom() - 12
+        top, bottom = box.top() + 25, box.bottom() - 8
         step = (right - left) / max(1, len(samples) - 1)
         first_x = left if len(samples) > 1 else (left + right)/2
         selected = len(samples) - 1
@@ -1089,7 +1095,8 @@ class HUDPainting:
                 continue
             if not idx or not samples[idx-1]['valid']:
                 runs.append([])
-            dot = QPointF(first_x + idx*step, bottom - (bottom-top)*item['rate']/(peak or 1))
+            fraction = (item['rate'] - floor) / (ceiling - floor)
+            dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
         fade = QLinearGradient(0, top, 0, bottom)
         fade.setColorAt(0, _qcolor(line_color, 30))

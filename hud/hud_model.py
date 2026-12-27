@@ -9,6 +9,7 @@ import math
 import re
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from routing import needs_chat_selection
 from transparent import mix
 from round_history import RoundCell, effort_name, request_layout, round_layout, speed_name
@@ -24,7 +25,7 @@ VIEW_MODES = {
 HUD_NAME = 'Astra-Take-me-away'
 DETAIL_WIDTH = 348
 SPEED_HEIGHT = 59
-TREND_HEIGHT = 108
+TREND_HEIGHT = 80
 QUOTA_ROW_HEIGHT = 47
 METRICS_HEIGHT = 46
 CONTEXT_HEIGHT = 65
@@ -377,6 +378,17 @@ def quota_color(gap, dark=True):
         colors = ('#ff2222', '#ff3939') if dark else ('#bd0000', '#cf0808')
     fraction = (abs(gap) - 30) / 70 if abs(gap) > 30 else (abs(gap) - 10) / 20
     return mix(*colors, fraction)
+
+
+@lru_cache(maxsize=8)
+def trend_bounds(rates):
+    """仅用有效轮次定标，给极值留边，稳定时不过度放大小抖动。"""
+    if not rates:
+        return 0.0, 10.0
+    low, high = min(rates), max(rates)
+    span = max(10.0, high * .30, (high - low) * 1.25)
+    floor = max(0.0, (low + high - span) / 2)
+    return floor, floor + span
 
 
 def recent_turn_history(tail, limit=10, rate_mode='model'):
