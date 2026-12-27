@@ -70,7 +70,7 @@
 
 - **自动抽检默认开启且消耗额度**：[自动抽检](使用说明.md#自动抽检)默认覆盖每日首轮、新对话首轮及 20% 随机轮次。每次触发会消耗订阅额度或产生 API 费用（含被拒换语言补测与存疑/不一致时的 ModelBank 原题复核，单次触发最多 12 次请求，绝不发送聊天正文）。若只需免费查看速度与额度统计，请点浮窗顶部 **数字指纹 › → 指纹配置 → 全部关闭**。
 - **额度守护默认关闭**：开启任一周期后，额度重置时自动发送 `HELLO` 或执行独立抽检同样会消耗额度；停用时将两个周期设回「关闭」并保存即可。
-- **ModelBank 检测环境**：一键取题与双库对照需本机已安装 Microsoft Edge 或 Google Chrome。抽检默认跟随当前对话模型，也可在「指纹配置」固定目标型号；自动复核可在「指纹配置」单独关闭。
+- **ModelBank 检测环境**：一键取题与双库对照需本机已安装 Microsoft Edge 或 Google Chrome。抽检默认跟随对话模型，推理强度默认为中档。在「指纹配置」可固定型号、调整抽检强度或关闭自动复核。
 - **指纹判定边界**：数字指纹排名仅反映独立采样在候选库内的相对相似度，仅供参考，无法证明后台实际服务当前对话的模型身份或推理算力。
 
 ### 转载与署名
@@ -147,7 +147,7 @@ Click **Probes ›** at the bottom-right of the top card on the full HUD (clicki
 
 - **Automatic probes are on by default and consume quota**: Automatic probes trigger on the first message of each local day, the first turn of new chats, and a 20% random chance per turn. Each trigger uses subscription quota or API credits for up to 12 requests (including language retries for rejected prompts and an automatic ModelBank recheck when Dubias results are uncertain or mismatched; your chat text is never sent). For free speed and quota monitoring only, click **Probes › → Probe settings → Turn all off**.
 - **Quota Guard is off by default**: Once enabled for a reset window, sending `HELLO` or running a standalone probe after a reset also consumes quota. To stop it, set both windows back to **Off** and click **Save**.
-- **ModelBank browser requirement**: One-click ModelBank prompt fetching and dual-library scoring require Microsoft Edge or Google Chrome on Windows. Probes follow the active chat model by default unless pinned in **Probe settings**; automatic ModelBank rechecks can also be toggled off there.
+- **ModelBank browser requirement**: One-click ModelBank prompt fetching and dual-library scoring require Microsoft Edge or Google Chrome on Windows. Probes default to the active chat model with Medium effort. In **Probe settings**, pin a model, adjust effort, or turn off automatic ModelBank rechecks.
 - **Scope of fingerprint rankings**: Fingerprint rankings only measure relative similarity against candidate profiles on standalone samples. They are for reference only and cannot prove which backend model or compute tier served your chat.
 
 ### Attribution & License

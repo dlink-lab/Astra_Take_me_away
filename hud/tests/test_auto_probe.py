@@ -90,7 +90,7 @@ class AutoProbeTests(unittest.TestCase):
         auto.consider(reader.scan())
         self.assertEqual([p.target for p in auto.queue], ['Vendor/Test-1', 'other-2'])
         auto.tick()
-        self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target='Vendor/Test-1')
+        self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target='Vendor/Test-1')
         auto.cancel()
         auto.tick()
         self.assertEqual(self.detect.call_args.kwargs['target'], 'other-2')
@@ -132,7 +132,7 @@ class AutoProbeTests(unittest.TestCase):
                 auto.tick()
                 first = auto.history[0]
                 if bank_top:
-                    bank.assert_called_once_with(effort='high', home=self.home, provider='custom', target='beta')
+                    bank.assert_called_once_with(effort='medium', home=self.home, provider='custom', target='beta')
                     other = 'gamma' if bank_top == 'beta' else 'beta'
                     web.read.return_value = dict(used=3, ranked=[(bank_top, .8), (other, .2)],
                         target_stats=target_stats('beta', [(bank_top,80), (other,20)], 89))
@@ -287,7 +287,7 @@ class AutoProbeTests(unittest.TestCase):
             task.used_compat = False
             task.read.return_value = dict(used=3, ranked=[(TARGET,.98),('other',.02)])
             self.auto.tick()
-            self.detect.assert_called_once_with(effort='high',provider='openai',home=self.home,guard_action='probe', target=TARGET)
+            self.detect.assert_called_once_with(effort='medium',provider='openai',home=self.home,guard_action='probe', target=TARGET)
             self.assertEqual(self.auto.latest('chat').used,3)
             self.assertIn('额度守护',self.auto.latest('chat').reason)
             self.assertFalse(self.auto.guard.due)
@@ -468,6 +468,7 @@ class AutoProbeTests(unittest.TestCase):
 
     def test_context_before_start_and_delayed_context_only_schedule_once(self):
         auto = self.auto
+        self.assertTrue(auto.set_options('', True, effort='follow'))
         auto.configure(False, True, 100)
         reader = auto.source = DesktopTurns(self.home, self.now - 10)
         thread, path = self.create()
@@ -537,6 +538,35 @@ class AutoProbeTests(unittest.TestCase):
         self.assertEqual(restored.source.scan(), [])
         self.detect.assert_not_called()
 
+    def test_effort_is_account_bound_and_frozen_when_queued(self):
+        auto = self.auto
+        auto.configure(True, True, 37)
+        legacy = json.loads(auto.path.read_text())
+        legacy.pop('effort')
+        for data in (legacy, dict(legacy, effort=['bad'])):
+            auto.path.write_text(json.dumps(data))
+            self.assertEqual(self.make_probe().effort_mode, 'medium')
+        self.assertTrue(auto.set_options('', True, effort='low'))
+        trigger = Turn('chat', 'a', time.time()+1, True, 'xhigh', 'custom', 'gpt-6.2-sol')
+        auto.consider([trigger])
+        self.assertEqual(trigger.effort, 'xhigh')
+        self.assertTrue(auto.set_options('another', True, effort='high'))
+        auto.tick()
+        self.detect.assert_called_once_with(home=self.home, effort='low', provider='custom', target='gpt-6.2-sol')
+        auto.cancel()
+        auto.queue_install('更新抽检', 'chat', 'b', 'low', model=TARGET)
+        self.assertEqual(auto.queue[0].source.effort, 'high')
+        with patch('auto_probe.write_json_atomic', side_effect=OSError):
+            self.assertFalse(auto.set_options('', False, effort='low'))
+        self.assertEqual((auto.effort_mode, auto.override, auto.review_enabled), ('high','another',True))
+        self.assertTrue(auto.set_options('', False))
+        saved = self.make_probe()
+        self.assertEqual((saved.effort_mode, saved.percent, saved.review_enabled), ('high',37,False))
+        (self.home/'auth.json').write_text('changed')
+        saved.reset_login()
+        self.assertEqual(saved.effort_mode, 'medium')
+        self.assertFalse(saved.enabled)
+
     def test_first_launch_defaults_and_persisted_opt_out(self):
         self.assertEqual((self.auto.daily, self.auto.new, self.auto.random, self.auto.percent), (True, True, True, 20))
         self.assertEqual(self.auto.mode, '每日首轮 + 新对话 + 20%')
@@ -554,9 +584,11 @@ class AutoProbeTests(unittest.TestCase):
         auto.source.since = before - 10
         first = Turn('old', 'one', before, False, 'high', model=TARGET)
         auto.consider([first, first, Turn('second', 'two', before+.1, False, 'low', model=TARGET)])
-        self.assertEqual([(p.source, p.reason) for p in auto.queue], [(first, '每日首轮')])
+        self.assertEqual(first.effort, 'high')
+        self.assertEqual([(p.source, p.reason) for p in auto.queue],
+                         [(Turn('old','one',before,False,'medium',model=TARGET), '每日首轮')])
         auto.tick()
-        self.detect.assert_called_once_with(home=self.home, effort='high', provider='', target=TARGET)
+        self.detect.assert_called_once_with(home=self.home, effort='medium', provider='', target=TARGET)
         auto.cancel()
         auto.configure(False, False)
         auto.configure(False, False, daily=True)
@@ -665,7 +697,7 @@ class AutoProbeTests(unittest.TestCase):
         self.detect.return_value.read.side_effect = RejectedSample()
         for _ in range(4):
             restored.tick()
-        self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target=TARGET)
+        self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target=TARGET)
 
     def test_new_only_and_mixed_never_double_charge(self):
         self.auto.configure(True, False)
@@ -693,7 +725,7 @@ class AutoProbeTests(unittest.TestCase):
         self.auto.tick(manual_busy=True)
         self.detect.assert_not_called()
         self.auto.tick()
-        self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target=TARGET)
+        self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target=TARGET)
         task = self.detect.return_value
         task.proc.poll.return_value = 0
         task.read.return_value = {'used': 3, 'ranked': [(TARGET, .96), ('other', .04)]}
@@ -729,7 +761,7 @@ class AutoProbeTests(unittest.TestCase):
         task.read.side_effect = ProbeError('模型不可用', 'model_not_found')
         auto.tick()
         auto.tick()
-        self.detect.assert_called_once_with(effort='high',home=self.home,provider='custom', target=TARGET)
+        self.detect.assert_called_once_with(effort='medium',home=self.home,provider='custom', target=TARGET)
         self.assertIn('线路 custom', auto.history[0].detail)
         self.assertIn('CLI 0.179.0', auto.history[0].detail)
         restored = self.make_probe()
@@ -739,12 +771,12 @@ class AutoProbeTests(unittest.TestCase):
         restored.tick()
         self.assertEqual(self.detect.call_count, 1)
         restored.tick()
-        self.detect.assert_called_with(effort='high',home=self.home,provider='openai', target=TARGET)
+        self.detect.assert_called_with(effort='medium',home=self.home,provider='openai', target=TARGET)
         restored.consider([Turn('a','different-model',time.time()+3,True,'high','custom','second')])
         self.assertEqual(restored.queue[-1].target, 'second')
         restored.cancel()
         restored.tick()
-        self.detect.assert_called_with(effort='high',home=self.home,provider='custom',target='second')
+        self.detect.assert_called_with(effort='medium',home=self.home,provider='custom',target='second')
         success = Probe(Turn('a','3',time.time(),True,'high','custom', model=TARGET), '手动三次', manual=True, attempts=1)
         success.ranked(dict(used=3,ranked=[(TARGET,.99)]))
         restored.record(success)
@@ -785,7 +817,7 @@ class AutoProbeTests(unittest.TestCase):
         self.auto.consider([event])
         self.auto.tick()
         self.assertEqual(self.auto.lookup('a', '1').status, '启动失败')
-        self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target=TARGET)
+        self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target=TARGET)
 
     def test_install_batch_shares_queued_and_running_turn_then_stops(self):
         auto = self.auto
@@ -804,6 +836,7 @@ class AutoProbeTests(unittest.TestCase):
         self.detect.assert_called_once()
 
     def test_first_and_random_use_same_three_sample_batch_and_keep_effort(self):
+        self.assertTrue(self.auto.set_options('', True, effort='follow'))
         self.auto.configure(True, True, 100)
         task = self.detect.return_value
         task.proc.poll.return_value = 0
@@ -826,7 +859,7 @@ class AutoProbeTests(unittest.TestCase):
             self.auto.consider([Turn('a',str(uuid4()),time.time()+1,True,'high', model=TARGET)])
             for _ in range(5):
                 self.auto.tick()
-            self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target=TARGET)
+            self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target=TARGET)
             self.assertEqual(self.auto.history[0].attempts, 1)
             self.assertEqual(self.auto.history[0].status, getattr(error, 'status', '检测异常'))
 
@@ -849,7 +882,7 @@ class AutoProbeTests(unittest.TestCase):
         self.auto.tick()
         self.auto.consider([event])
         self.auto.tick()
-        self.detect.assert_called_once_with(effort='high', home=self.home, provider='', target=TARGET)
+        self.detect.assert_called_once_with(effort='medium', home=self.home, provider='', target=TARGET)
         self.assertIn('AGENTS.md', self.auto.history[0].detail)
         self.assertEqual(self.auto.history[0].attempts, 1)
 

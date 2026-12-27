@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import time
 
-from PySide6.QtCore import Qt, QTimer, QRect, QUrl
+from PySide6.QtCore import Qt, QTimer, QRect, QUrl, QSignalBlocker
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
@@ -18,7 +18,7 @@ from accounts import auth_signature
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
                           modelbank_task, pasted_samples, valid_bank_reply)
 from round_history import speed_name
-from auto_probe import BANK_REASONS, REVIEW, DEFAULT_PERCENT, GRADE_RULE, Probe, Turn, probe_time
+from auto_probe import BANK_REASONS, REVIEW, DEFAULT_PERCENT, PROBE_LEVELS, GRADE_RULE, Probe, Turn, probe_time
 
 
 DUBIAS_URL = 'https://lm.ikale.io/'
@@ -249,6 +249,7 @@ class ModelPanel(QDialog):
         for i in range(self.turn.count()):
             self.turn.setItemText(i, self.ui(self.turn.itemData(i, Qt.UserRole + 1)))
         self.turn.blockSignals(False)
+        self.translate_efforts()
         self.refresh()
         self.refresh_bank_history()
 
@@ -675,7 +676,7 @@ class ModelPanel(QDialog):
     def refresh_effort(self):
         watch = visible_watch(self.host)
         target = self.pending_probe.target if self.pending_probe else self.host.auto_probe.target(watch)
-        current = watch.get('probe_effort') if target else ''
+        current = self.host.auto_probe.sampling_effort(watch.get('probe_effort')) if target else ''
         name = model_label(target)
         short = name if len(name) <= 33 else name[:17] + '…' + name[-14:]
         for heading in (self.probe_heading, self.bank_heading):
@@ -754,7 +755,7 @@ class ModelPanel(QDialog):
                 self.task = Detection(samples, target=target)
             else:
                 watch = visible_watch(self.host)
-                effort = watch.get('probe_effort')
+                effort = self.host.auto_probe.sampling_effort(watch.get('probe_effort'))
                 if not effort or self.host._demo_mode:
                     raise ValueError('未读到本轮推理档位，未发起请求。')
                 auto = self.host.auto_probe
@@ -953,6 +954,19 @@ class ModelPanel(QDialog):
             self.host.draw()
         self.refresh()
 
+    def save_effort(self):
+        auto = self.host.auto_probe
+        auto.set_options(auto.override, auto.review_enabled, effort=self.effort_choice.currentData())
+        self.refresh()
+
+    def translate_efforts(self):
+        names = {'low': '低 · Low', 'medium': '中 · Medium',
+                 'high': '高 · High', 'xhigh': '超高 · Extra High'}
+        with QSignalBlocker(self.effort_choice):
+            for i, level in enumerate(PROBE_LEVELS):
+                title = effort_text(level) if self.ui.en or level not in names else names[level]
+                self.effort_choice.setItemText(i, self.ui('跟随对话') if level == 'follow' else title)
+
     def disable_all(self):
         auto = self.host.auto_probe
         if auto.review_enabled:
@@ -980,6 +994,18 @@ class ModelPanel(QDialog):
         self.model_apply = button('应用', self.save_target)
         self.model_follow = button('跟随对话', lambda: self.save_target(follow=True))
         line.addLayout(horizontal(label('抽检模型', 'section'), self.model_input, self.model_apply, self.model_follow))
+        self.effort_choice = QComboBox()
+        self.effort_choice.setAccessibleName('抽检推理强度')
+        self.effort_choice.setFixedWidth(166)
+        for level in PROBE_LEVELS:
+            self.effort_choice.addItem('', level)
+        self.translate_efforts()
+        self.effort_choice.setCurrentIndex(self.effort_choice.findData(auto.effort_mode))
+        self.effort_choice.currentIndexChanged.connect(self.save_effort)
+        effort_row = horizontal(label('抽检推理强度', 'section'), self.effort_choice,
+                                label('仅用于独立抽检，不改对话设置。', 'sub', True))
+        effort_row.setStretch(2, 1)
+        line.addLayout(effort_row)
         self.review_toggle = button('', self.toggle_review, 'toggle')
         self.review_toggle.setCheckable(True)
         self.review_toggle.setFixedSize(86, 32)
@@ -988,7 +1014,7 @@ class ModelPanel(QDialog):
         model_row = horizontal(self.model_status, label('ModelBank 复核', 'section'), self.review_toggle)
         model_row.setStretch(0, 1)
         line.addLayout(model_row)
-        for item in (self.model_input, self.model_apply, self.model_follow, self.review_toggle):
+        for item in (self.model_input, self.model_apply, self.model_follow, self.effort_choice, self.review_toggle):
             item.setDisabled(self.host._demo_mode)
         self.request_hint = label('', 'note', True)
         line.addWidget(self.request_hint)
@@ -1006,7 +1032,7 @@ class ModelPanel(QDialog):
             toggle = button('已关闭', self.save_auto, 'toggle')
             toggle.setCheckable(True)
             toggle.setAccessibleName(title)
-            toggle.setToolTip('按触发轮次的模型和档位抽检，自定义模型优先。')
+            toggle.setToolTip('按所选模型和推理强度抽检，复核沿用同一档位。')
             toggle.setFixedSize(86, 32)
             self.toggles.append(toggle)
             grid.addWidget(label(title, 'section'), i*2, 0)
@@ -1098,6 +1124,8 @@ class ModelPanel(QDialog):
         if auto.login != self.model_login:
             self.model_login = auto.login
             self.model_input.setText(auto.override)
+        with QSignalBlocker(self.effort_choice):
+            self.effort_choice.setCurrentIndex(self.effort_choice.findData(auto.effort_mode))
         self.review_toggle.setChecked(auto.review_enabled)
         self.ui.set(self.review_toggle, '已开启' if auto.review_enabled else '已关闭')
         self.model_follow.setEnabled(not self.host._demo_mode and bool(auto.override or self.model_input.text()))

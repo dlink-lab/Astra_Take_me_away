@@ -2,7 +2,7 @@
 from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 import json
@@ -23,6 +23,9 @@ from dubias_local import BANK_ERRORS, BATCH_TIMEOUT, PROBE_COUNT, Detection, Mod
 from routing import UUID
 
 DEFAULT_PERCENT = 20
+DEFAULT_EFFORT = 'medium'
+# Persistent 是对话模式，只通过「跟随对话」沿用。
+PROBE_LEVELS = ('follow', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
 REVIEW = 'ModelBank 复核'
 BANK_REASONS = ('ModelBank 原题', REVIEW)
 HIGH_CONFIDENCE = .95
@@ -417,6 +420,7 @@ class AutoProbe:
         self.install_turn = None
         self.percent = DEFAULT_PERCENT
         self.override = ''
+        self.effort_mode = DEFAULT_EFFORT
         self.review_enabled = True
         self.error = ''
         self.queue = deque()
@@ -445,6 +449,8 @@ class AutoProbe:
                     if isinstance(day, str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', day):
                         self.last_daily = day
                     self.override = model_id(saved.get('model'))
+                    if saved.get('effort') in PROBE_LEVELS:
+                        self.effort_mode = saved['effort']
                     self.review_enabled = saved.get('review', self.enabled) is True
                     rate = saved.get('percent')
                     if type(rate) is int and 1 <= rate <= 100:
@@ -630,24 +636,33 @@ class AutoProbe:
     def _save_settings(self, new, random, percent, daily, day):
         write_json_atomic(self.path, dict(new=new, random=random, login=self.login, percent=percent,
                                           daily=daily, last_daily=day, model=self.override,
-                                          review=self.review_enabled))
+                                          review=self.review_enabled, effort=self.effort_mode))
 
     def target(self, watch):
         return self.override or model_id(watch.get('probe_model'))
 
-    def set_options(self, override, review):
+    def sampling_effort(self, logged):
+        # 仍需确认触发轮次的日志。固定档只改变独立请求，不覆盖对话原始记录。
+        observed = probe_effort(logged)
+        return observed if not observed or self.effort_mode == 'follow' else self.effort_mode
+
+    def set_options(self, override, review, *, effort=None):
         if self.demo or not self.login or self.login != auth_signature(self.home):
             self.error = '登录状态不可确认，请先检查 Codex 登录。'
             return False
         if override and not model_id(override):
             self.error = '请输入有效的模型 ID'
             return False
-        previous = self.override, self.review_enabled
+        if effort is not None and effort not in PROBE_LEVELS:
+            raise ValueError('不支持的抽检推理强度')
+        previous = self.override, self.review_enabled, self.effort_mode
+        if effort is not None:
+            self.effort_mode = effort
         self.override, self.review_enabled = override, review
         try:
             self._save_settings(self.new, self.random, self.percent, self.daily, self.last_daily)
         except OSError:
-            self.override, self.review_enabled = previous
+            self.override, self.review_enabled, self.effort_mode = previous
             self.error = '保存失败，设置未更改'
             return False
         self.error = ''
@@ -696,7 +711,8 @@ class AutoProbe:
 
     def queue_install(self, reason, thread, turn, effort, provider='', model=''):
         target = self.override or model_id(model)
-        if not target:
+        effort = self.sampling_effort(effort)
+        if not target or not effort:
             return
         # 与同一轮命中的自动抽检共用一批，不复用启动前的旧结果。
         key = (thread, turn)
@@ -721,9 +737,10 @@ class AutoProbe:
             self.seen.add(key)
             day = datetime.fromtimestamp(t.at).date().isoformat()
             target = self.override or model_id(t.model)
+            effort = self.sampling_effort(t.effort)
             if self.daily and day > self.last_daily:
                 reason = '每日首轮'
-                if t.effort and target:
+                if effort and target:
                     # 用发送时的本地日期。排队前落盘，不依赖仅保留 30 批的历史。
                     try:
                         self._save_settings(self.new, self.random, self.percent, True, day)
@@ -739,13 +756,14 @@ class AutoProbe:
                 continue
             if key == self.install_turn:
                 continue
-            if not t.effort:
+            if not effort:
                 self.record(Probe(t, reason, '已跳过', '未读到本轮支持的推理档位，未发起请求。', target=target))
                 continue
             if not target:
                 self.record(Probe(t, reason, '已跳过', '模型 ID 不可用，未发起请求。', target=''))
                 continue
-            self.queue.append(Probe(t, reason, target=target))
+            # 在入队时冻结强度，复核和补测直接复用本批请求参数。
+            self.queue.append(Probe(replace(t, effort=effort), reason, target=target))
 
     def configure_guard(self, modes, rows, *, interval=None):
         if not self.demo and (not self.login or self.login != auth_signature(self.home)):
@@ -776,7 +794,8 @@ class AutoProbe:
         if not self.guard_batch:
             return False
         _, mode, label = self.guard_batch
-        effort = (probe_effort(watch.get('probe_effort')) if mode == 'probe' else '') or 'low'
+        # HELLO 始终低档。守护在无对话档位时保留跟随模式原有的低档回退。
+        effort = self.sampling_effort(watch.get('probe_effort') or 'low') if mode == 'probe' else 'low'
         provider = watch.get('provider') or ''
         source = Turn(thread if watch.get('turn') and thread else '额度守护', f'guard-{now}', now,
                       False, effort, provider)
@@ -927,6 +946,7 @@ class AutoProbe:
         first_login = previous is None and self.login is not None and not self.path.exists()
         self.last_daily = ''
         self.override, self.review_enabled = '', first_login
+        self.effort_mode = DEFAULT_EFFORT
         self.install_turn = None
         self.configure(first_login, first_login, DEFAULT_PERCENT, daily=first_login)
         self.queue.clear()
