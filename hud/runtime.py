@@ -18,7 +18,7 @@ from catalog import CatalogRefresh, read_catalog
 from composer import ComposerStrip, free_composer_slot
 from costs import estimate
 from hud_model import (
-    VIEW_MODES,
+    HUD_NAME, VIEW_MODES,
     build_hud_snapshot, display_options,
     normalize_view_mode,
 )
@@ -315,7 +315,7 @@ class RuntimeEngine:
         generation = self.epoch
         self.load_target = ident
         self.thread = ident
-        self._ui_set_title('Codex 用量浮窗 · ' + ident[:8])
+        self._ui_set_title(HUD_NAME + ' · ' + ident[:8])
         self.loading = True
         self.error = None
         self.tail = None

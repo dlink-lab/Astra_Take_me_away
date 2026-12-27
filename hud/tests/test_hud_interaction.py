@@ -455,7 +455,9 @@ class HUDInteractionTests(unittest.TestCase):
                     boxes = {action: rect.getRect() for rect,action,_ in w._hit_regions
                              if action in ('speed-mode','latency','rate-info')}
                     if mode == 'expanded':
-                        self.assertEqual(set(boxes),{'speed-mode','latency','rate-info'})
+                        # 未知速度档不显示标签，其余列不受标签有无影响。
+                        self.assertEqual(set(boxes), {'latency','rate-info'} | ({'speed-mode'} if count else set()))
+                    boxes.pop('speed-mode', None)
                     frames.append((calls[-1],boxes))
                 self.assertTrue(all(frame == frames[0] for frame in frames),frames)
 
@@ -931,6 +933,7 @@ class HUDInteractionTests(unittest.TestCase):
         with patch.object(w, 'hud_snapshot', return_value=snap):
             for mode in ('expanded', 'compact'):
                 w.set_view_mode(mode)
+                w._toast_text = ''  # 切换视图的提示会临时占用标题位置
                 w._morph_anim.stop()
                 w._sync_size_immediate(snap)
                 texts.clear()
@@ -1768,7 +1771,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertEqual(w._display_state, 'expanded')
         def quit_from_menu():
             menu = self.app.activePopupWidget()
-            action = next((a for a in menu.actions() if a.text() == '彻底退出插件'), None)
+            action = next((a for a in menu.actions() if a.text() == '退出 Astra'), None)
             if action:
                 QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
             menu.close()
@@ -1800,7 +1803,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.assert_stable(w.geometry())
         w.repaint()
         actions = {k for _, k, _ in w._hit_regions}
-        self.assertTrue({'model-watch','speed-mode','quota-0','quota-1'} <= actions)
+        self.assertTrue({'model-watch','rate-info','quota-0','quota-1'} <= actions)
         self.assertFalse(actions & {'time-stats','cost-turn','context-window','trend-0'})
         w.display_options['full'] = ['timing']
         w.draw()
@@ -1838,7 +1841,7 @@ class HUDInteractionTests(unittest.TestCase):
         w.repaint()
         actions = {k for _,k,_ in w._hit_regions}
         self.assertIn('time-stats', actions)
-        self.assertNotIn('speed-mode', actions)
+        self.assertNotIn('rate-info', actions)
         self.assertNotIn('cost-turn', actions)
         for i, field in enumerate(d.fields.values()):
             field.setFocus()

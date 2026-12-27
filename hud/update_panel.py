@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QHBoxLayout, QLabel,
                                QProgressBar, QPushButton, QVBoxLayout)
 import release
+from hud_model import HUD_NAME
 from runtime import CAPTURE_FAILURES
 from skins import SKINS
 from ui_language import LANGUAGES
@@ -35,14 +36,21 @@ class Settings(QDialog):
         self.working = False
         self.checking = False
         self.next_check = 0
-        self.setWindowTitle('Astra Take Me Away · 设置与更新')
+        self.setWindowTitle(HUD_NAME + ' · 设置与更新')
         self.setMinimumWidth(390)
         body = QVBoxLayout(self)
         body.setContentsMargins(22, 20, 22, 20)
         body.setSpacing(13)
-        title = QLabel(f'Astra Take Me Away    v{release.VERSION}')
+        # 产品名用正文色，版本号作为次要信息靠右。
+        title_row = QHBoxLayout()
+        title = QLabel(HUD_NAME)
         title.setObjectName('name')
-        body.addWidget(title)
+        version = QLabel(f'v{release.VERSION}')
+        version.setObjectName('hint')
+        title_row.addWidget(title)
+        title_row.addStretch()
+        title_row.addWidget(version)
+        body.addLayout(title_row)
         row = QHBoxLayout()
         row.addWidget(QLabel('浮窗主题'))
         row.addStretch()
@@ -128,13 +136,13 @@ class Settings(QDialog):
         self.setStyleSheet(f"""
             QDialog {{background:{t['surface']}}}
             QLabel, QPushButton, QComboBox, QAbstractItemView {{color:{t['fg']};font:13px 'Microsoft YaHei UI'}}
-            QLabel#name {{font:bold 17px 'Segoe UI'; color:{t['accent']}}}
+            QLabel#name {{font:600 15px 'Segoe UI'; color:{t['fg']}}}
             QLabel#hint {{color:{t['muted']};font-size:12px}}
-            QLabel#capture {{font-weight:bold}}
+            QLabel#capture {{font-weight:600}}
             QPushButton, QComboBox, QAbstractItemView {{background:{t['tile']};border:1px solid {t['dim']};
                 border-radius:6px;padding:7px 12px}}
             QPushButton:hover, QComboBox:hover {{border-color:{t['accent']}}}
-            QPushButton#install {{background:{t['accent']};color:{ink};font-weight:bold}}
+            QPushButton#install {{background:{t['accent']};border-color:{t['accent']};color:{ink};font-weight:600}}
             QPushButton:disabled {{color:{t['faint']}}}
             QProgressBar {{border:0;background:{t['dim']};border-radius:3px}}
             QProgressBar::chunk {{background:{t['accent']};border-radius:3px}}

@@ -61,9 +61,9 @@ class _TooltipBubble(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._text = ''
-        self._bg = '#0f172a'
-        self._fg = '#f8fafc'
-        self._border = '#334155'
+        self._bg = '#0f1114'
+        self._fg = '#f2f3f5'
+        self._border = '#3a3f46'
         font = QFont('Microsoft YaHei UI')
         font.setPixelSize(12)
         self.setFont(font)
@@ -74,8 +74,8 @@ class _TooltipBubble(QWidget):
             self.hide()
             return
         self._text = text
-        self._bg = theme.get('tooltip_bg', '#0f172a')
-        self._fg = '#f8fafc'
+        self._bg = theme.get('tooltip_bg', '#0f1114')
+        self._fg = '#f2f3f5'
         self._border = theme.get('border', '#ffffff')
         screen = QApplication.screenAt(anchor_global) or QApplication.primaryScreen()
         avail = screen.availableGeometry().adjusted(6, 6, -6, -6)
@@ -175,7 +175,7 @@ class _ChatPickerDialog(QWidget):
         top.addWidget(close_btn)
         root.addLayout(top)
 
-        self._follow_btn = QPushButton('●  自动跟随当前 Codex 对话' if follow else '○  恢复自动跟随当前对话')
+        self._follow_btn = QPushButton('自动跟随当前 Codex 对话' if follow else '恢复自动跟随当前对话')
         self._follow_btn.setCursor(Qt.PointingHandCursor)
         self._follow_btn.setStyleSheet(
             f"QPushButton{{color:{accent if follow else fg};background:{tile};border:1px solid {accent if follow else border_rgba};"
@@ -360,7 +360,7 @@ class _ScrollableSettings(QDialog):
 class QuotaGuardDialog(_ScrollableSettings):
     def __init__(self, hud):
         super().__init__(hud, 398, 18, 9)
-        self.setWindowTitle('Astra  ·  额度守护')
+        self.setWindowTitle('额度守护')
         self.buttons, self.times = {}, {}
         body = self.body
         title = QLabel('额度重置后自动发送')
@@ -463,16 +463,17 @@ class QuotaGuardDialog(_ScrollableSettings):
         t = self.hud._active_theme()
         accent = QColor(t['accent'])
         tint = f'rgba({accent.red()},{accent.green()},{accent.blue()},0.14)'
+        ink = '#111317' if accent.lightnessF() > .5 else '#ffffff'
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']}}}
             QLabel, QPushButton {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
-            QLabel#title {{font-size:16px;font-weight:bold;color:{t['fg']}}}
-            QLabel#name {{font-size:13px;font-weight:bold;color:{t['fg']}}}
-            QLabel#info {{background:{t['tile']};border-radius:7px;padding:10px;color:{t['fg']}}}
-            QPushButton {{padding:7px 13px;background:{t['tile']};border:1px solid {t['dim']};border-radius:6px}}
-            QPushButton:checked {{background:{tint};border-color:{t['accent']};color:{t['accent']};font-weight:bold}}
+            QLabel#title {{font-size:15px;font-weight:600;color:{t['fg']}}}
+            QLabel#name {{font-size:13px;font-weight:600;color:{t['fg']}}}
+            QLabel#info {{color:{t['muted']};padding:2px 0}}
+            QPushButton {{padding:7px 13px;background:transparent;border:1px solid {t['dim']};border-radius:6px}}
+            QPushButton:checked {{background:{tint};border-color:{t['accent']};color:{t['accent']}}}
             QPushButton:hover {{border-color:{t['accent']}}}
-            QPushButton#save {{background:{t['accent']};color:{t['surface']};font-weight:bold}}
+            QPushButton#save {{background:{t['accent']};border-color:{t['accent']};color:{ink};font-weight:600}}
         """)
 
     def apply(self):
@@ -498,7 +499,7 @@ class DisplayDialog(_ScrollableSettings):
 
     def __init__(self, hud):
         super().__init__(hud, 424, 19, 7)
-        self.setWindowTitle('Astra  ·  面板设置')
+        self.setWindowTitle('面板设置')
         self.buttons = {}
         self.fields = {}
         self.dots = []
@@ -547,7 +548,7 @@ class DisplayDialog(_ScrollableSettings):
         body.addSpacing(6)
         modes = heading('测速方式')
         self.rate_buttons = {}
-        for key, title in [('model', '模型均速 ≈'), ('total', '综合吞吐')]:
+        for key, title in [('model', '模型均速'), ('total', '综合吞吐')]:
             btn = QPushButton(title)
             btn.setAutoDefault(False)
             btn.setCheckable(True)
@@ -625,18 +626,20 @@ class DisplayDialog(_ScrollableSettings):
         t = self.hud._active_theme()
         accent = QColor(t['accent'])
         tint = f'rgba({accent.red()},{accent.green()},{accent.blue()},0.13)'
+        ink = '#111317' if accent.lightnessF() > .5 else '#ffffff'
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']}}}
             QLabel, QPushButton, QLineEdit {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
-            QLabel#heading {{color:{t['fg']};font-size:14px;font-weight:bold}}
+            QLabel#heading {{color:{t['fg']};font-size:13px;font-weight:600}}
             QPushButton, QLineEdit {{border:1px solid {t['dim']};border-radius:6px;
-                background:{t['tile']};padding:5px 4px;min-height:17px}}
-            QLineEdit {{color:{t['fg']};padding-left:9px;font-size:13px}}
+                background:transparent;padding:5px 4px;min-height:17px}}
+            QLineEdit {{color:{t['fg']};background:{t['tile']};padding-left:9px;font-size:13px}}
             QLineEdit:focus, QPushButton:hover {{border-color:{t['accent']}}}
             QPushButton:checked {{color:{t['accent']};background:{tint};border-color:{t['accent']}}}
+            QPushButton:disabled {{color:{t['faint']}}}
             QPushButton#limit {{border:0;background:transparent;color:{t['accent']};padding:1px}}
             QPushButton#limit:disabled {{color:{t['muted']}}}
-            QPushButton#done {{padding:5px 22px;background:{t['accent']};color:{t['surface']};font-weight:bold}}
+            QPushButton#done {{padding:5px 22px;background:{t['accent']};border-color:{t['accent']};color:{ink};font-weight:600}}
         """)
         for dot, gap in self.dots:
             dot.setStyleSheet(f"background:{quota_color(gap, t['dark'])};border-radius:5px")
@@ -712,7 +715,7 @@ class DisplayDialog(_ScrollableSettings):
             btn.setChecked(key == style)
         self.dragon_motion.setEnabled(style=='dragon')
         self.dragon_motion.setChecked(options.get('dragon_motion',True))
-        self.ui.set(self.dragon_motion,'✓ 已开启' if self.dragon_motion.isChecked() else '点击开启')
+        self.ui.set(self.dragon_motion,'已开启' if self.dragon_motion.isChecked() else '已关闭')
         self.dragon_ink.setEnabled(style=='dragon')
         self.ui.set(self.dragon_ink,'线稿颜色 ' + options.get('dragon_ink','#28243d').upper())
         for key, btn in self.rate_buttons.items():
@@ -723,7 +726,8 @@ class DisplayDialog(_ScrollableSettings):
             button.setEnabled(not last)
             button.setToolTip(self.ui('每种视图至少保留一项') if last else '')
             button.setChecked(visible)
-            self.ui.set(button, ('✓  ' if visible else '') + DISPLAY_GROUPS[group][key])
+            # 选中状态由填充和描边表达，文字不再加勾号前缀。
+            self.ui.set(button, DISPLAY_GROUPS[group][key])
         limit = options['limit']
         self.ui.set(self.limit, f'最多 {limit} 项 · 取消限制' if limit else '显示全部已选项')
         self.limit.setEnabled(bool(limit))
@@ -894,10 +898,10 @@ class DialogActions:
             demo_sub = menu.addMenu('体验演示状态')
             dg = QActionGroup(demo_sub)
             for key, label in (
-                ('calibrated', '已校准 · 正常统计'),
-                ('running', '实时生成中（脉冲动画 + 动态耗时）'),
-                ('low_quota', '低额度红黄预警'),
-                ('error', '读取异常（可点击重读横幅）'),
+                ('calibrated', '已校准'),
+                ('running', '生成中'),
+                ('low_quota', '低额度'),
+                ('error', '读取异常'),
             ):
                 act = QAction(label, demo_sub, checkable=True, checked=(self._demo_state == key))
                 act.triggered.connect(lambda checked=False, st=key: self._apply_demo_state(st))
@@ -911,17 +915,11 @@ class DialogActions:
         menu.addAction('数字指纹与配置…').triggered.connect(lambda: self.show_model_watch(probe=True))
         menu.addSeparator()
 
+        # 按用途分组：对话与指纹、视图与外观、额度、位置、关于与退出。
         pin_view = menu.addAction('固定完整面板')
         pin_view.setCheckable(True)
         pin_view.setChecked(self.view_mode == 'expanded')
         pin_view.triggered.connect(self.toggle_pin_view)
-        panel_sub = menu.addMenu('面板设置')
-        hover = panel_sub.addAction('悬停打开详情面板')
-        hover.setCheckable(True)
-        hover.setChecked(self.hover_opens_panel)
-        hover.toggled.connect(self.set_hover_opens_panel)
-        panel_sub.addSeparator()
-        panel_sub.addAction('自定义显示与额度提示词…').triggered.connect(self.show_display_options)
 
         view_sub = menu.addMenu('视图模式')
         vg = QActionGroup(view_sub)
@@ -930,16 +928,6 @@ class DialogActions:
             act.triggered.connect(lambda checked=False, m=ident: self.set_view_mode(m))
             vg.addAction(act)
             view_sub.addAction(act)
-
-        menu.addAction(f'检查更新 · v{release.VERSION}').triggered.connect(self.show_updates)
-        menu.addAction('关于本插件').triggered.connect(self._open_homepage)
-        language = menu.addMenu('Language / 语言')
-        choices = QActionGroup(language)
-        for code, name in LANGUAGES.items():
-            action = QAction(name, language, checkable=True, checked=self.language == code)
-            action.triggered.connect(lambda checked=False, choice=code: self.set_language(choice))
-            choices.addAction(action)
-            language.addAction(action)
         skin_sub = menu.addMenu('外观主题')
         sg = QActionGroup(skin_sub)
         for ident, label in SKINS.items():
@@ -947,7 +935,6 @@ class DialogActions:
             act.triggered.connect(lambda checked=False, k=ident: self.set_skin(k))
             sg.addAction(act)
             skin_sub.addAction(act)
-
         size_sub = menu.addMenu('窗口缩放')
         zg = QActionGroup(size_sub)
         for val in (0.75, 1.0, 1.25, 1.5, 2.0):
@@ -956,20 +943,35 @@ class DialogActions:
             act.triggered.connect(lambda checked=False, s=val: self.set_scale(s))
             zg.addAction(act)
             size_sub.addAction(act)
+        panel_sub = menu.addMenu('面板设置')
+        hover = panel_sub.addAction('悬停打开详情面板')
+        hover.setCheckable(True)
+        hover.setChecked(self.hover_opens_panel)
+        hover.toggled.connect(self.set_hover_opens_panel)
+        panel_sub.addSeparator()
+        panel_sub.addAction('自定义显示与额度提示词…').triggered.connect(self.show_display_options)
 
         menu.addSeparator()
-        lock = menu.addAction('解锁位置  ·  当前已锁定' if self.pin else '锁定位置  ·  当前可拖动')
-        lock.setCheckable(True)
-        lock.setChecked(self.pin)
-        lock.triggered.connect(self.toggle_pin)
-        act_dock = menu.addAction('恢复独立浮窗右下角位置')
-        act_dock.triggered.connect(self.redock)
-
         menu.addAction('额度守护…').triggered.connect(self.show_quota_guard)
         menu.addAction('刷新额度快照').triggered.connect(lambda: self.request_quota_refresh())
 
         menu.addSeparator()
-        menu.addAction('彻底退出插件').triggered.connect(lambda: self.close(manual=True))
+        menu.addAction('解锁位置' if self.pin else '锁定位置').triggered.connect(self.toggle_pin)
+        menu.addAction('恢复默认位置').triggered.connect(self.redock)
+
+        menu.addSeparator()
+        language = menu.addMenu('Language / 语言')
+        choices = QActionGroup(language)
+        for code, name in LANGUAGES.items():
+            action = QAction(name, language, checkable=True, checked=self.language == code)
+            action.triggered.connect(lambda checked=False, choice=code: self.set_language(choice))
+            choices.addAction(action)
+            language.addAction(action)
+        menu.addAction(f'检查更新 · v{release.VERSION}').triggered.connect(self.show_updates)
+        menu.addAction('关于本插件').triggered.connect(self._open_homepage)
+
+        menu.addSeparator()
+        menu.addAction('退出 Astra').triggered.connect(lambda: self.close(manual=True))
         for group in (menu, *menu.findChildren(QMenu)):
             if group is not language and self.ui.en:
                 for action in group.actions():

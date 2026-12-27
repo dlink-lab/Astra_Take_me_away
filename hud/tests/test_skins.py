@@ -70,8 +70,8 @@ class SkinTests(unittest.TestCase):
                 theme = hud_theme('system')
                 self.assertEqual((theme['bg'], theme['surface'], theme['fg']), (bg,bg,fg))
                 self.assertTrue(theme['surface_alpha']==255 and not theme['acrylic'])
-                self.assertEqual(hud_theme('obsidian')['bg'], '#141923')
-                self.assertEqual(hud_theme('frosted')['bg'], '#f4f7fb')
+                self.assertEqual(hud_theme('obsidian')['bg'], '#15171b')
+                self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
 
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
         for key in ('system', 'obsidian', 'frosted', 'transparent', 'cream', 'forest'):

@@ -35,7 +35,7 @@ from composer import pace_ink
 from dubias_local import PROBE_COUNT, TurnRanking, guard_subscription, native_codex
 from auto_probe import AutoProbe, INSTALL_REASONS, REVIEW
 from hud_model import (
-    DETAIL_WIDTH, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_buttons, cost_detail_layout,
+    DETAIL_WIDTH, HUD_NAME, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_buttons, cost_detail_layout,
     detail_layout, hud_dimensions,
 )
 from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
@@ -238,7 +238,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.setMouseTracking(True)
-        self._ui_set_title('Codex 用量浮窗' + (' · 体验预览' if demo else (' · ' + thread[:8] if thread else '')))
+        self._ui_set_title(HUD_NAME + (' · 体验预览' if demo else (' · ' + thread[:8] if thread else '')))
 
         self._menu_open = False
         self._press_pos = None
@@ -776,12 +776,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 dim=sampled['dim'],
                 border=sampled['fg'],
                 border_alpha=46,
-                accent='#38bdf8' if dark_bg else '#0284c7',
-                live='#34d399' if dark_bg else '#059669',
-                ok='#34d399' if dark_bg else '#059669',
-                warn='#fbbf24' if dark_bg else '#d97706',
-                danger='#f87171' if dark_bg else '#dc2626',
             )
+            # 状态色沿用同明暗的固定主题，透明底只改变底色和文字。
+            semantic = hud_theme('obsidian' if dark_bg else 'frosted')
+            base.update({key: semantic[key] for key in ('accent', 'live', 'ok', 'warn', 'danger')})
         return base
 
     def _set_hover(self, inside, force=False):
