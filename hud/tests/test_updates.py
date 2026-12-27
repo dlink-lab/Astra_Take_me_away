@@ -50,6 +50,10 @@ class ReleaseTests(unittest.TestCase):
         tampered['release']['version'] = NEXT_MAJOR
         with self.assertRaisesRegex(ValueError, '签名'):
             updates.verify(json.dumps(tampered))
+        for short in ('', 'AQ=='):
+            broken = dict(json.loads(self.manifest()), signature=short)
+            with self.assertRaisesRegex(ValueError, '签名无效'):
+                updates.verify(json.dumps(broken))
         for fields in [dict(repo='wrong/source'), dict(file='../other.exe'),
                        dict(file=release.filename(NEXT_MINOR)), dict(size=-1), dict(size=0),
                        dict(size=1024**3), dict(sha256='')]:

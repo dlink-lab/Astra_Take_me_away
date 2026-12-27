@@ -2,17 +2,17 @@
 
 ## 开发环境与验证
 
-在 Windows x64 的 PowerShell 中从仓库根运行。需要 Git、Conda、附带 npm 的 Node.js 22 及以上版本。发布构建使用 Node.js 24.11.1。Python 与 Qt 依赖见 [environment.yml](../environment.yml)。首次创建环境使用第一条命令，已有环境改用 `conda env update -n codex-usage-astra -f environment.yml`。
+在 Windows x64 的 PowerShell 中从仓库根运行。需要 Git、Conda、WABT 1.0.42 和 Zig 0.14.1。Python 与 Qt 依赖见 [environment.yml](../environment.yml)。首次创建环境使用第一条命令，已有环境改用 `conda env update -n codex-usage-astra -f environment.yml`。
 
 ```powershell
 conda env create -f environment.yml
-./tools/prepare-dubias.ps1
+conda run -n codex-usage-astra python -s tools/prepare_dubias.py --wabt "$env:WABT_HOME" --zig "$env:ZIG_EXE"
 conda run -n codex-usage-astra python tools/prepare-context.py
 conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py
 conda run --no-capture-output -n codex-usage-astra python hud/widget.py --backend qt --demo --home .data/demo-home --data .data/demo-ui
 ```
 
-依赖脚本重建工作树内的 `dubias/node_modules`、应用[本地补丁](../dubias/lmfpd-codex.patch)并复制 Node。可以用 `-NodeExe` 指定路径，npm 缓存完整时可加 `-Offline`。单独执行 `npm ci` 会移除补丁。词表脚本把 o200k_base 准备到 `context-runtime/encoding`。以上步骤不改变安装版和全局 Codex 配置。
+`WABT_HOME` 指向含 bin、include、share 的 WABT 目录，`ZIG_EXE` 指向 zig.exe。脚本验证锁定的 lmfpd 包，应用[本地补丁](../dubias/lmfpd-codex.patch)，生成 `dubias/runtime` 并用合成样本复算。离线可追加 `--patched-source dubias/node_modules/lmfpd` 复用已经打补丁的旧源码。`--check` 可直接验证已生成的资源。构建工具和发布端 cryptography 不随安装包分发。词表脚本把 o200k_base 准备到 `context-runtime/encoding`。以上步骤不改变安装版和全局 Codex 配置。
 
 验证抽检隔离时，分别在测试用 Codex 主目录和临时工作目录放置不同的 `AGENTS.md` 标记。用原生 CLI 和本机模拟服务对照请求，确认正常隔离时仅保留题目，符号链接受限时自动沿用原目录且仍排除项目标记，目录创建失败时不发请求。避免使用真实登录向测试服务发请求。只设置 `project_doc_max_bytes=0` 不会移除全局指令。用隔离的 custom 回环服务和虚拟凭据核对模型、档位、三路端点及复算结果。模拟 model_not_found，确认仅该线路暂停、没有换题且错误不含密钥。
 
@@ -69,7 +69,7 @@ Copy-Item -LiteralPath ./tools/hooks/pre-push -Destination $hook -ErrorAction St
 
 ## 构建
 
-1. 完成[开发环境与验证](#开发环境与验证)，构建时使用 Node.js 24.11.1。安装 Unicode NSIS 3 并把 `makensis.exe` 放入 PATH 或用 `$env:MAKENSIS` 指定绝对路径。首次构建会下载并校验缺少的 Node 和 Qt 许可文本。
+1. 完成[开发环境与验证](#开发环境与验证)。安装 Unicode NSIS 3 并把 `makensis.exe` 放入 PATH 或用 `$env:MAKENSIS` 指定绝对路径。首次构建会下载并校验缺少的 Qt 许可文本。
 2. 维护者签名密钥由本机 Windows 当前用户 DPAPI 保护，位置为 `%USERPROFILE%\.astra-publisher\release.dpapi`。不要上传、提交或发送该文件。公钥固化在 [release.py](../hud/release.py)。原发行版必须一直使用相同私钥。更换账户或重装系统前须另行做好可恢复的密钥迁移，仅复制 DPAPI 文件不足以换机。丢失签名能力后，旧客户端不能自动信任新公钥。独立分叉应先改仓库、应用标识与更新频道，再运行 `python installer/publisher.py` 生成自己的本机密钥并替换公钥。
 3. 每次发布同步修改 [release.py](../hud/release.py)、[plugin.json](../hud/plugin.json)、[兼容清单](../hud/.codex-plugin/plugin.json) 的版本及 README。运行单测和本地打包。打包脚本校验两个清单与公钥，构建不会联网发布。
 

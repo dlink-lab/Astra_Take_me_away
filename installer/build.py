@@ -87,6 +87,9 @@ def freeze(work, version, test, pub):
  VarFileInfo([VarStruct('Translation',[1033,1200])])])""")
     subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--windowed', '--onedir',
                     '--name', 'AstraHUD', '--icon', 'astra.ico', '--version-file', 'version.txt',
+                    '--hidden-import', '_cffi_backend', '--exclude-module', 'cryptography',
+                    '--exclude-module', 'setuptools', '--exclude-module', 'distutils',
+                    '--exclude-module', 'PySide6.QtNetwork',
                     '--hidden-import', 'tiktoken_ext.openai_public', '--add-data', 'astra.ico:.',
                     '--log-level', 'WARN',
                     '--exclude-module', 'tkinter', '--exclude-module', 'tk_hud',
@@ -95,10 +98,28 @@ def freeze(work, version, test, pub):
     if any((app/'_internal'/name).exists() for name in ('_tkinter.pyd', '_tk_data', '_tcl_data')):
         raise RuntimeError('Unexpected Tcl/Tk dependencies in the Qt distribution')
     shutil.copy2(capture, app/'_internal'/capture.name)
-    dubias = ROOT/'dubias'
-    shutil.copytree(dubias/'node_modules', app/'dubias'/'node_modules')
-    for name in ('node.exe', 'modelbank.cjs', 'NODE-LICENSE.txt', 'LICENSE.lmfpd', 'package.json', 'package-lock.json'):
-        shutil.copy2(dubias/name, app/'dubias')
+    # 只打包自测通过的计分资源，开发目录可能同时保留旧版对照环境。
+    runtime = Path('dubias/runtime')
+    (app/runtime).mkdir(parents=True)
+    for name in ('core.js','rerank.dll','shared_detector.bin','models.json','LICENSE.lmfpd'):
+        shutil.copy2(ROOT/runtime/name, app/runtime)
+    qt = app/'_internal/PySide6'
+    plugins = {'platforms/qwindows.dll', 'styles/qmodernwindowsstyle.dll', 'iconengines/qsvgicon.dll',
+               'imageformats/qico.dll', 'imageformats/qsvg.dll', 'imageformats/qgif.dll', 'imageformats/qjpeg.dll'}
+    for file in (qt/'plugins').rglob('*.dll'):
+        if file.relative_to(qt/'plugins').as_posix() not in plugins:
+            file.unlink()
+    # NSIS 会保留空目录，但升级清单只记录文件。构建时移除裁剪留下的空插件目录。
+    for folder in (qt/'plugins').iterdir():
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+    for file in (qt/'translations').glob('*.qm'):
+        if not re.search(r'_(zh|en)(_|$)', file.stem):
+            file.unlink()
+    if not (qt/'opengl32sw.dll').is_file() or not list((app/'_internal').glob('_cffi_backend*.pyd')):
+        raise RuntimeError('Missing software renderer or signature backend')
+    if not test and ((src/'test_driver.py').exists() or (qt/'QtTest.pyd').exists() or (qt/'Qt6Test.dll').exists()):
+        raise RuntimeError('Unexpected test driver in production build')
     vocab = ROOT/'context-runtime'/'encoding'/VOCAB
     (app/'context-runtime'/'encoding').mkdir(parents=True)
     shutil.copy2(vocab, app/'context-runtime'/'encoding')
@@ -113,12 +134,13 @@ def freeze(work, version, test, pub):
         shutil.copy2(text, licenses)
     shutil.copy2(HERE/'THIRD-PARTY.md', licenses)
     shutil.copy2(Path(sys.prefix)/'LICENSE_PYTHON.txt', licenses/'Python.txt')
-    for package in ('PySide6-Essentials', 'shiboken6', 'tiktoken', 'cryptography', 'packaging',
+    for package in ('PySide6-Essentials', 'shiboken6', 'tiktoken', 'pynacl', 'quickjs-ng', 'cffi', 'packaging',
                     'regex', 'requests', 'certifi', 'urllib3', 'charset_normalizer', 'idna'):
         dist = metadata.distribution(package)
         for file in dist.files or []:
             if '.dist-info' in str(file) and 'license' in file.name.lower():
                 shutil.copy2(dist.locate_file(file), licenses/(package+'-'+file.name))
+    shutil.copy2(licenses/'packaging-LICENSE.APACHE', licenses/'wasm2c-LICENSE.APACHE')
     return app
 
 
@@ -128,8 +150,9 @@ def build_transaction(work, app, test, version):
     required = ['AstraHUD.exe', '_internal/AstraCapture.exe', '_internal/base_library.zip',
                 f'_internal/python{sys.version_info.major}{sys.version_info.minor}.dll',
                 '_internal/PySide6/Qt6Core.dll', '_internal/PySide6/Qt6Widgets.dll',
-                '_internal/PySide6/plugins/platforms/qwindows.dll', 'dubias/node.exe',
-                'dubias/modelbank.cjs', 'context-runtime/encoding/'+VOCAB]
+                '_internal/PySide6/plugins/platforms/qwindows.dll', 'dubias/runtime/core.js',
+                'dubias/runtime/rerank.dll', 'dubias/runtime/models.json',
+                'dubias/runtime/shared_detector.bin', 'context-runtime/encoding/'+VOCAB]
     for name in required:
         if not (app/name).is_file() or not (app/name).stat().st_size:
             raise RuntimeError(f'Missing required application file: {name}')
@@ -213,18 +236,13 @@ def main():
                 raise ValueError(f'Version mismatch in {file}')
     else:
         release.APP_ID += '-Test'
-    # npm ci 会还原上游包，避免把缺少抽检隔离参数的 CLI 打进安装包。
-    subprocess.run(['git', 'apply', '--reverse', '--check', '--directory=dubias/node_modules/lmfpd',
-                    'dubias/lmfpd-codex.patch'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, '-s', str(ROOT/'tools/prepare_dubias.py'), '--check'], check=True)
     signer = publisher.key(test, create=test)
     public = publisher.public(signer)
     if not test and public != release.PUBLIC_KEY:
         raise ValueError('The local signing key does not match the pinned publisher key')
-    license_text(ROOT/'dubias'/'NODE-LICENSE.txt',
-                 'https://raw.githubusercontent.com/nodejs/node/v24.11.1/LICENSE',
-                 '537308465103a306d0e3eecf42632b4ff1b48aaaec044e9fc10a78c81fd00b34')
     if not local_encoder():
-        raise RuntimeError('Prepare the vocabulary, Dubias and Node license before building')
+        raise RuntimeError('Prepare the vocabulary before building')
     root = Path(os.environ.get('ASTRA_TEST_DIST', HERE/'dist'/'test')) if test else HERE/'dist'/'stable'
     target = root.resolve()/version
     work = target/'work'

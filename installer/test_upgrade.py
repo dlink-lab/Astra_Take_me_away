@@ -200,6 +200,8 @@ def recovery_matrix():
     trace = ROOT/'recovery.log'
     prefs = ROOT/'data'/'ui-settings.json'
     old = snapshot()
+    old_files = {p.relative_to(DEST):hashlib.sha256(p.read_bytes()).digest()
+                 for p in (DEST/'app').rglob('*') if p.is_file()}
     assert old[1]['InstallLocation'][0] == str(DEST) and old[1]['DisplayVersion'][0] == OLD
     user_file = DEST/'app'/'user-note.txt'
     with user_file.open('xb') as stream:
@@ -219,6 +221,8 @@ def recovery_matrix():
 
     def unchanged():
         assert snapshot() == old
+        for rel, expected in old_files.items():
+            assert hashlib.sha256((DEST/rel).read_bytes()).digest() == expected, rel
         assert user_file.read_bytes() == b'user data' and not backup.exists()
 
     def launch(version, previous):
@@ -240,9 +244,16 @@ def recovery_matrix():
         directory.rmdir()
         unchanged()
     print('PASS unknown .incoming and .rollback left untouched')
-    status(run('stop'), 8)
+    # 进度文件短暂被只读句柄占用时必须重试，并真正走到停止故障点。
+    offset = len(trace.read_text()) if trace.exists() else 0
+    p = run('stop')
+    until(control.exists)
+    with deny_rename(control):
+        until(lambda: 'replace attempt=1 ' in trace.read_text()[offset:])
+    status(p, 8)
+    assert 'TEST: stop' in trace.read_text()[offset:]
     unchanged()
-    print('PASS 21 stop refused, original installation unchanged')
+    print('PASS 21 journal lock retried, stop refused, original installation unchanged')
     with deny_rename(DEST/'app'):
         status(run(), 8)
     unchanged()
@@ -440,7 +451,9 @@ def exercise(recovery, server, missing_base):
         assert Channel.downloads == attempts, Channel.downloads
         assert process.poll() is None and not list((ROOT/'updates').iterdir())
     if missing_base:
-        (DEST/'app/dubias/modelbank.cjs').rename(ROOT/'held-modelbank.cjs')
+        # 使用两代打包方式都会复用的离线词表，旧版专用文件本就应被淘汰。
+        vocab, = (DEST/'app/context-runtime/encoding').iterdir()
+        vocab.rename(ROOT/'held-vocabulary')
     click('install')
     process.wait(timeout=120)
     instance = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
@@ -452,6 +465,9 @@ def exercise(recovery, server, missing_base):
                  and s['language'] == 'en' and 'Up to date' in s['status'] and not s['visible'])
     assert state['qt_only'] and state['encoder'] and state['dubias'] and state['offline_rates']
     assert state['modelbank'] and state['capture'] and not state['available']
+    if (DEST/'app/dubias/runtime').exists():
+        assert not (DEST/'app/dubias/node.exe').exists()
+        assert not (DEST/'app/dubias/node_modules').exists()
     assert state['pending_probe'] == '更新抽检'
     assert Channel.downloads == (attempts if missing_base else attempts[:1]), Channel.downloads
     print('PASS successful transfer:', Channel.downloads)

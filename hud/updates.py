@@ -9,6 +9,9 @@ import tempfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from nacl.exceptions import BadSignatureError as InvalidSignature
+from nacl.signing import VerifyKey
+
 import release
 
 
@@ -17,14 +20,15 @@ def canonical(payload):
 
 
 def verify(raw):
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from packaging.version import Version
     try:
         manifest = json.loads(raw)
         item = manifest['release']
-        key = Ed25519PublicKey.from_public_bytes(base64.b64decode(release.PUBLIC_KEY))
-        key.verify(base64.b64decode(manifest['signature'], validate=True), canonical(item))
+        key = VerifyKey(base64.b64decode(release.PUBLIC_KEY))
+        signature = base64.b64decode(manifest['signature'], validate=True)
+        if len(signature) != 64:
+            raise InvalidSignature
+        key.verify(canonical(item), signature)
         version = item['version']
         if not (re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', version)
                 and item['repo'] == release.REPOSITORY and item['file'] == release.filename(version)

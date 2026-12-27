@@ -178,7 +178,9 @@ internal static class InstallTransaction
     {
         bool replace = s.Phase != null;
         s.Phase = phase;
-        Publish(journal, Protect(Json.Serialize(s), "/transaction"), replace);
+        // Windows 也可能短暂锁定事务日志。只有原日志及临时文件均未改变，才允许重试替换。
+        string previous = replace ? ReadFile(journal) : null;
+        Publish(journal, Protect(Json.Serialize(s), "/transaction"), replace, previous);
         Trace(phase);
     }
 
