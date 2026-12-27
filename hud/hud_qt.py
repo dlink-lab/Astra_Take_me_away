@@ -1195,6 +1195,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._trigger_action('expand-pill')
         if not self.closed:
             self._hover_after_input()
+            # 缩放可能移动了窗口原点，按释放后的实际坐标恢复指针。
+            if action and action.startswith('resize-'):
+                pos = self.mapFromGlobal(event.globalPosition())
+                if self.rect().contains(pos.toPoint()):
+                    self._update_pointer_target(self._logical_pos(pos))
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.ControlModifier:
@@ -1209,6 +1214,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def enterEvent(self, event):
         if self.visible and self.app_active:
             self._set_hover(True)
+            if self._press_pos is None and not self._menu_open and not self.selector:
+                self._update_pointer_target(self._logical_pos(event.position()))
         super().enterEvent(event)
 
     def leaveEvent(self, event):
@@ -1241,6 +1248,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.save_preferences()
         if self._morph_anim.state() == QVariantAnimation.Paused:
             self._morph_anim.resume()
+        self._hover_target = None
         self.setCursor(Qt.ArrowCursor)
 
     def set_language(self, choice):

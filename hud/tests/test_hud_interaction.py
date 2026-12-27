@@ -1794,6 +1794,42 @@ class HUDInteractionTests(unittest.TestCase):
             QTest.mouseClick(w, Qt.RightButton, pos=QPoint(40,20))
             close.assert_called_once_with(manual=True)
 
+    def test_top_left_resizes_on_first_move_and_keeps_opposite_corner(self):
+        w = self.w
+        for mode in ('expanded', 'compact'):
+            w.set_view_mode(mode)
+            self.finish_animation()
+            for scale in (.75, 1.25, 2):
+                w.set_scale(scale)
+                self.finish_animation()
+                w._set_hover(False, force=True)
+                w.repaint()
+                # 指针刚进窗时，首个 move 可能在悬停重绘之前到达。
+                start = w.mapToGlobal(QPoint(round(5*w.render_scale), round(13*w.render_scale)))
+                self.mouse(QEvent.MouseMove, start)
+                self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
+                self.assertEqual(w._hover_target, 'resize-nw')
+                if mode == 'expanded':
+                    self.mouse(QEvent.MouseMove, self.hit('resize-top'))
+                    self.assertEqual(w.cursor().shape(), Qt.SizeVerCursor)
+            w.set_scale(1.25)
+            self.finish_animation()
+            before = w.geometry()
+            start = self.hit('resize-nw')
+            self.mouse(QEvent.MouseMove, start)
+            self.mouse(QEvent.MouseButtonPress, start)
+            end = start + QPoint(36, 48)
+            self.mouse(QEvent.MouseMove, end)
+            self.mouse(QEvent.MouseButtonRelease, end)
+            self.assertLess(w.geometry().width(), before.width())
+            self.assertEqual(w.geometry().bottomRight(), before.bottomRight())
+            self.mouse(QEvent.MouseMove, self.hit('resize-nw'))
+            self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
+            w.toggle_pin()
+            w.repaint()
+            self.assertFalse(any(k.startswith('resize-') for _,k,_ in w._hit_regions))
+            w.toggle_pin()
+
     def test_vertical_edges_snap_without_zoom_or_losing_hidden_modules(self):
         w = self.w
         w._init_demo_data()

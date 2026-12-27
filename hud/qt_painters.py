@@ -210,12 +210,8 @@ class HUDPainting:
                 active = self._hover_target == tag
                 ink = _qcolor(theme['accent'] if active else theme['muted'], 230 if active else 95)
                 self._draw_rounded_box(p, QRectF(w/2-17, y+4, 34, 2.5), 1.25, ink)
-        size = 15.0
-        inset = 7.0
-        corners = [('se', QRectF(w - inset - size, h - inset - size, size, size))]
-        if self.hover:
-            corners.append(('nw', QRectF(inset, inset, size, size)))
-        for corner, rect in corners:
+        # 热区从第一帧就覆盖可见圆角，角标仍向内缩，避免首个鼠标事件落空。
+        for corner, rect in (('nw', QRectF(0, 0, 24, 22)), ('se', QRectF(w-24, h-22, 24, 22))):
             tag = 'resize-' + corner
             self._hit_regions.append((rect, tag, '拖动等比缩放（也可 Ctrl+滚轮）'))
             hovered = self._hover_target == tag
@@ -224,11 +220,10 @@ class HUDPainting:
             pen = QPen(_qcolor(theme['accent'] if hovered else theme['muted'], alpha), 1.35, Qt.SolidLine, Qt.RoundCap)
             p.setPen(pen)
             if corner == 'se':
-                p.drawLine(QPointF(rect.right() - 7.5, rect.bottom() - 2.0), QPointF(rect.right() - 2.0, rect.bottom() - 7.5))
-                p.drawLine(QPointF(rect.right() - 3.5, rect.bottom() - 2.0), QPointF(rect.right() - 2.0, rect.bottom() - 3.5))
-            else:
-                p.drawLine(QPointF(rect.left() + 7.5, rect.top() + 2.0), QPointF(rect.left() + 2.0, rect.top() + 7.5))
-                p.drawLine(QPointF(rect.left() + 3.5, rect.top() + 2.0), QPointF(rect.left() + 2.0, rect.top() + 3.5))
+                p.translate(w, h)
+                p.scale(-1, -1)
+            for end in (10.5, 14.5):
+                p.drawLine(QPointF(end, 9), QPointF(9, end))
             p.restore()
 
     def _draw_feedback_banner(self, p: QPainter, w: float, y: float, snap: dict, theme: dict):
