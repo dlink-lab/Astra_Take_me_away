@@ -5,7 +5,7 @@ import math
 import os
 import time
 
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QPoint, QRectF, QSignalBlocker, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -31,13 +31,14 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
     QWidgetAction,
 )
 
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
-from hud_model import (DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
+from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
                        display_options, quota_color, trend_color)
 from native_window import configure_hwnd
 from skins import SKINS
@@ -547,6 +548,45 @@ class DisplayDialog(_ScrollableSettings):
         heading('精简速率卡')
         choices('card', DISPLAY_GROUPS['card'])
         body.addSpacing(6)
+        heading('上下文压缩提醒', '按本机记录计数，仅提醒')
+        limits = QHBoxLayout()
+        limits.setSpacing(3)
+        self.compaction_boxes = []
+        for i, title in enumerate(('正常上限', '紧张上限')):
+            field = QSpinBox()
+            field.setAccessibleName(title)
+            field.setRange(i, MAX_COMPACTION_LIMIT - 1 + i)
+            field.setKeyboardTracking(False)
+            field.setButtonSymbols(QSpinBox.NoButtons)
+            field.setAlignment(Qt.AlignCenter)
+            field.setFixedWidth(43)
+            field.valueChanged.connect(lambda value, index=i: self.change_compaction_limit(index, value))
+            self.compaction_boxes.append(field)
+            limits.addWidget(QLabel(title))
+            minus, plus = QPushButton('−'), QPushButton('+')
+            for button, change in ((minus, field.stepDown), (plus, field.stepUp)):
+                button.setAccessibleName(title + ' ' + button.text())
+                button.setAutoDefault(False)
+                button.setFixedWidth(23)
+                button.clicked.connect(change)
+            limits.addWidget(minus)
+            limits.addWidget(field)
+            limits.addWidget(plus)
+            if not i:
+                limits.addStretch()
+        body.addLayout(limits)
+        ranges = QHBoxLayout()
+        self.compaction_ranges = []
+        for tone in ('muted', 'warn', 'danger'):
+            if self.compaction_ranges:
+                ranges.addStretch()
+            dot, label = QLabel(), QLabel()
+            dot.setFixedSize(7, 7)
+            self.compaction_ranges.append((tone, dot, label))
+            ranges.addWidget(dot)
+            ranges.addWidget(label)
+        body.addLayout(ranges)
+        body.addSpacing(4)
         modes = heading('测速方式')
         self.rate_buttons = {}
         for key, title in [('model', '模型均速'), ('total', '综合吞吐')]:
@@ -630,12 +670,14 @@ class DisplayDialog(_ScrollableSettings):
         ink = '#111317' if accent.lightnessF() > .5 else '#ffffff'
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']}}}
-            QLabel, QPushButton, QLineEdit {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
+            QLabel, QPushButton, QLineEdit, QSpinBox {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
             QLabel#heading {{color:{t['fg']};font-size:13px;font-weight:600}}
             QPushButton, QLineEdit {{border:1px solid {t['dim']};border-radius:6px;
                 background:transparent;padding:5px 4px;min-height:17px}}
             QLineEdit {{color:{t['fg']};background:{t['tile']};padding-left:9px;font-size:13px}}
-            QLineEdit:focus, QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
+            QSpinBox {{background:{t['tile']};color:{t['fg']};border:1px solid {t['dim']};
+                border-radius:5px;padding:4px 6px;min-height:18px}}
+            QSpinBox:focus, QLineEdit:focus, QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
             QPushButton:checked {{color:{t['accent']};background:{tint};border-color:{t['accent']}}}
             QPushButton:checked:focus {{border-color:{t['fg']}}}
             QPushButton:disabled {{color:{t['faint']}}}
@@ -645,6 +687,22 @@ class DisplayDialog(_ScrollableSettings):
         """)
         for dot, gap in self.dots:
             dot.setStyleSheet(f"background:{quota_color(gap, t['dark'])};border-radius:5px")
+        for tone, dot, _ in self.compaction_ranges:
+            dot.setStyleSheet(f"background:{t[tone]};border-radius:3px")
+
+    def change_compaction_limit(self, index, value):
+        # 保留刚编辑的数值，越过另一档时只移动相邻界限。
+        normal, tight = (box.value() for box in self.compaction_boxes)
+        if normal >= tight:
+            if index == 0:
+                tight = value + 1
+            else:
+                normal = value - 1
+        if (normal, tight) == COMPACTION_LIMITS:
+            self.hud.display_options.pop('compaction_limits', None)
+        else:
+            self.hud.display_options['compaction_limits'] = [normal, tight]
+        self.apply()
 
     def choose_chart(self, key, value):
         self.hud.display_options[key] = value
@@ -709,6 +767,15 @@ class DisplayDialog(_ScrollableSettings):
 
     def sync(self):
         options = self.hud.display_options
+        normal, tight = options.get('compaction_limits', COMPACTION_LIMITS)
+        for box, value in zip(self.compaction_boxes, (normal, tight)):
+            with QSignalBlocker(box):
+                box.setValue(value)
+        first = f'0–{normal}' if normal else '0'
+        middle = f'{normal+1}–{tight}' if tight > normal+1 else str(tight)
+        for (_, _, label), text in zip(self.compaction_ranges,
+                (f'正常 {first}', f'紧张 {middle}', f'建议新开 ≥{tight+1}')):
+            self.ui.set(label, text)
         self.sync_colors(options.get('trend_color', GREEN), self.swatches, self.custom_color)
         self.sync_colors(options.get('wrench_color', GREEN), self.wrench_swatches, self.wrench_custom)
         self.sync_colors(options.get('ring_color', GREEN), self.ring_swatches, self.ring_custom)

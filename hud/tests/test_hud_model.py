@@ -16,6 +16,7 @@ from hud_model import (
     clean_model_name,
     compact_tokens,
     compaction_status,
+    display_options,
     cost_detail_layout,
     cycle_view_mode,
     format_duration_ms,
@@ -39,16 +40,24 @@ HAS_PYSIDE6 = importlib.util.find_spec('PySide6') is not None
 class HUDModelTests(unittest.TestCase):
     def test_compaction_status_uses_actual_nonnegative_integer_count(self):
         for count, level, tip in (
-            (0, 'green', '压缩0次：正常使用'), (1, 'green', '压缩1次：正常使用'),
-            (2, 'yellow', '压缩2次：紧张'), (3, 'orange', '压缩3次：建议新开对话'),
-            (4, 'red', '压缩4次：建议新开对话'), (5, 'red', '压缩5次：建议新开对话'),
-            (12, 'red', '压缩12次：建议新开对话'), (123456, 'red', '压缩123456次：建议新开对话'),
+            (0, 'muted', '压缩0次：正常使用'), (1, 'muted', '压缩1次：正常使用'),
+            (5, 'muted', '压缩5次：正常使用'), (6, 'warn', '压缩6次：紧张'),
+            (10, 'warn', '压缩10次：紧张'), (11, 'danger', '压缩11次：建议新开对话'),
+            (12, 'danger', '压缩12次：建议新开对话'), (123456, 'danger', '压缩123456次：建议新开对话'),
         ):
             with self.subTest(count=count):
                 self.assertEqual(compaction_status(count), (level, tip))
         for value in (None, False, True, -1, 0.0, 2.5, float('nan'), '3', []):
             with self.subTest(value=value):
                 self.assertIsNone(compaction_status(value))
+
+    def test_compaction_limits_validate_both_boundaries(self):
+        for bad in (None, [], [3], [False, 4], [1, '3'], [-1, 2], [3, 3], [6, 2], [0, 1000]):
+            opts = display_options(dict(compaction_limits=bad, rate_mode='total'))
+            self.assertNotIn('compaction_limits', opts)
+            self.assertEqual(opts['rate_mode'], 'total')
+        limits = display_options(dict(compaction_limits=[0, 1]))['compaction_limits']
+        self.assertEqual([compaction_status(n, limits)[0] for n in (0, 1, 2)], ['muted', 'warn', 'danger'])
 
     def test_compactions_wait_for_both_snapshot_and_count(self):
         perf = dict(context_window=dict(used=300, limit=1000, free=700, percent=30))
@@ -66,7 +75,7 @@ class HUDModelTests(unittest.TestCase):
     def test_compaction_english_singular_plural_and_advice(self):
         from ui_language import english
         for count, text in ((0, '0 compactions: Continue as usual'), (1, '1 compaction: Continue as usual'),
-                            (2, '2 compactions: Getting tight'), (3, '3 compactions: Consider starting a new chat'),
+                            (6, '6 compactions: Getting tight'), (11, '11 compactions: Consider starting a new chat'),
                             (123456, '123456 compactions: Consider starting a new chat')):
             self.assertEqual(english(compaction_status(count)[1]), text)
 

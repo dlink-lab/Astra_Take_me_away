@@ -54,19 +54,24 @@ TOP_COLORS = (GREEN, '#ffb037', '#dd79ff')
 SMALL_COLOR = '#96a5b9'
 
 
+COMPACTION_LIMITS = (5, 10)
+MAX_COMPACTION_LIMIT = 999
+
+
 def _valid_compactions(count):
     return type(count) is int and count >= 0
 
 
-def compaction_status(count):
+def compaction_status(count, limits=COMPACTION_LIMITS):
     """有效的本机会话记录数才有状态，零次与尚无读数分开。"""
     if not _valid_compactions(count):
         return None
-    if count < 2:
-        return 'green', f'压缩{count}次：正常使用'
-    if count == 2:
-        return 'yellow', '压缩2次：紧张'
-    return ('orange' if count == 3 else 'red'), f'压缩{count}次：建议新开对话'
+    normal, tight = limits
+    if count <= normal:
+        return 'muted', f'压缩{count}次：正常使用'
+    if count <= tight:
+        return 'warn', f'压缩{count}次：紧张'
+    return 'danger', f'压缩{count}次：建议新开对话'
 
 
 def context_rows(snapshot, dark=True):
@@ -300,6 +305,11 @@ def display_options(raw=None):
         options[group] = keys if len(keys) < len(modules) else []
     limit = raw.get('limit')
     options['limit'] = limit if type(limit) is int and 0 < limit < len(DISPLAY_GROUPS['full']) else 0
+    # 上限包含边界。旧配置或无效组合整组使用默认值，不改变其他显示偏好。
+    limits = raw.get('compaction_limits')
+    if (isinstance(limits, list) and len(limits) == 2 and all(_valid_compactions(n) for n in limits)
+            and limits[0] < limits[1] <= MAX_COMPACTION_LIMIT and tuple(limits) != COMPACTION_LIMITS):
+        options['compaction_limits'] = list(limits)
     for key in ('trend_color','wrench_color','ring_color'):
         color = raw.get(key)
         if isinstance(color, str) and (color == 'theme' or re.fullmatch('#[0-9a-fA-F]{6}', color)):

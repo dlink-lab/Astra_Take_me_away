@@ -1131,10 +1131,10 @@ class HUDInteractionTests(unittest.TestCase):
         w = self.w
         w.loading = False
         ctx = dict(used=153, limit=1000, free=847, percent=15.3)
-        w.performance.update(context_window=ctx, compactions=2, timing=dict(elapsed_ms=1000))
+        w.performance.update(context_window=ctx, compactions=10, timing=dict(elapsed_ms=1000))
         self.expand()
         self.mouse(QEvent.MouseMove, self.hit('context-compaction'))
-        self.assertEqual(w._tooltip._text, '压缩2次：紧张')
+        self.assertEqual(w._tooltip._text, '压缩10次：紧张')
 
         def refresh(expected=None):
             w.draw()
@@ -1149,13 +1149,13 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertNotEqual(w._hover_target, 'context-compaction')
                 self.assertFalse(w._tooltip.isVisible() and w._tooltip._text.startswith('压缩'))
 
-        w.performance['compactions'] = 3
-        refresh('压缩3次：建议新开对话')
+        w.performance['compactions'] = 11
+        refresh('压缩11次：建议新开对话')
         w.set_language('en')
-        refresh('3 compactions: Consider starting a new chat')
+        refresh('11 compactions: Consider starting a new chat')
         w.set_language('zh')
         w.performance['compactions'] = 4
-        refresh('压缩4次：建议新开对话')
+        refresh('压缩4次：正常使用')
         w.loading = True
         refresh()
         self.assertFalse(w._tooltip.isVisible())
@@ -1194,7 +1194,8 @@ class HUDInteractionTests(unittest.TestCase):
             w.set_language(language)
             w.set_skin(skin)
             theme = w._active_theme()
-            for pct, count in ((94.9, 0), (95, 0), (100, 0), (15.3, 12)):
+            last_x = None
+            for pct, count in ((94.9, 0), (95, 0), (100, 0), (15.3, 12), (15.3, 6), (15.3, None)):
                 limit = 999_990_000_000
                 used = round(limit*pct/100)
                 snap.update(context_window=dict(used=used, limit=limit, free=limit-used, percent=pct), compactions=count)
@@ -1202,14 +1203,21 @@ class HUDInteractionTests(unittest.TestCase):
                 labels.clear()
                 with Measure(image) as painter:
                     w._paint_context(painter, QRectF(0, 0, 264, 65), snap, theme, None, None)
+                percent, length, ink = labels[f'{pct:.1f}%']
+                if last_x is not None:
+                    self.assertEqual(percent.left(), last_x)
+                last_x = percent.left()
+                if count is None:
+                    self.assertFalse(any(k == 'context-compaction' for _, k, _ in w._hit_regions))
+                    self.assertTrue(any(w.ui('压缩记录待更新') in k for k in labels))
+                    continue
                 dot = next(r for r, k, _ in w._hit_regions if k == 'context-compaction')
                 pixel = image.pixelColor(dot.center().toPoint())
-                self.assertEqual(pixel.red() > pixel.green(), count == 12)
+                self.assertEqual(pixel.name(), theme[{0:'muted',6:'warn',12:'danger'}[count]])
                 title, length, _ = labels[w.ui('上下文窗口')]
                 self.assertLess(title.left()+length, dot.left())
-                percent, length, ink = labels[f'{pct:.1f}%']
                 self.assertGreater(percent.left(), dot.right())
-                self.assertLessEqual(length, percent.width())
+                self.assertLessEqual(labels[f'{pct:.1f}%'][1], percent.width())
                 self.assertEqual(ink, theme['danger'] if pct >= 95 else theme['fg'])
                 amount, length, _ = next(v for k, v in labels.items() if k.endswith(' / 999.99B'))
                 self.assertLessEqual(length, amount.width())
@@ -1234,7 +1242,43 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertEqual(w.hud_snapshot()['compactions'], 2)
         self.expand()
         self.mouse(QEvent.MouseMove, self.hit('context-compaction'))
-        self.assertEqual(w._tooltip._text, '压缩2次：紧张')
+        self.assertEqual(w._tooltip._text, '压缩2次：正常使用')
+
+    def test_compaction_editor_updates_dot_and_preserves_limits_on_restart(self):
+        w = self.w
+        w.loading = False
+        w.performance.update(context_window=dict(used=153, limit=1000, free=847, percent=15.3), compactions=6)
+        self.expand()
+        w.show_display_options()
+        dialog = w.display_dialog
+        self.app.processEvents()
+        normal, tight = dialog.compaction_boxes
+        self.assertEqual((normal.value(), tight.value()), (5, 10))
+        def enter(box, n):
+            box.setFocus()
+            box.selectAll()
+            QTest.keyClicks(box, str(n))
+            QTest.keyClick(box, Qt.Key_Tab)
+            w.repaint()
+            return next(tip for _, k, tip in w._hit_regions if k == 'context-compaction')
+        self.assertEqual(enter(normal, 12), '压缩6次：正常使用')
+        self.assertEqual(tight.value(), 13)
+        self.assertEqual(enter(tight, 5), '压缩6次：建议新开对话')
+        self.assertEqual(normal.value(), 4)
+        self.assertEqual(enter(tight, 8), '压缩6次：紧张')
+        w.set_language('en')
+        self.assertEqual([label.text() for _,_,label in dialog.compaction_ranges],
+                         ['Normal 0–4', 'Tight 5–8', 'New chat ≥9'])
+        dialog.close()
+        new = QtHUDWindow(home=w.meter.home, data=w.meter.data, start_services=False)
+        try:
+            self.assertEqual(new.display_options['compaction_limits'], [4, 8])
+        finally:
+            new.close()
+            new.meter.db.close()
+        dialog.reset()
+        self.assertEqual((normal.value(), tight.value()), (5, 10))
+        self.assertNotIn('compaction_limits', read_preferences(w.preferences_path)['display'])
 
     def test_hover_over_ranked_segments_on_both_sides_of_expansion(self):
         w = self.w

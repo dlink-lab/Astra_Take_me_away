@@ -22,7 +22,7 @@ from PySide6.QtGui import (
 from composer import composer_inks, pace_ink
 from astra_watch import fingerprint_card
 from auto_probe import REVIEW, INSTALL_REASONS, PROBE_COUNT, probe_time
-from hud_model import QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
+from hud_model import COMPACTION_LIMITS, QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
 from hud_model import short_duration, speed_label
 from hud_model import CONTEXT_ROW, GREEN, GREEN_LIGHT, TOP_COLORS, context_rows, context_segments, context_tooltip, trend_color
 from hud_model import HUD_NAME, cost_buttons
@@ -793,18 +793,11 @@ class HUDPainting:
         self._draw_resize_grips(p, w, h, theme)
 
     @staticmethod
-    def _draw_compaction_dot(p, center, level, dark):
-        colors = {'green': ('#38d88e', '#10ae67'), 'yellow': ('#ffdf32', '#efc200'),
-                  'orange': ('#ff9235', '#ff7a16'), 'red': ('#ff475c', '#eb2946')}
-        base = QColor(colors[level][0 if dark else 1])
-        gradient = QRadialGradient(center, 5, center - QPointF(1.5, 2))
-        gradient.setColorAt(0, base.lighter(155))
-        gradient.setColorAt(.6, base)
-        gradient.setColorAt(1, base.darker(125))
+    def _draw_compaction_dot(p, center, color):
         p.save()
         p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(gradient))
-        p.drawEllipse(center, 5, 5)
+        p.setBrush(QColor(color))
+        p.drawEllipse(center, 3.5, 3.5)
         p.restore()
 
     def _paint_context(self, p, box, snap, theme, fill, border):
@@ -826,8 +819,9 @@ class HUDPainting:
         if ctx:
             self._hit_regions.append((box, 'context-window', '点击查看最近一次上下文的构成，按日志的实际窗口上限计算'))
             compactions = snap.get('compactions')
-            status = compaction_status(compactions)
-            pct_x = x + title_width + (22 if status else 8)
+            status = compaction_status(compactions, self.display_options.get('compaction_limits', COMPACTION_LIMITS))
+            # 暂无计数时只移除圆点与热区，占用率保持原位。
+            pct_x = x + title_width + 22
             pct_font = self._font(14, bold=True, mono=True)
             pct_width = math.ceil(QFontMetricsF(pct_font).horizontalAdvance('100.0%')) + 2
             amount = f"{compact_tokens(ctx['used'])} / {compact_tokens(ctx['limit'])}"
@@ -839,7 +833,7 @@ class HUDPainting:
                 level, tip = status
                 target = QRectF(x+title_width+2, y+4.5, 18, 18)
                 self._compaction_rect = target
-                self._draw_compaction_dot(p, target.center(), level, theme['dark'])
+                self._draw_compaction_dot(p, target.center(), theme[level])
                 self._hit_regions.append((target, 'context-compaction', tip))
             pct = ctx['percent']
             color = GREEN if theme['dark'] else GREEN_LIGHT
