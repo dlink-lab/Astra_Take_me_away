@@ -18,6 +18,13 @@ import updates
 
 CHECK_SECONDS = 10 * 60
 RETRY_SECONDS = 2 * 60
+REQUIRE_FULL = 31  # setup.nsi：增量不适用，尚未切换旧程序
+
+
+def download_label(item):
+    asset = item.get('delta', item)
+    kind = '增量更新' if 'delta' in item else '完整更新'
+    return f"{kind} {asset['size']/1_000_000:.2f} MB"
 
 
 def busy(hud):
@@ -35,6 +42,7 @@ class Settings(QDialog):
         self.ui = hud.ui
         self.working = False
         self.checking = False
+        self.full_fallback = None
         self.next_check = 0
         self.setWindowTitle(HUD_NAME + ' · 设置与更新')
         self.setMinimumWidth(390)
@@ -217,7 +225,7 @@ class Settings(QDialog):
         elif self.hud.update_available and getattr(self.hud, 'resident', False):
             self.run(self.hud.update_available)
 
-    def run(self, item):
+    def run(self, item, *, fallback=False):
         if self.working:
             return
         self.working = True
@@ -226,7 +234,15 @@ class Settings(QDialog):
         self.install.hide()
         self.bar.setValue(0)
         self.bar.setVisible(bool(item))
-        self.ui.set(self.status, f"正在下载 v{item['version']}…" if item else '正在检查稳定版…')
+        self.full_fallback = None
+        if item:
+            message = '增量不可用，改为下载' if fallback else '正在下载'
+            self.ui.set(self.status, f"{message} · {download_label(item)}")
+            if 'delta' in item:
+                self.full_fallback = {k:v for k,v in item.items() if k != 'delta'}
+                item = dict(item['delta'], version=item['version'])
+        else:
+            self.ui.set(self.status, '正在检查稳定版…')
 
         def progress(percent):
             if not self.hud.closed:
@@ -245,6 +261,16 @@ class Settings(QDialog):
 
         Thread(target=work, daemon=True).start()
 
+    def use_full(self):
+        # 只回退一次，沿用用户点击时同一份已验签清单中的完整包。
+        item, self.full_fallback = self.full_fallback, None
+        self.working = False
+        self.hud.update_available = item
+        if busy(self.hud):
+            self.finish(None, '抽测尚未结束，已暂停更新。完成后请重试。')
+        else:
+            self.run(item, fallback=True)
+
     def finish(self, value, error):
         if self.hud.closed:
             return
@@ -253,6 +279,9 @@ class Settings(QDialog):
             self.next_check = time.time() + (RETRY_SECONDS if error else CHECK_SECONDS)
             self.checking = False
         if error:
+            if self.full_fallback:
+                self.use_full()
+                return
             self.ui.set(self.status, error)
         elif isinstance(value, dict) or value is None:
             # 通知独立于用量快照。隐藏时只记状态，恢复显示由 show_overlay 统一绘制。
@@ -260,7 +289,10 @@ class Settings(QDialog):
                 self.hud.update_available = value
                 if self.hud.visible:
                     self.hud.draw()
-            self.ui.set(self.status, f"发现新版 v{value['version']} · 签名已验证" if value else '已是最新稳定版')
+            summary = f"发现新版 v{value['version']} · 签名已验证" if value else '已是最新稳定版'
+            if value and 'size' in value:
+                summary += '\n' + download_label(value)
+            self.ui.set(self.status, summary)
         elif busy(self.hud):
             self.ui.set(self.status, '抽测尚未结束，已暂停更新。完成后请重试。')
         else:
@@ -270,7 +302,11 @@ class Settings(QDialog):
                 self.monitor_install()
                 return
             except OSError:
+                if self.full_fallback:
+                    self.use_full()
+                    return
                 self.ui.set(self.status, '无法启动安装包，请检查 Windows 权限后重试。')
+        self.full_fallback = None
         self.working = False
         self.refresh.setEnabled(True)
         self.install.setVisible(bool(self.hud.update_available and getattr(self.hud, 'resident', False)))
@@ -278,7 +314,11 @@ class Settings(QDialog):
 
     def monitor_install(self):
         # NSIS asks this instance to close only after staging the replacement.
-        if self.installer.poll() is None:
+        code = self.installer.poll()
+        if code is None:
             QTimer.singleShot(500, self, self.monitor_install)
+        elif code == REQUIRE_FULL and self.full_fallback and not self.hud.closed:
+            self.use_full()
         else:
+            self.full_fallback = None
             self.finish(None, '安装未完成，请检查磁盘空间、抽测和安装目录后重试。')

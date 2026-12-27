@@ -26,7 +26,7 @@ VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Astra Take Me Away contributors"
-SetCompressor zlib
+SetCompressor /SOLID lzma
 SetDatablockOptimize off
 ShowInstDetails nevershow
 Var Old
@@ -50,6 +50,11 @@ Var Failure
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
+
+!ifdef DELTA_FROM
+LangString DeltaBase ${LANG_ENGLISH} "This patch requires v${DELTA_FROM} in its original folder. Download the full installer instead."
+LangString DeltaBase ${LANG_SIMPCHINESE} "增量包仅适用于原目录中的 v${DELTA_FROM}。请改用完整安装包。"
+!endif
 
 LangString FinishText ${LANG_ENGLISH} "Setup complete. Astra checks after install or update, on the first turn each day and chat, and on 20% of other turns by default. Dubias uses 3–6 calls. An uncertain result or mismatch adds 3–6 ModelBank calls including retries. Quota or API charges apply. Disable in Fingerprints > Probe settings. Saved choices are kept."
 LangString FinishText ${LANG_SIMPCHINESE} "安装完成。默认在安装或更新后、每日和新对话首轮抽检，其余轮次概率 20%。Dubias 每批 3 至 6 次请求，存疑或不一致时 ModelBank 复核含重试再发 3 至 6 次，消耗额度或 API 费用。在「模型指纹 → 指纹配置」可关闭。保留原有设置。"
@@ -141,6 +146,16 @@ Function .onInit
     Abort
   ${EndIf}
   ReadRegStr $Old HKCU "${REG}" "InstallLocation"
+  !ifdef DELTA_FROM
+    ReadRegStr $1 HKCU "${REG}" "DisplayVersion"
+    ${If} $Old == ""
+    ${OrIf} $1 != "${DELTA_FROM}"
+      MessageBox MB_ICONSTOP "$(DeltaBase)" /SD IDOK
+      SetErrorLevel 31
+      Abort
+    ${EndIf}
+    StrCpy $INSTDIR $Old
+  !endif
   ${If} $Result != 0
   ${AndIf} $Old != ""
   ${AndIfNot} ${Silent}
@@ -251,6 +266,13 @@ FunctionEnd
 Function Validate
   Call NormalizeInstallDir
   IfErrors invalid
+  !ifdef DELTA_FROM
+    ${If} $INSTDIR != $Old
+      MessageBox MB_ICONSTOP "$(DeltaBase)" /SD IDOK
+      SetErrorLevel 31
+      Abort
+    ${EndIf}
+  !endif
   ${If} $Old != ""
     ReadINIStr $1 "$Old\astra.ini" "install" "id"
     ${If} $1 != "${ID}"
@@ -363,11 +385,19 @@ Section
   SetOutPath "$INSTDIR\.incoming"
   IfErrors rollback
   SetOverwrite off
-  File /r "${WORK}\dist\AstraHUD\*.*"
+  !ifdef DELTA_FROM
+    File /r "${DELTA_FILES}\*.*"
+  !else
+    File /r "${WORK}\dist\AstraHUD\*.*"
+  !endif
   SetOverwrite on
   IfErrors rollback
   SetOutPath "$PLUGINSDIR"
-  !insertmacro Worker "activate"
+  !ifdef DELTA_FROM
+    !insertmacro Worker 'activate "${DELTA_FROM}"'
+  !else
+    !insertmacro Worker "activate"
+  !endif
   StrCmp $Result 0 +2
     Goto rollback
   !ifdef TEST
@@ -399,6 +429,15 @@ Section
     StrCpy $Failure $Result
     SetOutPath "$PLUGINSDIR"
     !insertmacro Worker "recover"
+    !ifdef DELTA_FROM
+      ; 旧程序尚未停止且暂存已清理，允许更新器回退完整包。
+      ${If} $Failure == 24
+      ${AndIf} $Result == 1
+        MessageBox MB_ICONSTOP "$(DeltaBase)" /SD IDOK
+        SetErrorLevel 31
+        Abort
+      ${EndIf}
+    !endif
     ${If} $Result != 0
     ${AndIf} $Result != 1
     ${AndIf} $Result != 3

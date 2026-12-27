@@ -5,7 +5,7 @@
 
 # Astra Take Me Away
 
-**Windows x64** · Codex Desktop · v1.2.9
+**Windows x64** · Codex Desktop · v1.3.0
 
 ---
 
@@ -20,14 +20,14 @@
 > [!IMPORTANT]
 > **用梯子时，请开启 TUN 模式（虚拟网卡）。** 在代理软件里选好节点，打开 TUN 开关并保持连接。只开「系统代理」可能导致抽检超时；能直连可跳过。
 
-1. **[下载已发布的 Windows 安装包 · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**：在 **Assets** 里下载名称以 `-windows-x64.exe` 结尾的文件。
+1. **[下载已发布的 Windows 安装包 · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**：在 **Assets** 里选不带 `delta` 的 Windows x64 安装包。
 2. **安装**：在浏览器按 `Ctrl + J` 找到 `.exe`，双击运行，按默认选项点「安装」→「完成」。
 3. **看浮窗**：打开并登录 Codex 桌面版，进入对话。生成回复时即可看到实时速度、额度与模型状态。
 
 <details>
 <summary>下载不了？看图找安装包</summary>
 
-打开 [最新发布页](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)，往下找到 **Assets**，点小三角展开。只下载以 **`-windows-x64.exe`** 结尾的文件，无需注册 GitHub、下载源码或安装 Python（下图以旧版文件名示意）。
+打开 [最新发布页](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)，往下找到 **Assets**，点小三角展开。选 **`Astra_Take_me_away-版本号-windows-x64.exe`**（不带 `delta`），无需注册 GitHub、下载源码或安装 Python（下图以旧版文件名示意）。
 
 ![GitHub 附件列表，蓝框标出 Windows 安装包](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/github-assets-v1.2.4.png)
 
@@ -97,14 +97,14 @@ Monitor live generation speed, context window usage, remaining quota, and model 
 > [!IMPORTANT]
 > **Using a proxy? Enable TUN mode (virtual network adapter).** Select a working node, turn on the TUN switch in your proxy client, and keep it connected. System proxy mode alone may cause probe requests to time out. Skip this if you connect directly.
 
-1. **[Download the published Windows installer · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**: Under **Assets**, download the file ending in `-windows-x64.exe`.
+1. **[Download the published Windows installer · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**: Under **Assets**, choose the Windows x64 installer without `delta` in its name.
 2. **Install**: Press `Ctrl + J` in your browser to locate the `.exe`, double-click it, and keep the default options (**安装 / Install** → **完成 / Finish**).
 3. **View the HUD**: Open and sign in to Codex Desktop, then enter a chat. Live token speed, quota, and fingerprint status appear automatically as replies stream.
 
 <details>
 <summary>Having trouble downloading? Find the installer in Assets</summary>
 
-Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest), scroll down to **Assets**, and expand the triangle if needed. Download only the file ending in **`-windows-x64.exe`** — no GitHub account, source clone, or Python setup is required (older version filename shown as an example below).
+Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest), scroll down to **Assets**, and expand the triangle if needed. Choose **`Astra_Take_me_away-VERSION-windows-x64.exe`** without `delta`. No GitHub account, source clone or Python installation is required. The screenshot shows an older release.
 
 ![GitHub release Assets list highlighting the Windows x64 EXE installer](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/github-assets-v1.2.4.png)
 

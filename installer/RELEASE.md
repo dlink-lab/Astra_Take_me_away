@@ -78,7 +78,13 @@ conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py
 conda run --no-capture-output -n codex-usage-astra python installer/build.py
 ```
 
-产物位于 `installer/dist/stable/<版本>/`。只发布同一次构建得到的 EXE 和 JSON，勿上传 work、测试版、密钥或资料目录。JSON 内的 Ed25519 签名覆盖版本、仓库、文件名、大小和 SHA-256。当前 EXE 未做 Windows Authenticode 签名。若以后引入代码签名，需在计算最终 EXE 摘要和签署清单前完成。公开分发前复核第三方组件授权、源码提供及告知要求，见[组件说明](THIRD-PARTY.md)。
+产物位于 `installer/dist/stable/<版本>/`。安装器使用 LZMA 固实压缩。只发布同次构建的签名 JSON、完整 EXE 及其 `release.delta` 指定的增量 EXE（如有），勿上传 work、测试版、密钥或资料目录。JSON 内的 Ed25519 签名覆盖版本、仓库、文件名、大小和 SHA-256。当前 EXE 未做 Windows Authenticode 签名。若以后引入代码签名，需在计算最终 EXE 摘要和签署清单前完成。公开分发前复核第三方组件授权、源码提供及告知要求，见[组件说明](THIRD-PARTY.md)。
+
+### 增量包
+
+保留上次构建的 `work/files.tsv` 和更新清单。构建时在同一频道选择版本号低于目标的最近本地清单，发布前用 `--delta-from 1.2.9` 明确指定实际基线。无基线时只生成完整包。增量包仅携带新增和变更的文件，清单签名同时覆盖来源版本及两份附件。测试包和正式包使用各自的密钥、目录和应用 ID。
+
+旧版更新器继续读原完整包字段。v1.3.0 起按来源版本选择较小的增量包，拒绝未通过签名与摘要验证的下载。安装助手从原目录复制已验证的未变文件，在停止旧进程前验证完整暂存目录。增量不适用时返回 31，客户端只回退完整包一次。切换或注册失败仍走安装事务恢复。
 
 ## 本地回归
 
@@ -99,12 +105,12 @@ conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py 
 conda run --no-capture-output -n codex-usage-astra python -s tools/run_tests.py --group installer --root "$run/recovery" --old $old --new $new --recovery
 ```
 
-**模拟下一版**　用当前源码和上述 `$new` 测试包，另构建一个更高的测试版本。以 `--old $new` 和 `--new <模拟版本>` 运行，使用另一空目录。不要改动正式版本号、标签或发布清单。
+**模拟下一版**　用当前源码和上述 `$new` 测试包，另构建一个更高的测试版本。以 `--old $new` 和 `--new <模拟版本>` 运行，使用另一空目录。不要改动正式版本号、标签或发布清单。以 1.3.0 或更高版本为起点时，用 `--delta-from` 指定该起点，检查成功轮次只传增量。再用新隔离目录加 `--missing-base` 复测缺件时先增量后完整包。安装专项串行执行。
 
 2026-12-26 在 Windows x64 用 v1.2.8 标签源码和 v1.2.9 开发版测试包完成升级和故障恢复，另用 v1.2.9 同源码模拟 1.2.10。覆盖错误签名、下载失败、错误摘要、组件、原位重启、锁定与回滚、卸载保留设置。结果仅适用于本机回环源。
 
 ## 获准后发布
 
-在准备好公开源代码、核实提交历史和发布权限后，从对应版本提交创建 Release 草稿。例如 v1.0.0 使用标签 `v1.0.0`，上传 `Astra_Take_me_away-1.0.0-windows-x64.exe` 和 `astra-windows-x64.json`。校验两项附件，发布为正式版本并设为 Latest。后续版本沿用相同 JSON 名称，EXE 名称和标签换成新版本号。已发布的标签和附件保持不变。发布后在旧版上实测公开链接、版本提示、更新重启与资料保留。v1.2.1 起测试所有浮窗视图的蓝色下载箭头，核对定时检查、失败重试与 × 收起。
+在准备好公开源代码、核实提交历史和发布权限后，从对应版本提交创建 Release 草稿。例如 v1.0.0 使用标签 `v1.0.0`，上传 `Astra_Take_me_away-1.0.0-windows-x64.exe` 和 `astra-windows-x64.json`。逐项校验清单与其列出的完整包、增量包，发布为正式版本并设为 Latest。标签应指向 PR Squash 落地后的主线提交。后续版本沿用相同 JSON 名称，EXE 名称和标签换成新版本号。已发布的标签和附件保持不变。发布后在旧版上实测公开链接、版本提示、更新重启与资料保留。v1.2.1 起测试所有浮窗视图的蓝色下载箭头，核对定时检查、失败重试与 × 收起。
 
 下载或校验失败时可以在版本窗口重试。安装未完成时先检查占用、磁盘及安装目录。若程序已退出，优先重新启动原程序，必要时用可信安装包手动恢复。勿通过清空资料目录解决安装问题。

@@ -70,6 +70,38 @@ class ReleaseTests(unittest.TestCase):
         with patch('updates.urlopen', return_value=BytesIO(self.manifest(release.VERSION))):
             self.assertIsNone(updates.check())
 
+    def test_delta_is_signed_smaller_and_only_for_exact_installed_version(self):
+        from update_panel import download_label
+        full = b'full' * 300
+        asset = {'from':release.VERSION, 'file':release.delta_filename(release.VERSION, NEXT_PATCH),
+                 'size':500, 'sha256':'a'*64}
+        manifest = self.manifest(content=full, delta=asset)
+        item = updates.verify(manifest)
+        self.assertEqual(item['delta'], asset)
+        self.assertTrue(download_label(item).startswith('增量更新'))
+        with patch.object(release, 'VERSION', '1.0.0'):
+            self.assertNotIn('delta', updates.verify(manifest))
+        for bad in (None, [], {}, dict(asset, file='../patch.exe'), dict(asset, sha256='bad'),
+                    dict(asset, size=True), dict(asset, size=0), dict(asset, size=len(full))):
+            with self.subTest(delta=bad):
+                fallback = updates.verify(self.manifest(content=full, delta=bad))
+                self.assertNotIn('delta', fallback)
+                self.assertTrue(download_label(fallback).startswith('完整更新'))
+        changed = json.loads(manifest)
+        changed['release']['delta']['size'] += 1
+        with self.assertRaisesRegex(ValueError, '签名'):
+            updates.verify(json.dumps(changed))
+
+    def test_display_size_follows_selected_package(self):
+        from update_panel import download_label
+        asset = {'from':release.VERSION, 'file':release.delta_filename(release.VERSION, NEXT_PATCH),
+                 'size':6_000_000, 'sha256':'a'*64}
+        item = updates.verify(self.manifest(size=71_440_000, delta=asset))
+        self.assertEqual(download_label(item), '增量更新 6.00 MB')
+        self.assertEqual(item['file'], release.filename(NEXT_PATCH))
+        item.pop('delta')
+        self.assertEqual(download_label(item), '完整更新 71.44 MB')
+
     def test_check_reports_missing_release_and_preserves_network_failures(self):
         with patch('updates.urlopen', side_effect=HTTPError('local', 404, 'missing', {}, None)), \
                 self.assertRaisesRegex(ValueError, '未发布'):
@@ -122,6 +154,29 @@ class DownloadTests(unittest.TestCase):
 
 class TestDriverLoopbackTests(unittest.TestCase):
     """在日常单测中覆盖安装器回环测试驱动，防止设置窗控件变更到打包后才暴露。"""
+
+    def test_only_pre_switch_delta_failure_retries_with_verified_full_package(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from update_panel import Settings, REQUIRE_FULL
+        item = updates.verify(SignedChannel(self).manifest(size=71_000_000))
+        for code in (REQUIRE_FULL, 8, 2):
+            with self.subTest(code=code):
+                dialog = Mock()
+                dialog.hud = SimpleNamespace(closed=False, auto_probe=SimpleNamespace(running=False, queue=[]),
+                                             _watch_dialog=None, update_available=None)
+                dialog.installer.poll.return_value = code
+                dialog.full_fallback = item
+                dialog.use_full.side_effect = lambda: Settings.use_full(dialog)
+                Settings.monitor_install(dialog)
+                if code == REQUIRE_FULL:
+                    dialog.run.assert_called_once_with(item, fallback=True)
+                    Settings.monitor_install(dialog)
+                    self.assertEqual(dialog.run.call_count, 1)
+                else:
+                    dialog.run.assert_not_called()
+                self.assertIsNone(dialog.full_fallback)
+                dialog.finish.assert_called_once()
 
     def test_loopback_driver_switches_language_theme_and_advertises_verified_update(self):
         import importlib.util

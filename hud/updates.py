@@ -28,8 +28,16 @@ def verify(raw):
         version = item['version']
         if not (re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', version)
                 and item['repo'] == release.REPOSITORY and item['file'] == release.filename(version)
-                and 0 < item['size'] <= 512 * 1024**2 and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
+                and type(item['size']) is int and 0 < item['size'] <= 512 * 1024**2
+                and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
             raise ValueError
+        # 完整包始终保留。增量字段也在签名内，必须精确匹配本机版本才能使用。
+        delta = item.get('delta')
+        if not (isinstance(delta, dict) and delta.get('from') == release.VERSION
+                and delta.get('file') == release.delta_filename(release.VERSION, version)
+                and type(delta.get('size')) is int and 0 < delta['size'] < item['size']
+                and isinstance(delta.get('sha256'), str) and re.fullmatch('[a-f0-9]{64}', delta['sha256'])):
+            item.pop('delta', None)
     except InvalidSignature as exc:
         raise ValueError('发布签名无效，已阻止更新') from exc
     except (KeyError, TypeError, ValueError, RecursionError) as exc:

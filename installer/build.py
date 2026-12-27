@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from urllib.request import urlopen
 
 from PIL import Image, ImageDraw
@@ -149,22 +150,56 @@ def build_transaction(work, app, test, version):
                     *(['/define:TEST'] if test else []), str(HERE/'windows'/'InstallTransaction.cs')], check=True)
 
 
-def compile_setup(work, app, output, test, version):
+def compile_setup(work, app, output, test, version, *, delta_from=None):
     nsis = os.environ.get('MAKENSIS') or shutil.which('makensis')
     if not nsis:
         cache = Path(os.environ['LOCALAPPDATA'])/'electron-builder'/'Cache'
         nsis = next(cache.glob('nsis-*/nsis-*/makensis.exe'), None)
     if not nsis:
         raise RuntimeError('Set MAKENSIS to the full path of Unicode NSIS 3 makensis.exe')
-    build_transaction(work, app, test, version)
+    # 两种包共用完整清单、事务助手和卸载器，只有安装数据段不同。
+    if not delta_from:
+        build_transaction(work, app, test, version)
     subprocess.run([str(nsis), '/V2', '/INPUTCHARSET', 'UTF8', '/DVERSION='+version,
                     '/DID='+release.APP_ID, '/DWORK='+str(work), '/DOUTPUT='+str(output),
+                    *(['/DDELTA_FROM='+delta_from, '/DDELTA_FILES='+str(app)] if delta_from else []),
                     *(['/DTEST'] if test else []), str(HERE/'windows'/'setup.nsi')], check=True)
+
+
+def asset(path):
+    with path.open('rb') as stream:
+        return dict(file=path.name, size=path.stat().st_size,
+                    sha256=hashlib.file_digest(stream, 'sha256').hexdigest())
+
+
+def inventory(work, version):
+    lines = (work/'files.tsv').read_text(encoding='utf8').splitlines()
+    if lines[:2] != [release.APP_ID, version]:
+        raise ValueError('Wrong installer inventory')
+    return {name: (digest, size) for digest, size, name in (line.split('\t') for line in lines[2:])}
+
+
+def build_delta(target, app, test, version, old):
+    before = inventory(target.parent/old/'work', old)
+    after = inventory(target/'work', version)
+    output = target/release.delta_filename(old, version)
+    with tempfile.TemporaryDirectory(dir=target/'work') as tmp:
+        changed = Path(tmp)
+        # 路径只来自当前冻结目录，旧清单仅用来比较内容。
+        for file in app.rglob('*'):
+            if file.is_file():
+                rel = file.relative_to(app)
+                if after[str(rel)] != before.get(str(rel)):
+                    (changed/rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(file, changed/rel)
+        compile_setup(target/'work', changed, output, test, version, delta_from=old)
+    return {'from':old, **asset(output)}
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--test-version', help='Isolated loopback test installer only')
+    parser.add_argument('--delta-from', help='Use this previous version instead of the latest local inventory')
     args = parser.parse_args()
     test = args.test_version is not None
     version = args.test_version if test else release.VERSION
@@ -196,12 +231,21 @@ def main():
     output = target/release.filename(version)
     app = freeze(work, version, test, public)
     compile_setup(work, app, output, test, version)
-    with output.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    item = dict(version=version, repo=release.REPOSITORY, file=output.name, size=output.stat().st_size, sha256=digest)
+    item = dict(version=version, repo=release.REPOSITORY, **asset(output))
+    def number(v):
+        return tuple(map(int, v.split('.')))
+    older = [d.name for d in target.parent.iterdir() if re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', d.name)
+             and number(d.name) < number(version) and (d/'work/files.tsv').is_file() and (d/release.MANIFEST).is_file()]
+    if args.delta_from and args.delta_from not in older:
+        parser.error('Expected an earlier build with manifest and work/files.tsv')
+    if older:
+        delta = build_delta(target, app, test, version, args.delta_from or max(older, key=number))
+        if delta['size'] < item['size']:
+            item['delta'] = delta
+            print(delta)
     signature = base64.b64encode(signer.sign(canonical(item))).decode('ascii')
     (target/release.MANIFEST).write_text(json.dumps(dict(release=item, signature=signature), indent=2))
-    print(output, digest)
+    print(output, item['sha256'])
 
 
 if __name__ == '__main__':

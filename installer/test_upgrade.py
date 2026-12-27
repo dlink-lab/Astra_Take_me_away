@@ -61,7 +61,8 @@ def check_package(version):
 
 class Channel(BaseHTTPRequestHandler):
     mode = 'bad_signature'
-    downloads = 0
+    downloads = []
+    delta = None
 
     def do_GET(self):
         if self.path == '/releases/latest/download/'+MANIFEST:
@@ -73,14 +74,15 @@ class Channel(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == f'/releases/download/v{NEW}/'+package(NEW).name:
-            Channel.downloads += 1
+        elif self.path in {f'/releases/download/v{NEW}/'+name for name in (package(NEW).name, self.delta) if name}:
+            name = self.path.rsplit('/', 1)[1]
+            Channel.downloads.append(name)
             if self.mode == 'offline':
                 self.send_error(503)
                 return
             self.send_response(200)
             self.end_headers()
-            with package(NEW).open('rb') as file:
+            with (DIST/NEW/name).open('rb') as file:
                 if self.mode == 'bad_hash':
                     file.read(1)
                     self.wfile.write(b'!')
@@ -347,6 +349,7 @@ def main():
     parser.add_argument('--new', default=release.VERSION, help='Target version (default: current HUD version)')
     parser.add_argument('--uninstall', action='store_true', help='Uninstall the test instance after a successful run')
     parser.add_argument('--recovery', action='store_true', help='Run destructive failure cases only in a new test root')
+    parser.add_argument('--missing-base', action='store_true', help='Simulate a missing runtime file in a fresh delta test')
     parser.add_argument('--root', type=Path, help='New test directory for both program and test data')
     args = parser.parse_args()
     if not __debug__:
@@ -364,6 +367,14 @@ def main():
     print(f'Test installers: {OLD} -> {NEW} in {DIST}', flush=True)
     if args.recovery and not args.root:
         parser.error('--recovery requires --root')
+    delta = json.loads((DIST/NEW/MANIFEST).read_text())['release'].get('delta')
+    if delta and delta['from'] == OLD and version_key(OLD) >= (1, 3, 0):
+        Channel.delta = f'{APP}-delta-{OLD}-to-{NEW}-windows-x64.exe'
+        assert delta['file'] == Channel.delta
+        path = DIST/NEW/Channel.delta
+        assert path.stat().st_size == delta['size'] and hashlib.sha256(path.read_bytes()).hexdigest() == delta['sha256']
+    if args.missing_base and (not args.root or args.recovery or not Channel.delta):
+        parser.error('--missing-base requires an isolated upgrade with a matching delta')
     if args.root:
         folder = args.root.resolve()
         folder.mkdir(parents=True)
@@ -384,7 +395,7 @@ def main():
     with ThreadingHTTPServer(('127.0.0.1',49261), Channel) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            exercise(args.recovery, server)
+            exercise(args.recovery, server, args.missing_base)
         finally:
             server.shutdown()
     if args.uninstall:
@@ -393,7 +404,7 @@ def main():
         print('PASS. Installed test profile retained for manual wizard checks.', flush=True)
 
 
-def exercise(recovery, server):
+def exercise(recovery, server, missing_base):
     install_into_empty_directory()
     process = subprocess.Popen([str(EXE)])
     wait('instance.json', lambda state: state['version'] == OLD and state['pid'] == process.pid)
@@ -411,18 +422,25 @@ def exercise(recovery, server):
         server.shutdown()
         recovery_matrix()
         return
-    Channel.mode = 'offline'
-    click('refresh')
-    wait('state.json', lambda s: s['installer'] and f'Available: v{NEW}' in s['status']
-         and s['available']['version'] == NEW)
-    assert Channel.downloads == 0
-    click('install')
-    wait('state.json', lambda s: 'Download failed' in s['status'])
-    Channel.mode = 'bad_hash'
-    click('install')
-    wait('state.json', lambda s: 'SHA-256' in s['status'])
-    assert process.poll() is None and not list((ROOT/'updates').iterdir())
-    Channel.mode = 'ok'
+    full = package(NEW).name
+    attempts = [Channel.delta, full] if Channel.delta else [full]
+    for mode, failure in [('offline', 'Download failed'), ('bad_hash', 'SHA-256'), ('ok', '')]:
+        Channel.mode = mode
+        Channel.downloads.clear()
+        click('refresh')
+        offer = wait('state.json', lambda s: s['installer'] and f'Available: v{NEW}' in s['status']
+                     and s['available']['version'] == NEW)
+        if Channel.delta:
+            assert 'Delta update' in offer['status'] and 'MB' in offer['status']
+        assert not Channel.downloads
+        if not failure:
+            break
+        click('install')
+        wait('state.json', lambda s: failure in s['status'] and not s['working'])
+        assert Channel.downloads == attempts, Channel.downloads
+        assert process.poll() is None and not list((ROOT/'updates').iterdir())
+    if missing_base:
+        (DEST/'app/dubias/modelbank.cjs').rename(ROOT/'held-modelbank.cjs')
     click('install')
     process.wait(timeout=120)
     instance = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
@@ -435,7 +453,8 @@ def exercise(recovery, server):
     assert state['qt_only'] and state['encoder'] and state['dubias'] and state['offline_rates']
     assert state['modelbank'] and state['capture'] and not state['available']
     assert state['pending_probe'] == '更新抽检'
-    assert Channel.downloads == 3
+    assert Channel.downloads == (attempts if missing_base else attempts[:1]), Channel.downloads
+    print('PASS successful transfer:', Channel.downloads)
     until(setup_finished)
     assert not (DEST/'.rollback').exists() and not (DEST/'.incoming').exists()
     print(f'PASS {OLD} -> {NEW}: signature, download, digest, restart, settings and components', flush=True)

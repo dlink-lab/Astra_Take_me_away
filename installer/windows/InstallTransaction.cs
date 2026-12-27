@@ -471,9 +471,39 @@ internal static class InstallTransaction
         return 0;
     }
 
-    static int Activate(State s)
+    // 增量包只补齐新清单内未随包提供的普通文件。逐层拒绝重解析点，
+    // 复制前核对旧内容，复制后仍对整个暂存目录执行与完整包相同的验证。
+    static void ReuseInstalled(State s, string from)
+    {
+        Require(s.Old != "" && Paths.Equals(s.Old, s.Target) && s.PriorVersion == "s"+from);
+        string old = App(s.Old), stage = Stage(s);
+        Require(Identity(old) == s.OriginalId && Identity(stage) == s.IncomingId);
+        var prior = Entries(ReadInventory(old, s.OriginalId)).ToDictionary(e => e.Name, Paths);
+        var checkedDirs = new HashSet<string>(Paths);
+        foreach (var e in Entries(s.Files))
+        {
+            string dest = At(stage, e.Name);
+            string parent = Path.GetDirectoryName(e.Name);
+            if (parent.Length != 0 && checkedDirs.Add(parent))
+            {
+                CheckRoot(At(stage, parent));
+                Directory.CreateDirectory(At(stage, parent));
+            }
+            if (Regular(dest, false)) continue;
+            Entry before;
+            Require(prior.TryGetValue(e.Name, out before) && before.Hash == e.Hash && before.Size == e.Size);
+            string source = At(old, e.Name);
+            string sourceDir = Path.GetDirectoryName(source);
+            if (checkedDirs.Add(sourceDir)) CheckRoot(sourceDir);
+            Require(Matches(source, e));
+            File.Copy(source, dest, false);
+        }
+    }
+
+    static int Activate(State s, string from)
     {
         Require(s.Phase == "staging" && s.Version == version && s.Files == package);
+        if (from != null) ReuseInstalled(s, from);
         Verify(Stage(s), s);
         if (s.Old != "")
         {
@@ -681,7 +711,7 @@ internal static class InstallTransaction
                     {
                         case "recover": return Recover();
                         case "begin": error = Conflict; return Begin(args[1], args[2], args[3] == "1");
-                        case "activate": error = InvalidPayload; return Activate(Load());
+                        case "activate": error = InvalidPayload; return Activate(Load(), args.Length > 1 ? args[1] : null);
                         case "commit": error = RegisterFailed; return Commit(Load());
                         case "uninstall": return Uninstall(args[1]);
                         default: return Blocked;
