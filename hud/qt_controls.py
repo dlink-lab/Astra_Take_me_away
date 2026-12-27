@@ -1,8 +1,96 @@
 """浮窗副界面的共用控件，不启动独立刷新任务。"""
 from html import escape
-from PySide6.QtCore import QEvent, QPoint, Qt, QRectF
-from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QLabel, QToolButton, QToolTip
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QRectF
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayout, QLabel,
+                               QPushButton, QSizePolicy, QToolButton, QToolTip)
+from transparent import contrast
+
+
+def button_ink(color):
+    return '#111317' if contrast(color, '#111317') >= contrast(color, '#ffffff') else '#ffffff'
+
+
+def swatch_icon(color, other=None):
+    # 直接画双色预览，不写临时图标文件。
+    image = QPixmap(36, 36)
+    image.setDevicePixelRatio(2)
+    image.fill(Qt.transparent)
+    with QPainter(image) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(color))
+        p.drawEllipse(QRectF(1, 1, 16, 16))
+        if other:
+            p.setBrush(QColor(other))
+            p.drawPie(QRectF(1, 1, 16, 16), -90*16, 180*16)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QColor(128, 128, 128, 130))
+        p.drawEllipse(QRectF(1, 1, 16, 16))
+    return QIcon(image)
+
+
+class ThemeCheckBox(QCheckBox):
+    """沿用标准复选框的键盘、点击和无障碍行为。"""
+    def paintEvent(self, event):
+        t = self.window().hud._active_theme()
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            if not self.isEnabled():
+                p.setOpacity(.65)
+            cy = self.height()/2
+            color = t['accent'] if self.isChecked() or self.underMouse() else t['muted']
+            p.setPen(QPen(QColor(color), 1))
+            p.setBrush(QColor(color) if self.isChecked() else Qt.NoBrush)
+            p.drawRoundedRect(QRectF(2, cy-7, 14, 14), 3, 3)
+            if self.isChecked():
+                p.setPen(QPen(QColor(button_ink(color)), 1.8, Qt.SolidLine, Qt.RoundCap))
+                p.drawLine(QPointF(5, cy), QPointF(8, cy+3))
+                p.drawLine(QPointF(8, cy+3), QPointF(13, cy-3))
+            if self.hasFocus():
+                p.setBrush(Qt.NoBrush)
+                p.setPen(QPen(QColor(t['accent']), 1, Qt.DotLine))
+                p.drawRoundedRect(QRectF(.5, cy-9, 17, 18), 4, 4)
+            rect = self.rect().adjusted(21, 0, 0, 0)
+            p.setPen(QColor(t['fg']))
+            p.drawText(rect, Qt.AlignVCenter, self.fontMetrics().elidedText(self.text(), Qt.ElideRight, rect.width()))
+
+
+def chevron(widget, up=False):
+    x, y = widget.width()-14, widget.height()/2
+    dy = -2 if up else 2
+    with QPainter(widget) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(widget.palette().windowText().color(), 1.45, Qt.SolidLine, Qt.RoundCap))
+        for dx in (-4, 4):
+            p.drawLine(QPointF(x+dx, y-dy), QPointF(x, y+dy))
+
+
+class ChoiceBox(QComboBox):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        chevron(self)
+
+
+class Disclosure(QPushButton):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        chevron(self, self.isChecked())
+
+
+class Summary(QLabel):
+    """让布局分配整行剩余宽度，原文供辅助功能和悬停读取。"""
+    def __init__(self):
+        super().__init__()
+        self.setObjectName('sub')
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setTextFormat(Qt.PlainText)
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            p.setPen(self.palette().windowText().color())
+            text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.width())
+            p.drawText(self.rect(), Qt.AlignVCenter, text)
 
 
 class HelpDot(QToolButton):
@@ -62,7 +150,8 @@ class Switch(QAbstractButton):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(t['accent'] if self.isChecked() else t['dim']))
             p.drawRoundedRect(QRectF(3, 5, 34, 18), 9, 9)
-            p.setBrush(QColor(t['surface'] if self.isChecked() else t['fg']))
+            p.setPen(QPen(QColor(0, 0, 0, 46), 1))
+            p.setBrush(QColor('#ffffff'))
             p.drawEllipse(QRectF(21 if self.isChecked() else 5, 7, 14, 14))
 
 
@@ -79,9 +168,16 @@ def setting_row(title, control, help_text=''):
 
 def control_styles(t):
     c = QColor(t['accent'])
-    ink = '#111317' if c.lightnessF() > .5 else '#ffffff'
+    ink = button_ink(t['accent'])
     tint = f'rgba({c.red()},{c.green()},{c.blue()},0.14)'
     return f"""
+        QComboBox {{border:1px solid {t['dim']};border-radius:6px;padding:5px 26px 5px 9px;}}
+        QComboBox::drop-down {{border:none; width:22px; background:transparent;}}
+        QComboBox::down-arrow {{image:none; width:0; height:0;}}
+        QComboBox QAbstractItemView {{color:{t['fg']};background:{t['surface']};selection-color:{t['fg']};selection-background-color:{t['tile']};}}
+        QPushButton#disclosure {{font-size:13px;font-weight:600;text-align:left;color:{t['fg']};
+                                 border:0;background:transparent;padding:7px 6px;}}
+        QPushButton#disclosure:hover, QPushButton#disclosure:focus {{background:{t['tile']};}}
         QToolTip {{background:{t['tooltip_bg']};color:#f2f3f5;border:1px solid {t['dim']};padding:6px 8px;}}
         QToolButton#help {{color:{t['muted']};background:transparent;border:1px solid {t['muted']};
                           border-radius:9px;font:600 11px 'Segoe UI';padding:0;}}
@@ -94,7 +190,8 @@ def control_styles(t):
         QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {{
             background:{t['accent']};border-color:{t['accent']};color:{ink};font-weight:600;padding:6px 16px;}}
         QPushButton#tab {{color:{t['muted']};background:transparent;border:0;border-radius:0;
-                          border-bottom:2px solid {t['dim']};padding:6px 3px;}}
+                          border-bottom:2px solid transparent;padding:6px 3px;}}
+        QPushButton#tab:!checked {{border-bottom:1px solid {t['dim']};padding-bottom:7px;}}
         QPushButton#tab:checked {{color:{t['accent']};border-bottom-color:{t['accent']};font-weight:600;}}
         QPushButton#tab:hover, QPushButton#tab:focus {{color:{t['fg']}}}
         QPushButton#link, QPushButton#limit {{color:{t['accent']};border:0;padding:3px 5px;background:transparent;}}
@@ -105,4 +202,5 @@ def control_styles(t):
         QPushButton:disabled, QPushButton#primary:disabled, QPushButton#save:disabled,
         QPushButton#link:disabled, QPushButton#segment:disabled, QPushButton#limit:disabled {{
             color:{t['faint']};border-color:{t['dim']};background:transparent;}}
+        QPushButton#segment:checked:disabled {{color:{t['muted']};background:{tint};border-color:{t['muted']};}}
     """

@@ -75,7 +75,7 @@ def compaction_status(count, limits=COMPACTION_LIMITS):
     return 'danger', f'压缩{count}次：建议新开对话'
 
 
-def context_rows(snapshot, dark=True):
+def context_rows(snapshot, dark=True, theme=None):
     ctx, mix = snapshot.get('context_window'), snapshot.get('context_mix')
     if not ctx or not mix:
         return []
@@ -93,10 +93,14 @@ def context_rows(snapshot, dark=True):
         for key in sorted(shares, key=lambda k: -shares[k][1])[:extra]:
             counts[key] += 1
     colors = TOP_COLORS if dark else (GREEN_LIGHT, '#e88100', '#a13fcd')
+    track = '#484e59' if dark else '#d6dce6'
+    if theme:
+        colors = (theme['green'], theme['series2'], theme['series3'])
+        track = theme['track']
     small = SMALL_COLOR if dark else '#728197'
     rows = [(key, name, colors[i] if i < len(colors) else small, note, counts[key])
             for i, (key, name, note) in enumerate(ranked)]
-    rows.append(('free', '剩余空间', '#484e59' if dark else '#d6dce6',
+    rows.append(('free', '剩余空间', track,
                  '窗口上限减去当前已用量', ctx['free']))
     return rows
 
@@ -335,7 +339,7 @@ def trend_color(options, theme, key='trend_color'):
     color = options.get(key)
     if color == 'theme':
         return theme['accent']
-    return color or (GREEN if theme['dark'] else GREEN_LIGHT)
+    return color or theme.get('green', GREEN if theme['dark'] else GREEN_LIGHT)
 
 
 def quota_gap(remaining, time_left):
@@ -361,21 +365,23 @@ def quota_alert_level(gap):
     return 'normal'
 
 
-def quota_color(gap, dark=True):
+def quota_color(gap, dark=True, palette=None):
     """正常档用中性灰，快慢四档按额度与时间的百分点差渐变。"""
     level = quota_alert_level(gap)
     if level == 'unknown':
         return '#8993a3'
     if level == 'normal':
         return '#c9cdd3' if dark else '#4b525b'
-    if level == 'abundant':
-        colors = ('#009653', '#00b565') if dark else ('#00552f', '#00683a')
+    if palette and level in palette:
+        colors = palette[level]
+    elif level == 'abundant':
+        colors = ('#3fd68a', '#56e69c') if dark else ('#00552f', '#004726')
     elif level == 'surplus':
-        colors = ('#80f7a1', '#a9f5be') if dark else ('#238245', '#34844b')
+        colors = ('#93bd9f', '#9cc6a9') if dark else ('#287448', '#236c42')
     elif level == 'critical':
-        colors = ('#ff9098', '#ffafb1') if dark else ('#be4653', '#b94e56')
+        colors = ('#ffafa9', '#ff9c9e') if dark else ('#ae414e', '#a63b46')
     else:
-        colors = ('#ff2222', '#ff3939') if dark else ('#bd0000', '#cf0808')
+        colors = ('#ff7069', '#ff6459') if dark else ('#ba1018', '#a70912')
     fraction = (abs(gap) - 30) / 70 if abs(gap) > 30 else (abs(gap) - 10) / 20
     return mix(*colors, fraction)
 

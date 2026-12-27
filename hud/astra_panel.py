@@ -8,13 +8,13 @@ import time
 from PySide6.QtCore import Qt, QTimer, QRect, QUrl, QSignalBlocker
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
+    QApplication, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QStackedWidget,
     QSpinBox, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
-from qt_controls import HelpDot, Switch, control_styles, setting_row
+from qt_controls import ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
                           modelbank_task, pasted_samples, valid_bank_reply)
@@ -199,7 +199,9 @@ class ModelPanel(QDialog):
         self.config_tab = button('抽检设置', lambda: self.select(config=True), 'tab')
         for tab in (self.probe_tab, self.config_tab):
             tab.setCheckable(True)
-        body.addLayout(horizontal(self.probe_tab, self.config_tab))
+        tab_row = horizontal(self.probe_tab, self.config_tab)
+        tab_row.setSpacing(0)
+        body.addLayout(tab_row)
 
         self.stack = QStackedWidget()
         self.digital, line = page()
@@ -242,7 +244,7 @@ class ModelPanel(QDialog):
         # Keep pending requests, selected turn, drafts and copied numbers intact.
         self.adjust_history_widths()
         self.rendered = self.last_rows = None
-        self.bank_key = ()
+        self.bank_key = None
         if self.bank_text:
             self.show_task_prompts(modelbank_task(self.bank_text)[1])
         self.turn.blockSignals(True)
@@ -270,7 +272,7 @@ class ModelPanel(QDialog):
     def audit_section(self):
         box, line = page()
         self.title = label('', 'signal')
-        self.turn = QComboBox()
+        self.turn = ChoiceBox()
         self.turn.setFixedWidth(210)
         self.turn.setAccessibleName('选择核对轮次')
         self.turn.currentIndexChanged.connect(self.changed_turn)
@@ -344,14 +346,18 @@ class ModelPanel(QDialog):
         self.refresh()
         if self.isVisible():
             area = self.screen().availableGeometry().adjusted(8, 8, -8, -8)
-            self.resize(self.width(), min(self.page_height(), area.height()))
+            self.resize(self.width(), min(self.page_height(), round(area.height()*.85)))
             if self.geometry().bottom() > area.bottom():
                 self.move(self.x(), area.bottom() - self.height() + 1)
 
     def page_height(self):
         if self.config_tab.isChecked():
             return 550
-        return 766 if self.host.auto_probe.history else 550
+        # 仅在主动开页时定高。后台新数据不改变窗口位置和大小。
+        history = self.host.auto_probe.history
+        if self.bank_choice.isChecked():
+            return 710 if self.bank_text or any(p.reason in BANK_REASONS for p in history) else 496
+        return 738 if history or self.task or self.result_msg.text() else 468
 
     def choose_library(self, bank):
         self.dubias_choice.setChecked(not bank)
@@ -360,7 +366,6 @@ class ModelPanel(QDialog):
         self.select()
 
     def toggle_audit(self, expanded):
-        self.ui.set(self.audit_toggle, ('▾  ' if expanded else '▸  ') + '逐轮核对')
         self.live_section.setVisible(expanded)
         self.rendered = None
         self.refresh()
@@ -392,7 +397,7 @@ class ModelPanel(QDialog):
             g = QRect(host['x'], host['y'], host['width'], host['height'])
         screen = QApplication.screenAt(g.center()) or QApplication.primaryScreen()
         area = screen.availableGeometry().adjusted(8, 8, -8, -8)
-        self.resize(min(842, area.width()), min(self.page_height(), area.height()))
+        self.resize(min(842, area.width()), min(self.page_height(), round(area.height()*.85)))
         x = g.left() - self.width() - 10
         if x < area.left():
             x = g.right() + 10
@@ -474,7 +479,7 @@ class ModelPanel(QDialog):
             return
         self.stop_replay()
         host = self.host
-        self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText())
+        self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText().split('（')[0])
         self.identity.setToolTip('')
         if not self.audit_toggle.isChecked():
             return
@@ -993,8 +998,8 @@ class ModelPanel(QDialog):
         self.refresh()
 
     def translate_efforts(self):
-        names = {'low': '低 · Low', 'medium': '中 · Medium',
-                 'high': '高 · High', 'xhigh': '超高 · Extra High'}
+        names = {'low': '低（Low）', 'medium': '中（Medium）',
+                 'high': '高（High）', 'xhigh': '超高（Extra High）'}
         with QSignalBlocker(self.effort_choice):
             for i, level in enumerate(PROBE_LEVELS):
                 title = effort_text(level) if self.ui.en or level not in names else names[level]
@@ -1030,8 +1035,8 @@ class ModelPanel(QDialog):
         self.model_input.returnPressed.connect(self.save_target)
         self.model_apply = button('应用', self.save_target)
         self.model_follow = button('跟随对话', lambda: self.save_target(follow=True))
-        target_rows.addLayout(horizontal(label('抽检模型', 'section'), self.model_input, self.model_apply, self.model_follow))
-        self.effort_choice = QComboBox()
+        target_rows.addLayout(horizontal(label('模型', 'field'), self.model_input, self.model_apply, self.model_follow))
+        self.effort_choice = ChoiceBox()
         self.effort_choice.setAccessibleName('抽检推理强度')
         self.effort_choice.setFixedWidth(166)
         for level in PROBE_LEVELS:
@@ -1039,7 +1044,7 @@ class ModelPanel(QDialog):
         self.translate_efforts()
         self.effort_choice.setCurrentIndex(self.effort_choice.findData(auto.effort_mode))
         self.effort_choice.currentIndexChanged.connect(self.save_effort)
-        target_rows.addLayout(setting_row('抽检推理强度', self.effort_choice, '仅用于独立抽检，不改对话设置。'))
+        target_rows.addLayout(setting_row('推理强度', self.effort_choice, '仅用于独立抽检，不改对话设置。'))
         self.model_status = label('', 'field')
         target_rows.addLayout(setting_row('当前目标', self.model_status))
         self.review_toggle = Switch(self.host, 'ModelBank 复核', self.toggle_review)
@@ -1054,12 +1059,10 @@ class ModelPanel(QDialog):
         rows.setContentsMargins(12, 7, 12, 7)
         rows.setSpacing(5)
         self.toggles = []
-        for title, desc in (('每日首轮抽检', '按本地日期，首次发送消息时抽检，续聊也算。'),
-                            ('新对话首轮', '每个新对话的首轮抽检一次。'),
-                            ('随机抽检', '每轮独立抽签，工具调用和重试不另算。默认 20%。')):
+        for title in ('每日首轮', '新对话首轮', '随机抽检'):
             toggle = Switch(self.host, title, self.save_auto)
             self.toggles.append(toggle)
-            row = setting_row(title, toggle, desc)
+            row = setting_row(title, toggle)
             rows.addLayout(row)
         self.rate = QSpinBox()
         self.rate.setRange(1, 100)
@@ -1087,17 +1090,23 @@ class ModelPanel(QDialog):
         line.addWidget(self.auto_hint)
         self.stop_auto = button('停止本次', self.cancel_auto)
         self.stop_auto.setToolTip('停止当前抽检，保留开关。已发请求仍可能消耗额度。')
-        self.auto_status = label('', 'sub', True)
+        self.auto_status = Summary()
         self.history_link = button('查看记录 ›', lambda: self.choose_library(False), 'link')
-        line.addLayout(horizontal(self.auto_status, None, self.stop_auto, self.history_link))
+        summary_row = horizontal(self.auto_status, self.stop_auto, self.history_link)
+        summary_row.setStretch(0, 1)
+        line.addLayout(summary_row)
         divider = QFrame()
         divider.setObjectName('rule')
         divider.setFixedHeight(1)
         line.addWidget(divider)
-        self.audit_toggle = button('▸  逐轮核对', self.toggle_audit, 'link')
+        self.audit_toggle = Disclosure('逐轮核对')
+        self.audit_toggle.setAutoDefault(False)
+        self.audit_toggle.setObjectName('disclosure')
+        self.audit_toggle.setCursor(Qt.PointingHandCursor)
+        self.audit_toggle.clicked.connect(self.toggle_audit)
         self.audit_toggle.setCheckable(True)
         self.audit_toggle.setAccessibleName('逐轮核对')
-        line.addLayout(horizontal(self.audit_toggle, None))
+        line.addWidget(self.audit_toggle)
         self.live_section = self.audit_section()
         self.live_section.hide()
         line.addWidget(self.live_section)
@@ -1159,7 +1168,9 @@ class ModelPanel(QDialog):
         status = self.ui('自定义模型' if auto.override else '跟随对话') + ' · ' + (target or self.ui('等待读取模型'))
         self.model_status.setText(self.model_status.fontMetrics().elidedText(status, Qt.ElideMiddle, max(130, self.width()-304)))
         self.model_status.setToolTip(target)
-        self.request_hint.explain(self.ui, self.probe_notice() + ' 不发送聊天正文，模型或档位未知时跳过。\n'
+        self.request_hint.explain(self.ui, '每日首轮 · 按本地日期，首次发送消息时抽检，续聊也算。\n'
+                                  '新对话首轮 · 每个新对话的首轮抽检一次。\n'
+                                  '随机抽检 · 每轮独立抽签，工具调用和重试不另算。默认 20%。\n\n' + self.probe_notice() + ' 不发送聊天正文，模型或档位未知时跳过。\n'
                                   '安装或更新后读到档位会抽检一次。同一轮命中多项只抽一批。')
         self.ui.set(self.auto_mode, auto.mode)
         self.all_off.setEnabled((enabled or auto.review_enabled) and not self.host._demo_mode)
@@ -1223,6 +1234,8 @@ class ModelPanel(QDialog):
         if auto.queue:
             summary += f' · {len(auto.queue)} 排队'
         self.ui.set(self.probe_status, auto.history_error or summary)
+        self.probe_status.setVisible(bool(items or auto.history_error))
+        self.probe_empty.setVisible(not items and not auto.history_error)
         recent = latest or next(iter(auto.history), None)
         entry = running or self.pending_probe or recent
         brief = summary
@@ -1230,7 +1243,7 @@ class ModelPanel(QDialog):
             brief = ' · '.join(filter(None, (probe_time(entry.finished_at) if entry.finished_at else '',
                                            entry.reason, entry.verdict if entry.finished_at and entry.winner else entry.status)))
         self.ui.set(self.auto_status, brief)
-        self.auto_status.setToolTip(self.ui(summary))
+        self.auto_status.setToolTip(self.ui(brief + '\n' + summary if entry else summary))
         rows = [(probe_time(p.finished_at) if p.finished_at else '—', p.finished_at, p is latest,
                  self.chat_name(p), p.reason,
                  effort_text(p.source.effort), p.decision_model if p.reviewed else p.status, p.samples_text,
@@ -1275,7 +1288,12 @@ class ModelPanel(QDialog):
         self.bank_open = button('打开 ModelBank ↗', self.open_bank, 'link')
         self.bank_open.setToolTip('可选的手动检测入口。一键抽测无需打开官网。')
         self.bank_count = label('暂无记录', 'sub')
+        self.bank_count.hide()
         line.addLayout(horizontal(label('ModelBank 抽检记录', 'section'), None, self.bank_count))
+        self.bank_empty = label('暂无抽检记录', 'sub')
+        self.bank_empty.setAlignment(Qt.AlignCenter)
+        self.bank_empty.setMinimumHeight(30)
+        line.addWidget(self.bank_empty)
         self.bank_history = QTreeWidget()
         self.bank_history.setRootIsDecorated(False)
         self.bank_history.setToolTip('选择一条记录查看原始数字及两边的结果。')
@@ -1459,6 +1477,8 @@ class ModelPanel(QDialog):
         first = self.bank_key is None
         self.bank_key = key
         self.bank_history.clear()
+        self.bank_empty.setVisible(not rows)
+        self.bank_count.setVisible(bool(rows))
         self.bank_history.setVisible(bool(rows))
         self.ui.set(self.bank_count, f'{len(rows)} 条 · 点击回看' if rows else '暂无记录')
         for p in rows:
@@ -1643,6 +1663,10 @@ class ModelPanel(QDialog):
         self.grade_hint = HelpDot(GRADE_RULE + '\n抽检结果仅适用于独立样本。关闭面板后抽检继续，退出浮窗后停止。', '全部抽检记录')
         line.addLayout(horizontal(label('全部抽检记录', 'section'), self.grade_hint,
                                   None, self.probe_status))
+        self.probe_empty = label('暂无抽检记录', 'sub')
+        self.probe_empty.setAlignment(Qt.AlignCenter)
+        self.probe_empty.setMinimumHeight(30)
+        line.addWidget(self.probe_empty)
         self.probe_records = self.record_table()
         # 有余量时多展示几条历史，矮窗口仍优先为抽测与样本留出空间。
         self.probe_records.setMinimumHeight(116)

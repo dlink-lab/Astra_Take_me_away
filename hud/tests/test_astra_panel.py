@@ -76,6 +76,31 @@ class PanelTests(unittest.TestCase):
                 self.assertIsNone(panel.task)
                 panel.reject()
 
+    def test_summary_is_single_line_and_empty_pages_do_not_repeat_the_count(self):
+        from auto_probe import Probe, Turn
+        from PySide6.QtCore import QPoint
+        self.click_region('model-probe')
+        panel = self.win._watch_dialog
+        self.assertTrue(panel.probe_empty.isVisible())
+        self.assertFalse(panel.probe_status.isVisible())
+        QTest.mouseClick(panel.bank_choice, Qt.LeftButton)
+        self.assertTrue(panel.bank_empty.isVisible())
+        self.assertFalse(panel.bank_count.isVisible())
+        QTest.mouseClick(panel.config_tab, Qt.LeftButton)
+        row = Probe(Turn('local','current',1,False,'high'), '每日首轮', 'gpt-6.3-astra',
+                    attempts=1, finished_at=2, winner='gpt-6.3-astra', used=3, confidence=.99)
+        self.win.auto_probe.history.append(row)
+        panel.refresh()
+        self.app.processEvents()
+        summary = panel.auto_status
+        self.assertFalse(summary.wordWrap())
+        self.assertIn('一致', summary.text())
+        self.assertIn(summary.text(), summary.toolTip())
+        self.assertGreater(summary.width(), summary.fontMetrics().horizontalAdvance(summary.text()))
+        self.assertLess(summary.geometry().right(), panel.history_link.geometry().left())
+        QTest.mouseClick(panel.audit_toggle, Qt.LeftButton, pos=panel.audit_toggle.rect().topRight()+QPoint(-8,10))
+        self.assertTrue(panel.live_section.isVisible())
+
     def test_two_tabs_with_inline_audit_and_history_without_sampling(self):
         from auto_probe import Probe, Turn
         w = self.win
@@ -197,11 +222,11 @@ class PanelTests(unittest.TestCase):
         self.win.accept_tail(t)
         self.click_region('model-watch')
         panel = self.win._watch_dialog
-        self.assertIn('Medium', panel.identity.text())
+        self.assertEqual(panel.identity.text(), '独立抽测  ·  中')
         QTest.mouseClick(panel.audit_toggle, Qt.LeftButton)
         self.assertEqual(panel.title.text(), '设置相符')
         self.assertIn('High', panel.audit_effort.text())
-        self.assertIn('Medium', panel.identity.text())
+        self.assertEqual(panel.identity.text(), '独立抽测  ·  中')
         self.assertEqual(panel.table.topLevelItem(0).text(2), 'High*')
         QTest.mouseClick(panel.probe_tab, Qt.LeftButton)
         self.assertIn('Medium', panel.identity.text())
@@ -213,7 +238,7 @@ class PanelTests(unittest.TestCase):
         QTest.mouseClick(panel.config_tab, Qt.LeftButton)
         self.assertTrue(panel.live_section.isVisible())
         self.assertIn('High', panel.audit_effort.text())
-        self.assertIn('Medium', panel.identity.text())
+        self.assertEqual(panel.identity.text(), '独立抽测  ·  中')
         self.assertNotIn('Max', panel.message.text())
 
     def test_effort_selector_controls_both_libraries_without_changing_the_chat(self):

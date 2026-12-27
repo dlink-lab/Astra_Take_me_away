@@ -143,7 +143,7 @@ class ComposerWindowTests(unittest.TestCase):
             p.setRenderHint(QPainter.Antialiasing)
             try:
                 view = SimpleNamespace(composer_strip=strip, composer_background=bg, update_available=None,
-                                       _small_probe_badge=lambda: None,
+                                       _small_probe_badge=lambda: None, _active_theme=lambda: dict(dark=bg=='#2e2e2e'),
                                        _font=QtHUDWindow._font)
                 QtHUDWindow._paint_composer_strip(view, p, *strip.size, snap)
             finally:
@@ -581,7 +581,7 @@ class ComposerWindowTests(unittest.TestCase):
                 self.assertIn('对话累计', painted())
                 w.hover = False
                 w.draw()
-                self.assertIn('费用估算 · 美元', painted())
+                self.assertIn('费用估算', painted())
                 w.button_actions['collapse']()
                 w.accept_frames(self.frame(440))
                 self.assertIn('正常用', painted())

@@ -125,8 +125,16 @@ class HUDInteractionTests(unittest.TestCase):
                 return super().drawText(*args)
         with patch.object(w, 'hud_snapshot', return_value=snap):
             self.expand()
+            with patch('hud_qt.QPainter', Recorder):
+                w.grab()
+            self.assertIn('近 10 轮', drawn)
+            self.assertIn('峰值 39.0', drawn)
             for i in range(10):
                 self.mouse(QEvent.MouseMove, self.hit(f'trend-{i}'))
+                tip = next(tip for _, action, tip in w._hit_regions if action == f'trend-{i}')
+                self.assertIn(f'#{10+i}', tip)
+                self.assertIn(f'{30+i}.0 tok/s', tip)
+                self.assertIn('输出', tip)
                 drawn.clear()
                 with patch('hud_qt.QPainter', Recorder):
                     w.grab()
@@ -225,12 +233,13 @@ class HUDInteractionTests(unittest.TestCase):
             return any(image.pixelColor(x,y).name()==hex_color
                        for y in range(int(rect.top*scale),int(rect.bottom*scale))
                        for x in range(image.width()))
-        self.assertTrue(contains('#26bd76'))
-        self.assertTrue(dialog.swatches['#26bd76'].isChecked())
-        QTest.mouseClick(dialog.swatches['#399cff'],Qt.LeftButton)
+        self.assertTrue(contains('#7fd18b'))
+        self.assertNotIn('trend_color', w.display_options)
+        self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
+        self.choose_swatch(dialog, 'trend_color', '#399cff')
         self.assertTrue(contains('#399cff'))
         with patch('qt_dialogs.QColorDialog.getColor',return_value=QColor('#08befa')):
-            QTest.mouseClick(dialog.custom_color,Qt.LeftButton)
+            self.choose_swatch(dialog, 'trend_color', 'custom')
         self.assertTrue(contains('#08befa'))
         w.set_view_mode('auto')
         self.finish_animation()
@@ -238,12 +247,28 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         self.assertFalse(w.pin)
         self.assertEqual(read_preferences(w.preferences_path)['display']['trend_color'],'#08befa')
-        QTest.mouseClick(dialog.swatches[''],Qt.LeftButton)
+        self.choose_swatch(dialog, 'trend_color', 'theme')
         self.assertEqual(read_preferences(w.preferences_path)['display']['trend_color'],'theme')
         self.assertTrue(contains(w._active_theme()['accent'].lower()))
-        dialog.reset()
+        self.choose_swatch(dialog, 'trend_color', '')
+        self.assertNotIn('trend_color', read_preferences(w.preferences_path)['display'])
+        self.assertTrue(contains('#7fd18b'))
+        self.choose_swatch(dialog, 'trend_color', '#26bd76')
         self.assertTrue(contains('#26bd76'))
-        self.assertTrue(dialog.swatches['#26bd76'].isChecked())
+        dialog.reset()
+        self.assertTrue(contains('#7fd18b'))
+        self.assertNotIn('trend_color', w.display_options)
+        self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
+
+    def choose_swatch(self, dialog, key, color):
+        QTest.mouseClick(dialog.color_buttons[key], Qt.LeftButton)
+        self.app.processEvents()
+        menu = dialog.color_menu
+        self.assertTrue(menu.isVisible())
+        action = next(a for a in menu.actions() if a.data() == color)
+        QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+        self.app.processEvents()
+        self.assertFalse(menu.isVisible())
 
     def test_wrench_colors_and_rate_mode_are_independent_and_persisted(self):
         from PySide6.QtGui import QColor
@@ -252,23 +277,26 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_display_options()
         dialog=w.display_dialog
         QTest.mouseClick(dialog.tabs.button(1), Qt.LeftButton)
-        self.assertTrue(dialog.wrench_swatches['#26bd76'].isChecked())
+        self.assertNotIn('wrench_color', w.display_options)
+        self.assertEqual(dialog.color_buttons['wrench_color'].toolTip(), w._active_theme()['green'].upper())
         self.assertTrue(dialog.rate_buttons['model'].isChecked())
         w.performance=dict(kind='completed_turn',turn_id='tt',tokens_per_second=20,
                            model_tokens_per_second=50,output_tokens=200)
         QTest.mouseClick(dialog.rate_buttons['total'],Qt.LeftButton)
         self.assertEqual(w.rate,20)
-        QTest.mouseClick(dialog.wrench_swatches['#399cff'],Qt.LeftButton)
-        self.assertTrue(dialog.swatches['#26bd76'].isChecked())
+        self.choose_swatch(dialog, 'wrench_color', '#399cff')
+        self.assertNotIn('trend_color', w.display_options)
+        self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
         with patch('qt_dialogs.QColorDialog.getColor',return_value=QColor('#fa21bc')):
-            QTest.mouseClick(dialog.wrench_custom,Qt.LeftButton)
+            self.choose_swatch(dialog, 'wrench_color', 'custom')
         saved=read_preferences(w.preferences_path)['display']
         self.assertEqual((saved['wrench_color'],saved['rate_mode']),('#fa21bc','total'))
         QTest.mouseClick(dialog.rate_buttons['model'],Qt.LeftButton)
         self.assertEqual(w.rate,50)
         self.assertEqual(w.performance['tokens_per_second'],20)
         dialog.reset()
-        self.assertTrue(dialog.wrench_swatches['#26bd76'].isChecked())
+        self.assertNotIn('wrench_color', w.display_options)
+        self.assertEqual(dialog.color_buttons['wrench_color'].toolTip(), w._active_theme()['green'].upper())
         self.assertTrue(dialog.rate_buttons['model'].isChecked())
 
     def test_first_token_across_views_and_one_point_per_turn(self):
@@ -357,15 +385,19 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_display_options()
         d=w.display_dialog
         QTest.mouseClick(d.tabs.button(1), Qt.LeftButton)
-        self.assertTrue(d.ring_swatches['#26bd76'].isChecked())
+        self.assertNotIn('ring_color', w.display_options)
+        self.assertEqual(d.color_buttons['ring_color'].toolTip(), w._active_theme()['green'].upper())
         with patch('qt_dialogs.QColorDialog.getColor',return_value=QColor('#aabbcc')):
-            QTest.mouseClick(d.ring_custom,Qt.LeftButton)
+            self.choose_swatch(d, 'ring_color', 'custom')
         saved=read_preferences(w.preferences_path)['display']
         self.assertEqual(saved['ring_color'],'#aabbcc')
-        self.assertTrue(d.wrench_swatches['#26bd76'].isChecked())
-        self.assertTrue(d.swatches['#26bd76'].isChecked())
+        self.assertNotIn('wrench_color', w.display_options)
+        self.assertEqual(d.color_buttons['wrench_color'].toolTip(), w._active_theme()['green'].upper())
+        self.assertNotIn('trend_color', w.display_options)
+        self.assertEqual(d.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
         d.reset()
-        self.assertTrue(d.ring_swatches['#26bd76'].isChecked())
+        self.assertNotIn('ring_color', w.display_options)
+        self.assertEqual(d.color_buttons['ring_color'].toolTip(), w._active_theme()['green'].upper())
 
     def test_reply_growth_animates_only_this_turn_without_changing_speed(self):
         from composer import ComposerStrip
@@ -429,12 +461,15 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_display_options()
         d = w.display_dialog
         QTest.mouseClick(d.tabs.button(1), Qt.LeftButton)
-        self.assertTrue(d.render_swatches['#26bd76'].isChecked())
-        QTest.mouseClick(d.render_swatches['#399cff'], Qt.LeftButton)
+        self.assertNotIn('render_color', w.display_options)
+        self.assertEqual(d.color_buttons['render_color'].toolTip(), w._active_theme()['green'].upper())
+        self.choose_swatch(d, 'render_color', '#399cff')
         self.assertEqual(read_preferences(w.preferences_path)['display']['render_color'], '#399cff')
-        self.assertTrue(d.wrench_swatches['#26bd76'].isChecked())
+        self.assertNotIn('wrench_color', w.display_options)
+        self.assertEqual(d.color_buttons['wrench_color'].toolTip(), w._active_theme()['green'].upper())
         d.reset()
-        self.assertTrue(d.render_swatches['#26bd76'].isChecked())
+        self.assertNotIn('render_color', w.display_options)
+        self.assertEqual(d.color_buttons['render_color'].toolTip(), w._active_theme()['green'].upper())
         QTest.mouseClick(d.tabs.button(0), Qt.LeftButton)
         help_dot = next(b for b in d.findChildren(HelpDot) if '600' in b.toolTip())
         self.assertIn('模型均速', help_dot.toolTip())
@@ -672,8 +707,9 @@ class HUDInteractionTests(unittest.TestCase):
                                     if key.endswith(('后重置', '后')) and abs(value[0].center().y()-badge.center().y()) < 2)
                 self.assertLessEqual(width, reset.width())
                 self.assertLess(badge.right(), reset.left())
-                right, amount_width = drawn[remaining]
-                self.assertLess(reset.right(), right.right()-amount_width)
+                right, amount_width = drawn[remaining.removeprefix('余 ')]
+                self.assertIn('余', drawn)
+                self.assertLess(reset.right(), right.right()-amount_width-drawn['余'][1])
                 self.mouse(QEvent.MouseMove, self.hit(f'quota-{index}'))
                 self.assertIn(threshold, w._tooltip._text)
 
@@ -1411,12 +1447,12 @@ class HUDInteractionTests(unittest.TestCase):
         snap = w.hud_snapshot()
         snap['context_window'] = dict(used=8770, limit=10000, free=1230, percent=87.7)
         w.display_options['trend_color'] = '#9972ff'
-        for skin, green in [('forest','#26bd76'),('frosted','#087d50')]:
+        for skin, green in [('forest','#7fd18b'),('frosted','#087d50')]:
             w.set_skin(skin)
             theme = w._active_theme()
             for mix in (None,dict(counts=dict(messages=7000,system=1000,tools=770),overflow=False)):
                 snap['context_mix'] = mix
-                rows = context_rows(snap,theme['dark'])
+                rows = context_rows(snap,theme['dark'],theme)
                 if rows:
                     self.assertEqual(rows[0][2],green)
                     self.assertEqual(len(set(r[2] for r in rows)),4)
@@ -1512,11 +1548,13 @@ class HUDInteractionTests(unittest.TestCase):
         w.show_settings()
         self.assertEqual(w.settings_dialog.theme.currentData(), 'system')
         w.show_model_watch()
-        for scheme, color in ((Qt.ColorScheme.Light,'#ffffff'),(Qt.ColorScheme.Dark,'#000000')):
+        from skins import hud_theme
+        for scheme, name in ((Qt.ColorScheme.Light,'frosted'),(Qt.ColorScheme.Dark,'obsidian')):
+            theme = hud_theme(name)
             w._system_scheme_changed(scheme)
-            self.assertEqual(w._active_theme()['bg'], color)
-            self.assertEqual(w._watch_dialog.palette_data['surface'], color)
-            self.assertIn(color, w.settings_dialog.styleSheet())
+            self.assertEqual(w._active_theme()['bg'], theme['bg'])
+            self.assertEqual(w._watch_dialog.palette_data['surface'], theme['surface'])
+            self.assertIn(theme['surface'], w.settings_dialog.styleSheet())
         w.set_skin('forest')
         w._system_scheme_changed(Qt.ColorScheme.Light)
         self.assertEqual(w._active_theme()['bg'], '#1b3128')

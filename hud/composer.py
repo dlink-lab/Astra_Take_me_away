@@ -12,12 +12,14 @@ def composer_inks(background):
     return text, mix(text, background, .495)
 
 
-def pace_ink(background, quota):
+def pace_ink(background, quota, theme=None):
     # 输入栏跟随宿主底色，深绿和大红在中灰底上需适当提亮。
     primary, secondary = composer_inks(background)
     if not quota or quota['pace_gap'] is None:
         return secondary
-    color = quota_color(quota['pace_gap'], primary == '#fcfcfc')
+    dark = primary == '#fcfcfc'
+    palette = theme.get('quota') if theme and theme['dark'] == dark else None
+    color = quota_color(quota['pace_gap'], dark, palette)
     for amount in (0, .25, .5, .75):
         ink = mix(primary, color, amount)
         if contrast(ink, background) >= 3.5:

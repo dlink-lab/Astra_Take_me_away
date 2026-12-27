@@ -6,10 +6,10 @@ from threading import Thread
 from urllib.error import HTTPError
 
 from PySide6.QtCore import Qt, Signal, QTimer
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
                                QProgressBar, QPushButton, QVBoxLayout)
 import release
-from qt_controls import HelpDot, control_styles
+from qt_controls import ChoiceBox, HelpDot, control_styles
 from hud_model import HUD_NAME
 from runtime import CAPTURE_FAILURES
 from skins import SKINS
@@ -59,11 +59,33 @@ class Settings(QDialog):
         title_row.addWidget(title)
         title_row.addStretch()
         title_row.addWidget(version)
+        self.refresh = QPushButton('检查更新')
+        self.refresh.clicked.connect(self.check)
+        title_row.addWidget(self.refresh)
         body.addLayout(title_row)
+        self.status = QLabel(f'启动时及每 {CHECK_SECONDS//60} 分钟检查一次稳定版' if getattr(hud, 'resident', False)
+                             else '开发预览 · 自动安装仅适用于 Windows 安装版')
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.PlainText)
+        body.addWidget(self.status)
+        self.bar = QProgressBar()
+        self.bar.setFixedHeight(6)
+        self.bar.setTextVisible(False)
+        self.bar.hide()
+        self.progress.connect(self.bar.setValue)
+        body.addWidget(self.bar)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        self.install = QPushButton('更新并重启')
+        self.install.setObjectName('install')
+        self.install.clicked.connect(self.upgrade)
+        self.install.hide()
+        actions.addWidget(self.install)
+        body.addLayout(actions)
         row = QHBoxLayout()
         row.addWidget(QLabel('浮窗主题'))
         row.addStretch()
-        self.theme = QComboBox()
+        self.theme = ChoiceBox()
         self.theme.setMinimumWidth(156)
         for key, label in SKINS.items():
             self.theme.addItem(label, key)
@@ -73,7 +95,7 @@ class Settings(QDialog):
         language_row = QHBoxLayout()
         language_row.addWidget(QLabel('Language / 语言'))
         language_row.addStretch()
-        self.language_box = QComboBox()
+        self.language_box = ChoiceBox()
         self.language_box.setMinimumWidth(156)
         self.language_box.setAccessibleName('Language / 语言')
         for code, name in LANGUAGES.items():
@@ -111,28 +133,6 @@ class Settings(QDialog):
         channel = QLabel('隔离测试频道' if release.TEST else f'GitHub  ·  {release.REPOSITORY}')
         channel.setObjectName('hint')
 
-        self.status = QLabel(f'启动时及每 {CHECK_SECONDS//60} 分钟检查一次稳定版' if getattr(hud, 'resident', False)
-                             else '开发预览 · 自动安装仅适用于 Windows 安装版')
-        self.status.setWordWrap(True)
-        self.status.setTextFormat(Qt.PlainText)
-        body.addWidget(self.status)
-        self.bar = QProgressBar()
-        self.bar.setFixedHeight(6)
-        self.bar.setTextVisible(False)
-        self.bar.hide()
-        self.progress.connect(self.bar.setValue)
-        body.addWidget(self.bar)
-        actions = QHBoxLayout()
-        self.refresh = QPushButton('检查更新')
-        self.refresh.clicked.connect(self.check)
-        actions.addStretch()
-        actions.addWidget(self.refresh)
-        self.install = QPushButton('更新并重启')
-        self.install.setObjectName('install')
-        self.install.clicked.connect(self.upgrade)
-        self.install.hide()
-        actions.addWidget(self.install)
-        body.addLayout(actions)
         footer = QHBoxLayout()
         footer.addWidget(channel)
         footer.addStretch()

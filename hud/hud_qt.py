@@ -785,7 +785,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             )
             # 状态色沿用同明暗的固定主题，透明底只改变底色和文字。
             semantic = hud_theme('obsidian' if dark_bg else 'frosted')
-            base.update({key: semantic[key] for key in ('accent', 'live', 'ok', 'warn', 'danger')})
+            base.update({key: semantic[key] for key in ('accent', 'live', 'ok', 'warn', 'danger', 'green', 'series2', 'series3', 'track')})
         # 反色面板只取周围底色，不叠印底下的文字。Windows 接受亚克力请求
         # 也不保证实际模糊，卡片仍需遮住高对比文本。胶囊保留原有透明度。
         if self._display_state != 'pill':
@@ -994,7 +994,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                    tuple(self.display_options['mini']), badge, bool((badge or self.update_available) and waiting),
                    speed, pace, snap['turn'].get('output_state'), snap['turn'].get('tool_active'), snap['turn'].get('first_wait'),
                    snap['turn'].get('dragon'), snap['turn'].get('basis'),
-                   pace_ink(self.composer_background, snap['lowest_quota']) if pace else None)
+                   pace_ink(self.composer_background, snap['lowest_quota'], self._active_theme()) if pace else None)
             if key == self._strip_paint_key:
                 return
             self._strip_paint_key = key

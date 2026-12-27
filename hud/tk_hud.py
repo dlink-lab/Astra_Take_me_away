@@ -679,7 +679,8 @@ class Widget(RuntimeEngine):
         bar_x, bar_right = 88, 192
         for i, q in enumerate(snap['quotas']):
             y = 235 + dy + 24 * i
-            text_color = quota_color(q['pace_gap'], hud_theme(self.skin)['dark'])
+            theme = hud_theme(self.skin)
+            text_color = quota_color(q['pace_gap'], theme['dark'], theme.get('quota'))
             self.text(16, y, q['label'], 11, ink['muted'])
             label = (q['pace_label'] + ' ' + q['remaining_text']).strip()
             item = self.text(w - 28, y, label, 11, text_color, anchor='ne')
@@ -690,11 +691,11 @@ class Widget(RuntimeEngine):
             rem = q['remaining_percent']
             if rem is not None and rem > 0:
                 end = bar_x + min(100, rem) * (bar_right - bar_x) / 100
-                self.canvas.create_rectangle(bar_x, y + 7, end, y + 11, fill=quota_color(q['pace_gap']), outline='')
+                self.canvas.create_rectangle(bar_x, y + 7, end, y + 11, fill=text_color, outline='')
 
         cost = snap['cost']
         y = 236 + dy + 24 * len(quota)
-        self.text(16, y, '费用估算 · 美元', 11, ink['muted'])
+        self.text(16, y, '费用估算', 11, ink['muted'])
         for i, (key, text) in enumerate(cost_buttons(cost, self.cost_scope)):
             x, col = 16+i*((w-32)//2), (w-32)//2
             action = 'cost-' + key

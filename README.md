@@ -44,9 +44,19 @@
 
 ### 界面预览
 
-右键浮窗 → **视图** 切换四种尺寸，点半月图标切换主题。以下均为演示数据。
+右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换主题，也可在「设置与更新」直接选用墨韵、青瓷等主题。以下均为演示数据。
 
 ![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
+
+<details>
+<summary>查看新主题 · 墨韵与青瓷</summary>
+
+<p align="center">
+  <img src="docs/images/astra-sumi-zh.png" alt="墨韵" width="43%">
+  <img src="docs/images/astra-celadon-zh.png" alt="青瓷" width="43%">
+</p>
+
+</details>
 
 #### 额度守护
 
@@ -121,9 +131,19 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 ### UI Preview
 
-Right-click the HUD → **View** to choose a size. Click the half-moon icon to switch themes. All screenshots below display demo data.
+Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or choose Sumi, Celadon and other themes in Settings & updates. All screenshots below display demo data.
 
 ![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
+
+<details>
+<summary>Preview the Sumi and Celadon themes</summary>
+
+<p align="center">
+  <img src="docs/images/astra-sumi-en.png" alt="Sumi" width="43%">
+  <img src="docs/images/astra-celadon-en.png" alt="Celadon" width="43%">
+</p>
+
+</details>
 
 #### Quota Guard
 

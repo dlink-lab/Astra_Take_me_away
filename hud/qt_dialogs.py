@@ -20,7 +20,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
-    QCheckBox,
     QColorDialog,
     QDialog,
     QFrame,
@@ -41,12 +40,11 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from qt_controls import HelpDot, Switch, control_styles, setting_row
+from qt_controls import HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
                        display_options, quota_color, trend_color)
 from native_window import configure_hwnd
-from skins import SKINS
 from ui_language import LANGUAGES
 import release
 
@@ -546,6 +544,7 @@ class DisplayDialog(_ScrollableSettings):
         # 分类按钮和页脚固定，滚动只影响当前页。
         tabs = QHBoxLayout()
         tabs.setContentsMargins(16, 12, 16, 0)
+        tabs.setSpacing(0)
         self.layout().insertLayout(0, tabs)
         self.pages = QStackedWidget()
         self.body.addWidget(self.pages)
@@ -585,7 +584,7 @@ class DisplayDialog(_ScrollableSettings):
             row = QHBoxLayout()
             row.setSpacing(6)
             for key in keys:
-                button = QCheckBox()
+                button = ThemeCheckBox()
                 button.setCursor(Qt.PointingHandCursor)
                 button.setAccessibleName(DISPLAY_GROUPS[group][key])
                 button.clicked.connect(lambda checked, g=group, k=key: self.toggle(g, k, checked))
@@ -680,11 +679,18 @@ class DisplayDialog(_ScrollableSettings):
                 buttons[value] = btn
             return buttons
         heading('颜色')
-        self.swatches, self.custom_color = self.color_row(body, 'trend_color', '速率曲线颜色')
-        self.wrench_swatches, self.wrench_custom = self.color_row(body, 'wrench_color', '扳手动画颜色')
-        self.ring_swatches, self.ring_custom = self.color_row(body, 'ring_color', '思考点与圆环颜色')
-        body.addSpacing(8)
-        self.render_swatches, self.render_custom = self.color_row(body, 'render_color', '渲染动画颜色')
+        self.color_menu = None
+        self.color_buttons = {}
+        for key, title in (('trend_color', '速率曲线颜色'), ('wrench_color', '扳手动画颜色'),
+                           ('ring_color', '思考点与圆环颜色'), ('render_color', '渲染动画颜色')):
+            button = QPushButton()
+            button.setAutoDefault(False)
+            button.setFixedWidth(164)
+            button.setAccessibleName(title)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda checked=False, k=key: self.show_colors(k))
+            self.color_buttons[key] = button
+            body.addLayout(setting_row(title, button))
         body.addSpacing(4)
         self.wait_buttons = choice_row('首包等待样式','wait_style',
             [('dragon','龙娘思考'),('ring','呼吸圆环'),('timer','纯计时')])
@@ -755,8 +761,9 @@ class DisplayDialog(_ScrollableSettings):
                 border-radius:5px;padding:4px 6px;min-height:18px}}
             QSpinBox:focus, QLineEdit:focus, QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
         """ + control_styles(t))
+        self.sync_colors(t)
         for dot, gap in self.dots:
-            dot.setStyleSheet(f"background:{quota_color(gap, t['dark'])};border-radius:5px")
+            dot.setStyleSheet(f"background:{quota_color(gap, t['dark'], t.get('quota'))};border-radius:5px")
         for tone, dot, _ in self.compaction_ranges:
             dot.setStyleSheet(f"background:{t[tone]};border-radius:3px")
 
@@ -789,60 +796,54 @@ class DisplayDialog(_ScrollableSettings):
         self.hud.select_rate()
         self.apply()
 
-    def color_row(self, body, key, title):
-        def choose(color):
-            self.hud.display_options[key] = color or 'theme'
-            self.apply()
+    # 四项共用一个按需创建的菜单。未设值跟随数据绿，theme 跟随强调色。
+    def show_colors(self, key):
+        if self.color_menu is None:
+            self.color_menu = QMenu(self)
+            self.color_menu.triggered.connect(self.choose_color)
+        menu = self.color_menu
+        menu.clear()
+        self.color_key = key
+        t = self.hud._active_theme()
+        menu.setStyleSheet(f"QMenu {{background:{t['surface']};color:{t['fg']};border:1px solid {t['dim']};padding:4px}}"
+                           "QMenu::item {padding:5px 16px 5px 30px;border-radius:4px}"
+                           f"QMenu::item:selected {{background:{t['tile']};color:{t['accent']}}}")
+        current = self.hud.display_options.get(key, '')
+        for name, color in (('恢复默认颜色', ''), ('跟随主题', 'theme'), ('蓝色', '#399cff'),
+                            ('青色', '#08b8b0'), ('绿色', GREEN), ('橙色', '#f58b26'),
+                            ('粉色', '#ff4b8c'), ('紫色', '#9972ff')):
+            if color == '#399cff':
+                menu.addSeparator()
+            icon = swatch_icon(t['accent'], t['muted']) if color == 'theme' else swatch_icon(color or t['green'])
+            action = menu.addAction(icon, self.ui(name) + ('   ✓' if current == color else ''))
+            action.setData(color)
+        menu.addSeparator()
+        menu.addAction(self.ui('自定义颜色')+'…').setData('custom')
+        button = self.color_buttons[key]
+        menu.popup(button.mapToGlobal(QPoint(0, button.height()+2)))
 
-        def pick():
+    def choose_color(self, action):
+        key, color = self.color_key, action.data()
+        if color == 'custom':
             start = trend_color(self.hud.display_options, self.hud._active_theme(), key)
-            color = QColorDialog.getColor(QColor(start), self, self.ui(title))
-            if color.isValid():
-                choose(color.name())
+            value = QColorDialog.getColor(QColor(start), self, self.color_buttons[key].accessibleName())
+            if not value.isValid():
+                return
+            color = value.name()
+        if color:
+            self.hud.display_options[key] = color
+        else:
+            self.hud.display_options.pop(key, None)
+        self.apply()
 
-        palette = QHBoxLayout()
-        palette.setSpacing(6)
-        palette.addWidget(QLabel(title))
-        palette.addStretch()
-        swatches = {}
-        for name, color in (('跟随主题', ''), ('蓝色', '#399cff'), ('青色', '#08b8b0'),
-                            ('绿色（默认）', GREEN), ('橙色', '#f58b26'), ('粉色', '#ff4b8c'), ('紫色', '#9972ff')):
-            chip = QPushButton()
-            chip.setAccessibleName(name)
-            chip.setToolTip(name)
-            chip.setAutoDefault(False)
-            chip.setCursor(Qt.PointingHandCursor)
-            chip.setCheckable(True)
-            chip.setFixedSize(22, 22)
-            chip.clicked.connect(lambda checked=False, c=color: choose(c))
-            swatches[color] = chip
-            palette.addWidget(chip)
-        custom = QPushButton('+')
-        custom.setFixedSize(22, 22)
-        custom.setAccessibleName(title + ' · 自选…')
-        custom.setStyleSheet('QPushButton {padding:0;min-height:0;border-radius:10px;}')
-        custom.setAutoDefault(False)
-        custom.clicked.connect(pick)
-        palette.addWidget(custom)
-        body.addLayout(palette)
-        return swatches, custom
-
-    def sync_colors(self, current, swatches, custom):
-        if current == 'theme':
-            current = ''
-        for color, chip in swatches.items():
-            chip.setChecked(color == current)
-            if color:
-                chip.setStyleSheet(f'QPushButton {{background:{color};padding:0;min-height:0;'
-                                   'border:none;border-radius:10px;color:#101724;font-weight:bold;}')
-                self.ui.set(chip, '✓' if current == color else '')
-            else:
-                self.ui.set(chip, '✓' if not current else '◐')
-                chip.setStyleSheet('QPushButton {min-height:0;padding:1px;}')
-        custom.setToolTip(current.upper() if current not in swatches else self.ui('自选…'))
-        self.ui.set(custom, '✓' if current not in swatches else '+')
-        fill = f'background:{current};color:#101724;' if current not in swatches else ''
-        custom.setStyleSheet('QPushButton {padding:0;min-height:0;border-radius:10px;'+fill+'}')
+    def sync_colors(self, t):
+        for key, button in self.color_buttons.items():
+            option = self.hud.display_options.get(key)
+            color = trend_color(self.hud.display_options, t, key)
+            caption = '跟随主题' if option == 'theme' else color.upper() if option else '主题默认'
+            self.ui.set(button, caption+'   ▾')
+            button.setIcon(swatch_icon(color, t['muted'] if option == 'theme' else None))
+            button.setToolTip(color.upper())
 
     def sync(self):
         options = self.hud.display_options
@@ -856,10 +857,7 @@ class DisplayDialog(_ScrollableSettings):
         for (_, _, label), text in zip(self.compaction_ranges,
                 (f'正常 {first}', f'紧张 {middle}', f'建议新开 ≥{tight+1}')):
             self.ui.set(label, text)
-        self.sync_colors(options.get('trend_color', GREEN), self.swatches, self.custom_color)
-        self.sync_colors(options.get('wrench_color', GREEN), self.wrench_swatches, self.wrench_custom)
-        self.sync_colors(options.get('ring_color', GREEN), self.ring_swatches, self.ring_custom)
-        self.sync_colors(options.get('render_color', GREEN), self.render_swatches, self.render_custom)
+        self.sync_colors(self.hud._active_theme())
         style = options.get('wait_style','dragon')
         for key, btn in self.wait_buttons.items():
             btn.setChecked(key == style)

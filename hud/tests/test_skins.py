@@ -65,20 +65,47 @@ class SkinTests(unittest.TestCase):
             self.assertEqual(read_preferences(path)['view_mode'], 'auto')
 
     def test_system_palettes_are_opaque_and_do_not_change_manual_themes(self):
-        for dark, bg, fg in ((True,'#000000','#ffffff'),(False,'#ffffff','#000000')):
+        for dark, source in ((True,'obsidian'),(False,'frosted')):
             with patch('skins.system_dark_mode', return_value=dark):
                 theme = hud_theme('system')
-                self.assertEqual((theme['bg'], theme['surface'], theme['fg']), (bg,bg,fg))
+                base = hud_theme(source)
+                for key in ('bg','surface','fg','tile','green','accent','track'):
+                    self.assertEqual(theme[key], base[key])
                 self.assertTrue(theme['surface_alpha']==255 and not theme['acrylic'])
                 self.assertEqual(hud_theme('obsidian')['bg'], '#15171b')
                 self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
 
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
-        for key in ('system', 'obsidian', 'frosted', 'transparent', 'cream', 'forest'):
+        for key in ('system', 'obsidian', 'sumi', 'frosted', 'celadon', 'transparent', 'cream', 'forest'):
             self.assertIn(key, SKINS)
             theme = hud_theme(key)
             for token in ('bg', 'surface', 'tile', 'border', 'fg', 'muted', 'faint', 'dim', 'accent', 'live', 'warn', 'danger'):
                 self.assertIn(token, theme, (key, token))
+
+    def test_theme_contrast_and_priority(self):
+        from hud_model import quota_color, trend_color
+        from transparent import contrast, luminance, mix
+        for name in SKINS:
+            with self.subTest(name=name):
+                t = hud_theme(name)
+                tile = mix(t['tile'], t['surface'], t['tile_alpha']/255)
+                self.assertGreaterEqual(contrast(tile,t['surface']), 1.12)
+                for key in ('fg','muted','faint','accent','ok','live','warn','danger'):
+                    for bg in ('surface','tile'):
+                        self.assertGreaterEqual(contrast(t[key], t[bg]), 4.5, (key,bg))
+                for key in ('green','series2','series3'):
+                    self.assertGreaterEqual(contrast(t[key],t['track']), 3)
+                for gap in range(-100,101):
+                    color = quota_color(gap,t['dark'],t.get('quota'))
+                    self.assertGreaterEqual(contrast(color,t['surface']),4.5,gap)
+                    self.assertGreaterEqual(contrast(color,t['track']),3,gap)
+                if t['dark']:
+                    self.assertGreater(luminance(quota_color(40,True,t.get('quota'))),
+                                       luminance(quota_color(20,True,t.get('quota'))))
+                for key in ('trend_color','ring_color','render_color','wrench_color'):
+                    self.assertEqual(trend_color({},t,key),t['green'])
+                    self.assertEqual(trend_color({key:'theme'},t,key),t['accent'])
+                    self.assertEqual(trend_color({key:'#26bd76'},t,key),'#26bd76')
 
     def test_scale_survives_restart_and_migrates_old_preferences(self):
         with tempfile.TemporaryDirectory() as folder:
