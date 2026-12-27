@@ -807,7 +807,7 @@ class HUDPainting:
             self._hit_regions.append((box, 'context-window', '点击查看最近一次上下文的构成，按日志的实际窗口上限计算'))
             pct = ctx['percent']
             color = GREEN if theme['dark'] else GREEN_LIGHT
-            p.setPen(QColor(theme['danger'] if pct >= 95 else color))
+            p.setPen(QColor(theme['danger'] if pct >= 95 else theme['fg']))
             p.setFont(self._font(14, bold=True, mono=True))
             p.drawText(QRectF(x+74, y+4, 54, 19), Qt.AlignVCenter, f'{pct:.1f}%')
             p.setFont(self._font(13, medium=True, mono=True))
@@ -990,7 +990,7 @@ class HUDPainting:
             x += fm.horizontalAdvance(part)+1
         p.restore()
 
-    def _paint_trend(self, p, box, samples, theme):
+    def _paint_trend(self, p, box, samples, theme, *, show_latest):
         """按所选测速方式绘制已结束轮次，默认选中最新一轮。"""
         p.save()
         self._draw_rounded_box(p, box, 9, _qcolor(theme['tile'], theme['tile_alpha']))
@@ -1001,10 +1001,7 @@ class HUDPainting:
             p.restore()
             return
         peak = max((item['rate'] for item in samples if item['valid']), default=None)
-        mid_label = f'{peak/2:.1f}' if peak else '—'
-        p.setFont(self._font(12, mono=True))
-        # 刻度从个位跨到两位或三位时，历史点仍留在原来的横坐标。
-        left = box.left() + 51
+        left = box.left() + 11
         right = box.right() - 11
         top, bottom = box.top() + 29, box.bottom() - 29
         step = (right - left) / max(1, len(samples) - 1)
@@ -1039,12 +1036,7 @@ class HUDPainting:
         p.drawText(header, Qt.AlignRight | Qt.AlignVCenter,
                    QFontMetricsF(p.font()).elidedText(detail, Qt.ElideRight, max(1, space)))
         cursor = first_x + selected*step
-        p.setFont(self._fit_font(mid_label, left-box.left()-14, 12, mono=True))
-        p.setPen(QColor(theme['muted']))
-        p.drawText(QRectF(box.left()+6, (top+bottom)/2-9, left-box.left()-14, 18),
-                   Qt.AlignRight | Qt.AlignVCenter, mid_label)
         p.setPen(QPen(_qcolor(theme['muted'], 74), .9, Qt.DashLine))
-        p.drawLine(QPointF(left, (top+bottom)/2), QPointF(right, (top+bottom)/2))
         p.drawLine(QPointF(cursor, top-3), QPointF(cursor, bottom+3))
         line_color = trend_color(self.display_options, theme)
         # 按缺失点断开，每段内的平滑连接不超过相邻两个测量值。
@@ -1082,13 +1074,13 @@ class HUDPainting:
                     p.setBrush(QColor(line_color))
                     radius = 1.8
                 p.drawEllipse(dot, radius, radius)
-        # 底部只写所选轮次读数和峰值，不再重复图例色块和单位。
+        # 主读数已显示本轮速度。回看历史、等待首包或隐藏速度模块时保留图内读数。
         cy = box.bottom()-13
-        key_x = box.left()+11
-        p.setFont(self._font(13, medium=True, mono=True))
-        p.setPen(QColor(line_color))
-        rate = row.get('rate')
-        p.drawText(QRectF(key_x, cy-9, 150, 18), Qt.AlignVCenter, f'{rate:.1f} tok/s' if rate is not None else '—')
+        if show_latest or selected != len(samples)-1:
+            p.setFont(self._font(13, medium=True, mono=True))
+            p.setPen(QColor(theme['fg']))
+            rate = row.get('rate')
+            p.drawText(QRectF(left, cy-9, 150, 18), Qt.AlignVCenter, f'{rate:.1f} tok/s' if rate is not None else '—')
         p.setFont(self._font(12))
         p.setPen(QColor(theme['muted']))
         peak_text = f'峰值 {peak:.1f}' if peak is not None else '峰值 —'
@@ -1194,7 +1186,7 @@ class HUDPainting:
             self._draw_rounded_box(p, badge, 5, QColor(ink))
             p.setPen(QColor('#091b19') if theme['dark'] else QColor('white'))
         else:
-            p.setPen(QColor(theme['ok'] if signal == 'match' else ink))
+            p.setPen(QColor(theme['fg'] if signal in ('match', 'likely_match') else ink))
         p.drawText(badge, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(title, Qt.ElideRight, label_w-4))
         self._paint_match_lamp(p, QPointF(lamp_x, bar.center().y()+1), signal, theme)
         signal_tip = '当前对话暂无新版三组抽检结果。旧版记录只在历史中显示。'
@@ -1265,8 +1257,9 @@ class HUDPainting:
         p.setPen(QColor(dot_color))
         p.drawText(srect, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(status_pill, Qt.ElideRight, sw-4))
         mode = snap['cost'].get('speed_mode')
-        if mode and mode.get('tier'):
-            # 速度档未知时不占位显示；已知时只写文字，加速档用强调色。
+        standard = mode and mode.get('tier') == 'standard' and all(
+            mode.get(key) in (None, '', '1') for key in ('included', 'payg'))
+        if mode and mode.get('tier') and not standard:
             text, tip = speed_label(mode)
             text = self.ui(text)
             speed_ink = theme['accent'] if mode['tier'] in ('fast','ultrafast') else theme['muted']
@@ -1288,9 +1281,10 @@ class HUDPainting:
         active = turn.get('tool_active')
         ink = theme['muted'] if active else theme['fg']
         max_width = 129
-        digits_left, digits_width = pad+24, max_width-24
+        marker_slot = 18
+        digits_left, digits_width = pad + marker_slot, max_width - marker_slot
         if not turn.get('first_wait'):
-            self._paint_speed_marker(p,pad,y+18,20,theme,turn,ink)
+            self._paint_speed_marker(p, pad, y+18, marker_slot-3, theme, turn, ink)
         if turn.get('first_wait'):
             timer = self.display_options.get('wait_style')=='timer'
             self._paint_activity(p,pad-2,y+22,48,theme,turn)
@@ -1356,7 +1350,8 @@ class HUDPainting:
 
         if layout.trend.height:
             box = QRectF(pad, layout.trend.top, w-2*pad, layout.trend.height)
-            self._paint_trend(p, box, snap['turn']['sparkline'], theme)
+            self._paint_trend(p, box, turn['sparkline'], theme,
+                              show_latest=not layout.speed.height or turn['speed_numeric'] is None)
         if layout.context.height:
             self._paint_context(p, QRectF(pad, layout.context.top, w-2*pad, layout.context.height),
                                 snap, theme, tile_fill, tile_border)
@@ -1429,9 +1424,10 @@ class HUDPainting:
                 self._hit_regions.append((box, f'clock-{i}', clock_tip))
                 left = pad + 51
                 gap = q['pace_gap']
-                # 横条保持五档色，浅色主题的文字加深以保证可读性。
-                bar_color = quota_color(gap)
-                qcolor = bar_color if theme['dark'] else quota_color(gap, False)
+                # 正常档横条与提示同色，浅底用深灰，以区别于未填充的轨道。
+                qcolor = quota_color(gap, theme['dark'])
+                dark_bar = not theme['dark'] and q['alert_level'] == 'normal'
+                bar_color = qcolor if theme['dark'] or dark_bar else quota_color(gap)
                 tip = f"额度{q['remaining_text']} · 每格为总额度的 1/{segments}"
                 if q['pending']:
                     tip = '等待 Codex 写入该周期的新额度。刷新只重读本机日志，不会请求服务器。'
@@ -1494,7 +1490,9 @@ class HUDPainting:
                 for tick in range(1, segments):
                     fraction = tick / segments
                     x = left + track_w * fraction
-                    color = '#101820' if rem and fraction * 100 <= rem else theme['fg']
+                    color = theme['fg']
+                    if rem and fraction * 100 <= rem:
+                        color = '#ffffff' if dark_bar else '#101820'
                     p.setPen(QPen(_qcolor(color, 155), 1.1))
                     p.drawLine(QPointF(x, track_y+.4), QPointF(x, track_y+5.1))
                 self._hit_regions.append((QRectF(left, y+1, track_w, 33), f'quota-{i}', tip))

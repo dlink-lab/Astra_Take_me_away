@@ -114,6 +114,7 @@ class HUDInteractionTests(unittest.TestCase):
     def test_ten_speed_points_without_average_column(self):
         w = self.w
         snap = w.hud_snapshot()
+        snap['turn'].update(speed_numeric=39, speed_value='39.0')
         snap['turn']['sparkline'] = [
             dict(valid=True, rate=30+i, number=10+i, duration_ms=1000, output_tokens=30+i)
             for i in range(10)]
@@ -133,6 +134,43 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertFalse(any('均速' in x for x in drawn))
                 self.assertIn('缓存命中', drawn)
                 self.assertIn('已完成', drawn)
+                self.assertNotIn('19.5', drawn)  # 半峰值不是实际读数
+                self.assertEqual(f'{30+i}.0 tok/s' in drawn, i != 9)
+            w.display_options['full'] = ['speed']
+            w.draw()
+            drawn.clear()
+            with patch('hud_qt.QPainter', Recorder):
+                w.grab()
+            self.assertIn('39.0 tok/s', drawn)
+
+    def test_standard_speed_does_not_hide_unusual_multipliers(self):
+        w = self.w
+        snap = w.hud_snapshot()
+        with patch.object(w, 'hud_snapshot', return_value=snap):
+            self.expand()
+            for tier, included, payg, show in (
+                ('standard', '1', None, False), ('standard', '1', '1', False),
+                ('standard', None, None, False), ('standard', '1', '2', True),
+                ('fast', '1', '1', True), ('ultrafast', '3', None, True), ('mixed', None, None, True),
+            ):
+                snap['cost']['speed_mode'] = dict(tier=tier, included=included, payg=payg)
+                w.draw()
+                w.grab()
+                self.assertEqual(any(k == 'speed-mode' for _, k, _ in w._hit_regions), show, tier)
+
+    def test_panel_background_blocks_text_when_blur_is_unavailable(self):
+        w = self.w
+        with patch('hud_qt.apply_acrylic', return_value=False):
+            for mode in ('expanded', 'compact'):
+                w.set_view_mode(mode)
+                self.finish_animation()
+                for skin in ('transparent', 'obsidian', 'frosted'):
+                    w.set_skin(skin)
+                    self.assertEqual(w._active_theme()['surface_alpha'], 255, (mode, skin))
+            w.set_view_mode('floating')
+            self.finish_animation()
+            w.set_skin('transparent')
+            self.assertLess(w._active_theme()['surface_alpha'], 255)
 
     def test_switch_reserves_loaded_sections_without_reusing_old_readings(self):
         w = self.w
@@ -422,6 +460,9 @@ class HUDInteractionTests(unittest.TestCase):
                 readings.append(calls)
                 if tool:
                     self.assertLessEqual(w._activity_box.right(),calls[0][1])
+                    if mode == 'expanded':
+                        self.assertEqual(calls[0][1]-w._activity_box.left(), 18)
+                        self.assertEqual(w._activity_box.width(), 15)
             self.assertEqual(*readings)
 
     def test_speed_heading_and_status_keep_their_columns_across_updates(self):
@@ -1083,13 +1124,16 @@ class HUDInteractionTests(unittest.TestCase):
                 img.fill(0)
                 class Measure(QPainter):
                     def drawText(self, *args):
-                        if args[-1] == '87.7%':
+                        if args[-1] in ('87.7%', '95.0%'):
                             self.percent_color = self.pen().color().name()
                         return super().drawText(*args)
-                with Measure(img) as painter:
-                    w._paint_context(painter,QRectF(0,0,320,65),snap,theme,None,None)
-                self.assertEqual(painter.percent_color,green)
-                self.assertEqual(img.pixelColor(26,30).name(),green)
+                for percent, ink in ((87.7, 'fg'), (95.0, 'danger')):
+                    snap['context_window'].update(percent=percent, used=round(percent*100),
+                                                  free=10000-round(percent*100))
+                    with Measure(img) as painter:
+                        w._paint_context(painter,QRectF(0,0,320,65),snap,theme,None,None)
+                    self.assertEqual(painter.percent_color, theme[ink])
+                    self.assertEqual(img.pixelColor(26,30).name(), green)
 
     def test_context_overflow_hover_shows_scaled_and_original_counts(self):
         w = self.w

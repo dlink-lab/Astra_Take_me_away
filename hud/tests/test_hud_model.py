@@ -26,6 +26,7 @@ from hud_model import (
     quota_gap,
     reset_percent,
     reset_clock_text,
+    short_duration,
     recent_turn_history,
 )
 from telemetry import SessionTelemetry
@@ -45,6 +46,9 @@ class HUDModelTests(unittest.TestCase):
         self.assertEqual(format_duration_ms(18400), '18.4s')
         self.assertEqual(format_duration_ms(12400, provisional=True), '~12.4s')
         self.assertEqual(format_duration_ms(84000), '1m 24s')
+        self.assertEqual(short_duration(653000), '10m 53s')
+        self.assertEqual(short_duration(3900000), '1h 05m')
+        self.assertEqual(short_duration(250), '250ms')
         self.assertEqual(format_reset_countdown(None), '')
         self.assertEqual(format_reset_countdown(1000, now=1000), '待刷新')
         self.assertEqual(format_reset_countdown(1000 + 7500, now=1000), '2小时05分后重置')
@@ -85,15 +89,14 @@ class HUDModelTests(unittest.TestCase):
                 elif gap > 10:
                     self.assertGreater(g, max(r, b))
                 else:
-                    self.assertGreater(min(r, g), b)
-                    self.assertGreater(r, g)
+                    self.assertEqual(color, '#c9cdd3' if dark else '#4b525b')
             self.assertEqual(len({quota_color(g, dark) for g in (-31, -30, -15, 0, 15, 30, 31, None)}), 8)
 
     def test_quota_bar_colors_distinguish_both_extremes(self):
-        deep_green, light_green, yellow, pink, red = (
+        deep_green, light_green, neutral, pink, red = (
             bytes.fromhex(quota_color(gap)[1:]) for gap in (40, 20, 0, -20, -40))
         self.assertLess(sum(deep_green), sum(light_green))
-        self.assertGreater(yellow[1], yellow[2])
+        self.assertLessEqual(max(neutral) - min(neutral), 10)
         self.assertGreater(pink[1], red[1])
         self.assertGreater(pink[2], red[2])
         self.assertGreater(red[0], 240)

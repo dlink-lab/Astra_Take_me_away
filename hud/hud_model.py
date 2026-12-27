@@ -180,8 +180,8 @@ def short_duration(ms):
         return f'{ms/1000:.1f}s'
     seconds = int(ms // 1000)
     if seconds < 3600:
-        return f'{seconds//60}m{seconds%60:02d}s'
-    return f'{seconds//3600}h{seconds%3600//60:02d}m'
+        return f'{seconds//60}m {seconds%60:02d}s'
+    return f'{seconds//3600}h {seconds%3600//60:02d}m'
 
 
 def speed_label(mode):
@@ -336,13 +336,12 @@ def quota_alert_level(gap):
 
 
 def quota_color(gap, dark=True):
-    """按额度与时间的百分点差分五档，档内渐变。"""
+    """正常档用中性灰，快慢四档按额度与时间的百分点差渐变。"""
     level = quota_alert_level(gap)
     if level == 'unknown':
         return '#8993a3'
     if level == 'normal':
-        colors = ('#ffe879', '#ffce39') if dark else ('#957700', '#936000')
-        return mix(*colors, (gap + 10) / 20)
+        return '#c9cdd3' if dark else '#4b525b'
     if level == 'abundant':
         colors = ('#009653', '#00b565') if dark else ('#00552f', '#00683a')
     elif level == 'surplus':

@@ -261,6 +261,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.install_reason = ''
         self.auto_probe = AutoProbe(self.meter.home, self.meter.data, demo=self._demo_mode)
         self._acrylic_key = None
+        self._acrylic_active = False
         self._toast_text = ''
         self._toast_until = 0.0
         self._pulse_phase = 0.0
@@ -364,7 +365,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if key == self._acrylic_key:
             return
         self._acrylic_key = key
-        apply_acrylic(
+        applied = apply_acrylic(
             int(self.winId()),
             enabled=use_acrylic,
             tint_abgr=theme.get('acrylic_abgr', 0xB8121620),
@@ -372,6 +373,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             height=key[3],
             radius=key[4],
         )
+        active = use_acrylic and applied
+        if active != self._acrylic_active:
+            self._acrylic_active = active
+            self.update()
 
     # --- RuntimeEngine UI hooks ---
     def _ui_set_title(self, title):
@@ -767,7 +772,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 dark=dark_bg,
                 bg=sampled['bg'],
                 surface=sampled['bg'],
-                surface_alpha=249 if self._display_state == 'expanded' else (172 if self.hover or self._display_state != 'pill' else 118),
+                surface_alpha=172 if self.hover else 118,
                 tile=mix(sampled['fg'], sampled['bg'], 0.12),
                 tile_alpha=155,
                 fg=sampled['fg'],
@@ -780,6 +785,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             # 状态色沿用同明暗的固定主题，透明底只改变底色和文字。
             semantic = hud_theme('obsidian' if dark_bg else 'frosted')
             base.update({key: semantic[key] for key in ('accent', 'live', 'ok', 'warn', 'danger')})
+        # 反色面板只取周围底色，不叠印底下的文字。Windows 接受亚克力请求
+        # 也不保证实际模糊，卡片仍需遮住高对比文本。胶囊保留原有透明度。
+        if self._display_state != 'pill':
+            base['surface_alpha'] = 252 if base['acrylic'] and self._acrylic_active else 255
         return base
 
     def _set_hover(self, inside, force=False):
