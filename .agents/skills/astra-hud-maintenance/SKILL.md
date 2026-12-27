@@ -7,20 +7,20 @@ description: 在本仓库维护 Token 测速与模型指纹浮窗、处理个人
 
 ## 方案与边界
 
-指纹和测速共用 Qt 进程。增强版源码及 Git 历史独立于安装目录。仅按明确要求整合原作者版本，不自动跟版或切回原启动器。默认本地验证和提交，推送、合并、发布分别授权。
+指纹和测速共用 Qt 进程。源码及 Git 历史独立于安装目录。仅按明确要求整合原版，不自动跟版或换启动器。默认本地验证提交，推送、合并、发布分别授权。
 
 ## 个人开发与文档
 
-保护根 [AGENTS.md](../../../AGENTS.md)，仅按明确要求最小改动。复用文件；审核及临时产物勿放仓库根，归入 dist。
+保护 [AGENTS.md](../../../AGENTS.md)，仅按明确要求最小改动。复用文件，临时产物归入 dist。
 
-复用 `zhaoting.ding`。审核后走 PR Squash 合入 `main`，不快进直推。仅发布提交写版本号。小改动不开新工作树，不装拦截或改 GitHub 设置。
+审核后走 PR Squash 合入 `main`，不直推。每次合入后或接手时先 fetch，将最新 `origin/main` 合回复用的 `zhaoting.ding`，推送同名分支并验远端包含主线。保留独有提交，不强推。仅发布提交写版本号。小改动不开新工作树，不装拦截或改 GitHub 设置。
 
 根 README 中英同页，操作见[使用说明](../../../使用说明.md)。「关于本插件」直接打开 release.HOMEPAGE。
 
 ## 查清来源再整合
 
 - 0.20.0 市场包 `7476e55` 与缓存 `21bdd5a` 相差六个运行文件、两个测试，均非已核实的作者提交。初版基于缓存。用 `git diff 7476e55 21bdd5a -- hud` 和 `git diff 21bdd5a...HEAD -- hud` 核对窗口可见性、定位、目录匹配和测试。
-- 用户指定接收作者更新后核对来源与共同基线，隔离导入干净源码做三方比较，不能直接覆盖工作树。旧脚本版位于 %LOCALAPPDATA%\CodexUsagePixelMeter\astra-watch，独立安装版通过 stop.request 暂停旧启动器。核对部署请看安装版本、进程路径、%LOCALAPPDATA%\Astra_Take_me_away\instance.json 和实际资料目录的 widget-status.json，旧 supervisor-state.json 可能过期。
+- 接收原版须核对来源和基线，隔离做三方比较，勿覆盖工作树。独立安装用 stop.request 暂停 %LOCALAPPDATA%\CodexUsagePixelMeter\astra-watch。部署查版本、进程路径、%LOCALAPPDATA%\Astra_Take_me_away\instance.json 和资料目录的 widget-status.json，旧 supervisor-state.json 可能过期。
 
 ## 开发与验证
 
