@@ -944,7 +944,7 @@ class DetailLayout:
 
 
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
-                  amount_height=18, inline_cost=False, note_height=0, breakdown_height=0, context_open=False, has_context=False,
+                  amount_height=18, inline_cost=False, cost_inset=0, note_height=0, breakdown_height=0, context_open=False, has_context=False,
                   metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
@@ -970,7 +970,9 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     context = section('context', CONTEXT_HEIGHT + extra, 11)
     quota_title = section('quota', 22, 18 if context.height else 21)
     quotas = section('quota', QUOTA_ROW_HEIGHT * quota_count if quota_count else 22)
-    cost_title = section('cost', amount_height if inline_cost else 19, 0 if quotas.height else 10)
+    # Transfer space from the footer to the top of the entire cost block, including hit targets.
+    inset = cost_inset if 'cost' in shown else 0
+    cost_title = section('cost', amount_height if inline_cost else 19, inset + (0 if quotas.height else 10))
     amounts = cost_title if inline_cost else section('cost', amount_height)
     detail = section('cost', breakdown_height, 2)
     basis = section('cost', 14 if breakdown_height else 0)
@@ -978,8 +980,10 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     if not shown and not has_feedback:
         y += 36  # 仅选择了尚无数据的模块时，保留提示和设置入口。
     feedback = Section(y + (6 if has_feedback else 0), 28 if has_feedback else 0)
+    # Wrapped notes and feedback still need their full clearance above the resize handle.
+    footer = 14 if note.height or detail.height or feedback.height else 14 - inset
     return DetailLayout(toolbar, fingerprint, turn_heading, speed, timing, trend, context, quota_title,
-                        quotas, cost_title, amounts, detail, basis, note, feedback, feedback.bottom+14)
+                        quotas, cost_title, amounts, detail, basis, note, feedback, feedback.bottom+footer)
 
 
 def hud_dimensions(display_state, quota_count, has_feedback, has_sparkline=False):

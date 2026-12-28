@@ -145,7 +145,7 @@ class SkinTests(unittest.TestCase):
 
     def test_ocean_depth_tracks_visible_modules_and_keeps_quota_legible(self):
         from hud_model import detail_layout
-        from skin_ocean import depth_stops
+        from skin_ocean import COST_INSET, depth_stops
         from transparent import contrast
         theme = hud_theme('ocean')
         self.assertGreaterEqual(contrast(theme['fg'],theme['tide_water']), 7)
@@ -155,15 +155,14 @@ class SkinTests(unittest.TestCase):
                 for token in ('fg', 'muted', 'accent'):
                     self.assertGreaterEqual(contrast(color,theme[token]),4.5,(color,token))
         for hidden in ((), ('context',), ('trend','timing'), ('cost',), ('quota',), ('quota','cost')):
-            layout = detail_layout(2,False,True,has_context=True,hidden=hidden)
+            layout = detail_layout(2,False,True,has_context=True,hidden=hidden,cost_inset=COST_INSET)
             middle, reef, sand = depth_stops(layout.height,layout,False)
             self.assertLessEqual(39,middle)
             self.assertLessEqual(middle,reef)
             self.assertLessEqual(reef,sand)
             if layout.cost_title.height:
-                self.assertEqual(sand, layout.amounts.top)
-                self.assertGreaterEqual(sand, layout.cost_title.bottom)
-                self.assertEqual(sand - (layout.cost_title.top - 2), 21)
+                self.assertEqual(sand + COST_INSET, layout.cost_title.top)
+                self.assertLess(sand, layout.amounts.top)
             else:
                 self.assertEqual(sand,layout.height-10)
 

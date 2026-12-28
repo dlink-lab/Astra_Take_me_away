@@ -42,7 +42,7 @@ from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
 from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
-from skin_ocean import Scene
+from skin_ocean import COST_INSET, Scene
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
 from qt_dialogs import DialogActions, _TooltipBubble
@@ -641,7 +641,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._ready_sections = timing, trend, context, note_height
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
-            inline_cost=inline_cost,
+            inline_cost=inline_cost, cost_inset=COST_INSET if self.skin == 'ocean' else 0,
             amount_height=max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22) for _, value in amounts),
             note_height=note_height,
             breakdown_height=breakdown.height,

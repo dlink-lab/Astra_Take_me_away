@@ -1731,15 +1731,15 @@ class HUDPainting:
     @staticmethod
     def _inline_cost_cells(width):
         # The title and AntTrail keep their own columns. Never compress a price to make it fit.
-        start, end = 62, width-36
-        split = start + round((end-start)*.46)
+        start, end = 56, width-34
+        split = start + round((end-start)*.43)
         return ((start, split-start-2), (split, end-split-2))
 
     def _cost_fits_row(self, width, amounts):
         metrics = QFontMetricsF(self._font(13, medium=True, family='rounded'))
         for (_, label), (_, space) in zip(amounts, self._inline_cost_cells(width)):
             text = self.ui(label).lstrip('▸▾▴▶▼ ')
-            if metrics.horizontalAdvance(text) > space-18:
+            if metrics.horizontalAdvance(text) > space-15:
                 return False
         return True
 
@@ -1751,7 +1751,7 @@ class HUDPainting:
         row_height = layout.cost_title.height if cells else 17
         p.setFont(self._section_font(theme['shell']=='paper'))
         p.setPen(QColor(theme['fg']))
-        p.drawText(QRectF(pad, y, 62 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
+        p.drawText(QRectF(pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
         self._paint_anttrail(p, QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19), theme)
         for i, (scope, label) in enumerate(amounts):
             label = self.ui(label)
@@ -1764,11 +1764,11 @@ class HUDPainting:
                 self._draw_rounded_box(p, rect, 4, _qcolor(theme['accent'], 24))
             p.setPen(QColor(theme['accent'] if selected or self._hover_target == action else theme['fg']))
             if theme['shell']=='ocean':
-                ocean.icon(p,'coin',QPointF(rect.left()+8,rect.center().y()),10)
+                ocean.icon(p,'coin',QPointF(rect.left()+6,rect.center().y()),10)
                 label=label.lstrip('▸▾▴▶▼ ')
                 right_pad = 2 if cells else 4
-                p.setFont(self._fit_font(label,rect.width()-16-right_pad,13,medium=True,family=theme['numeric']))
-                rect_text=rect.adjusted(16,0,-right_pad,0)
+                rect_text=rect.adjusted(13,0,-right_pad,0)
+                p.setFont(self._fit_font(label,rect_text.width(),13,medium=True,family=theme['numeric']))
             else:
                 p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
                 rect_text=rect.adjusted(4,0,-4,0)

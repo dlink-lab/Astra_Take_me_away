@@ -1830,13 +1830,17 @@ class HUDInteractionTests(unittest.TestCase):
         w.set_skin('ocean')
         for language in ('zh', 'en'):
             w.set_language(language)
-            w.cost.update(turn='$15.68',session='$394.03')
+            w.cost.update(turn='$19.11',session='$1,779.49')
             w.draw()
             self.finish_animation()
             w.grab()
             layout = w._expanded_parts(w._paint_snapshot)[0]
             self.assertEqual(layout.cost_title, layout.amounts)
+            self.assertEqual(layout.cost_title.top, layout.quotas.bottom + 4)
             rects = {key:rect for rect,key,_ in w._hit_regions}
+            for key in ('anttrail', 'cost-turn', 'cost-session'):
+                self.assertEqual(rects[key].top(),layout.cost_title.top)
+                self.assertEqual(w._hit_test(rects[key].center())[0],key)
             self.assertLess(rects['cost-turn'].right(), rects['cost-session'].left())
             self.assertLess(rects['cost-session'].right(), rects['anttrail'].left())
             w.cost.update(session='$1,234,567.89')
@@ -1924,7 +1928,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.finish_animation()
             collapsed = w.logical_height
             self.assertEqual(basis_count(), 0)
-            self.assertEqual(collapsed, w._detail_layout(snap, w.logical_width).detail_top + 14)
+            self.assertEqual(collapsed, w._detail_layout(snap, w.logical_width).detail_top + 10)
             click('cost-turn')
             self.assertEqual(w.cost_scope, 'turn')
             self.assertEqual(basis_count(), 1)
