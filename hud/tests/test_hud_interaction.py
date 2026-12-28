@@ -213,11 +213,86 @@ class HUDInteractionTests(unittest.TestCase):
                 with patch('skin_scene.time.monotonic',return_value=w._scene.next_meteor-.01):
                     w.grab()
                     self.assertIsNone(w._scene.flight)
-            self.assertTrue(all(12<=gap<=30 for gap in gaps))
+            self.assertTrue(all(6<=gap<=14 for gap in gaps))
             self.assertEqual(len(set(gaps)),3)
             w.display_options['cosmos_motion']=False
             w.grab()
             self.assertIsNone(w._scene.flight)
+            self.assertIsNone(w._scene.next_meteor)
+            self.assertFalse(w._activity_timer.isActive())
+
+    def test_idle_meteors_use_passive_refresh_and_reschedule_without_interrupting_flight(self):
+        from random import Random
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('cosmos')
+        w._apply_demo_state('calibrated')
+        w._toast_text = ''
+        w._toast_until = 0
+        self.finish_animation()
+        scene = w._scene
+        scene.rng = Random(19)
+        scene.next_meteor = None
+        snap = w.hud_snapshot()
+        with patch.object(w, 'hud_snapshot', return_value=snap), patch('skin_scene.motion_allowed', return_value=True), \
+                patch('skin_scene.time.monotonic', return_value=100) as clock:
+            w.draw()
+            w.repaint()
+            due = scene.next_meteor
+            self.assertTrue(120 <= due <= 145)
+            self.assertFalse(w._activity_timer.isActive())
+            with patch.object(w, 'update', wraps=w.update) as update:
+                clock.return_value = due - 1
+                w._ui_draw()
+                update.assert_not_called()
+                clock.return_value = due
+                w._ui_draw()
+                update.assert_called()
+            w.repaint()
+            flight = scene.flight
+            self.assertIsNotNone(flight)
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertTrue(20 <= scene.next_meteor-flight.end <= 45)
+            clock.return_value = due + .3
+            snap['turn']['active'] = True
+            w.draw()
+            w.grab()
+            self.assertIs(scene.flight, flight)
+            self.assertTrue(6 <= scene.next_meteor-flight.end <= 14)
+            clock.return_value = flight.end + .1
+            snap['turn']['active'] = False
+            w.draw()
+            w.grab()
+            self.assertIsNone(scene.flight)
+            self.assertTrue(20 <= scene.next_meteor-clock.return_value <= 45)
+            self.assertFalse(w._activity_timer.isActive())
+            snap['turn']['active'] = True
+            w.draw()
+            w.grab()
+            self.assertTrue(6 <= scene.next_meteor-clock.return_value <= 14)
+
+    def test_cosmos_idle_meteors_respect_motion_and_view(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('cosmos')
+        w._apply_demo_state('calibrated')
+        with patch('skin_scene.motion_allowed',return_value=True):
+            for view in ('expanded','compact','floating'):
+                w.set_view_mode(view)
+                w.panel_open = False
+                w.draw()
+                self.finish_animation()
+                w.grab()
+                self.assertEqual(w._scene.next_meteor is not None,view != 'floating')
+                self.assertFalse(w._activity_timer.isActive())
+            w.set_view_mode('expanded')
+            self.finish_animation()
+            w.display_options['cosmos_motion'] = False
+            w.grab()
+            self.assertIsNone(w._scene.next_meteor)
+        with patch('skin_scene.motion_allowed',return_value=False):
+            w.display_options['cosmos_motion'] = True
+            w.grab()
             self.assertIsNone(w._scene.next_meteor)
             self.assertFalse(w._activity_timer.isActive())
 

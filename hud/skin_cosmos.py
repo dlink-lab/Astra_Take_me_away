@@ -977,27 +977,32 @@ class Scene(LayerScene):
         self.rng = Random()
         self.next_meteor = None
         self.flight = None
+        self.meteor_active = None
+
+    def meteor_due(self, now):
+        return self.next_meteor is not None and now >= self.next_meteor
+
+    def meteor_gap(self):
+        return self.rng.uniform(6, 14) if self.active_motion else self.rng.uniform(20, 45)
 
     def scenery(self, p, w, h, t, pill, compact, layout):
         top = layout.cost_title.top if layout and layout.cost_title.height else h
         self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 25), top), shell)
-        if not self.active_motion or pill or h < 80:
-            self.flight = None
-            if not self.enabled or (self.next_meteor is not None and self.last >= self.next_meteor):
-                self.next_meteor = None
+        bands = meteor_bands(w, h, layout) if self.enabled and not pill and h >= 80 else []
+        if not bands:
+            self.flight = self.next_meteor = self.meteor_active = None
             return
 
-        # One schedule per panel. Waiting requires no meteor timer or repaint.
-        if self.next_meteor is None:
-            self.next_meteor = self.last + self.rng.uniform(6, 14)
-        if self.flight is None and self.last < self.next_meteor:
-            return
-        bands = meteor_bands(w, h, layout)
         if self.flight and (self.last >= self.flight.end or self.flight.band not in bands):
             self.flight = None
-        if bands and self.last >= self.next_meteor:
+        # A turn changes the waiting interval, never the trajectory already on screen.
+        if self.next_meteor is None or self.meteor_active != self.active_motion:
+            self.meteor_active = self.active_motion
+            start = self.flight.end if self.flight else self.last
+            self.next_meteor = start + self.meteor_gap()
+        if self.meteor_due(self.last):
             self.flight = new_meteor(self.rng, self.rng.choice(bands), self.last)
-            self.next_meteor = self.flight.end + self.rng.uniform(12, 30)
+            self.next_meteor = self.flight.end + self.meteor_gap()
         if self.flight:
             self.add(self.flight.band, self.flight.paint, self.flight.end)
 

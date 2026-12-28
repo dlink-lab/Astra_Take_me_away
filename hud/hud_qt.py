@@ -987,8 +987,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                    snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running,
                    self.auto_probe.guard.enabled, self.auto_probe.guard.error, self.auto_probe.guard_batch,
                    self.update_available, self.composer_strip, host.get('width'), host.get('height'), host.get('work'))
+            # The regular UI heartbeat wakes a due meteor without animating between flights.
             if (passive and key == self._idle_frame and self._display_state == target
-                    and not (self._hover_target or '').startswith('clock-')):
+                    and not (self._hover_target or '').startswith('clock-')
+                    and not (isinstance(self._scene, skin_cosmos.Scene) and self._scene.meteor_due(time.monotonic()))):
                 return
             self._idle_frame = key
         else:
