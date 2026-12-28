@@ -329,6 +329,33 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertNotEqual(gap.pixelColor(150,15),QColor(t['tile']))
         self.assertNotEqual(plot([[1]]).pixelColor(45,15),QColor(t['tile']))
 
+    def test_cosmos_atlas_uses_real_usage_and_stable_engraving(self):
+        import skin_cosmos as cosmos
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('cosmos')
+        w._toast_text = ''
+        w._toast_until = 0
+        self.finish_animation()
+        snap = w.hud_snapshot()
+        snap['context_mix'] = None
+        with patch.object(w,'hud_snapshot',return_value=snap), patch('skin_scene.motion_allowed',return_value=False):
+            for used in (0, 1, 9499, 9500, 9700, 10000):
+                with self.subTest(used=used):
+                    snap['context_window'].update(used=used, limit=10000, free=10000-used, percent=used/100)
+                    w.draw()
+                    with patch.object(cosmos,'eclipse',wraps=cosmos.eclipse) as corona:
+                        w.grab()
+                        self.assertEqual(corona.called,used>=9500)
+                    bars = {key:rect for rect,key,_ in w._hit_regions if key.startswith('context-bar-')}
+                    width = sum(rect.width() for rect in bars.values())
+                    filled = bars['context-bar-used'].width() if used else 0
+                    self.assertAlmostEqual(filled/width,used/10000)
+                    self.assertFalse(w._activity_timer.isActive())
+        first = cosmos.atlas_band(112.5,13.5,'#347f79',0).toImage()
+        cosmos.atlas_band.cache_clear()
+        self.assertEqual(first,cosmos.atlas_band(112.5,13.5,'#347f79',0).toImage())
+
     def test_cosmos_dials_hits_spectrum_and_lunar_prices(self):
         w=self.w
         w._init_demo_data()

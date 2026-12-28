@@ -29,6 +29,7 @@ COST_INSET = 4
 SILVER = '#9cb0cc'
 ICE = '#85a7dc'
 SKY = '#050609'
+ATLAS_NIGHT = '#040814'
 
 
 def stroke(color, width=1.35):
@@ -708,38 +709,56 @@ def dial_arcs(percent, ticks):
         yield 90 + step * i + 3.75, step - 7.5, 1 - fraction
 
 
+def compass_star(p, pt, radius, brass, fill='#eef5ff'):
+    p.save()
+    p.translate(pt)
+    p.rotate(45)
+    p.fillPath(star_path(radius * 0.58, 0.24), QColor(brass))
+    p.rotate(-45)
+    p.setPen(stroke(brass, 0.6))
+    p.setBrush(QColor(fill))
+    p.drawPath(star_path(radius, 0.22))
+    p.restore()
+
+
 def polar_dial(p, box, percent, ticks, text, t, rise=1):
     p.save()
     p.translate(box.center())
+    p.scale(box.width() / 38, box.width() / 38)
+    # The equatorial and ecliptic rings pass behind the opaque clock face.
     p.setBrush(Qt.NoBrush)
-    pen = QPen(tint(t['border'], 48), 0.8, Qt.DotLine)
-    p.setPen(pen)
-    p.drawEllipse(P(), 13.9, 13.9)
-    for a in (0, 90, 180):
+    for angle, ink, width in ((-26, tint(t['warn'], 138), 0.88), (26, tint('#729ad4', 122), 0.82)):
         p.save()
-        p.rotate(a)
-        p.setPen(stroke(tint(t['border'], 160), 1))
-        line(p, 18.5, 0, 20.7, 0)
+        p.rotate(angle)
+        p.setPen(stroke(ink, width))
+        p.drawEllipse(P(), 20, 7)
         p.restore()
-    ring = QRectF(-16.5, -16.5, 33, 33)
+    p.setPen(stroke('#4f73ab', 1))
+    p.setBrush(QColor(ATLAS_NIGHT))
+    p.drawEllipse(P(), 17.8, 17.8)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke(tint('#729ad4', 46), 0.6))
+    p.drawEllipse(P(), 6.4, 12.4)
+    p.drawEllipse(P(), 12.4, 5.6)
+    ring = QRectF(-15.6, -15.6, 31.2, 31.2)
+    base_pen = QPen(QColor(t['track']), 2.9, Qt.SolidLine, Qt.FlatCap)
+    time_pen = QPen(QColor(t['quota_ring']), 2.9, Qt.SolidLine, Qt.FlatCap)
     front = None
     for i, (a, length, used) in enumerate(dial_arcs(percent, ticks)):
-        p.setPen(QPen(QColor(t['track']), 3, Qt.SolidLine, Qt.FlatCap))
+        p.setPen(base_pen)
         p.drawArc(ring, round(a * 16), round(length * 16))
         start = a + length * used
         if used < 1 and front is None:
             front = start
         visible = length * (1 - used) * min(1, max(0, rise * ticks - i))
         if visible > 0:
-            p.setPen(QPen(QColor(t['quota_ring']), 3, Qt.SolidLine, Qt.FlatCap))
+            p.setPen(time_pen)
             p.drawArc(ring, round(16 * start), round(16 * visible))
-    star(p, P(0, -21.6), 3.8, t['fg'])
+    compass_star(p, P(0, -19.2), 3.2, t['warn'], '#fff5df')
     if front is not None and percent and percent < 100 and rise == 1:
         angle = radians(front)
-        # Place the bead on the inner edge of the arc, independent of text length.
-        pt = P(15.8 * cos(angle), -15.8 * sin(angle))
-        disk(p, pt, 2.85, t['surface'])
-        disk(p, pt, 2.25, t['accent'])
+        pt = P(15.6 * cos(angle), -15.6 * sin(angle))
+        compass_star(p, pt, 3.3, t['warn'], '#ffffff')
     f = font(11, True)
     p.setFont(f)
     p.setPen(QColor(t['fg'] if percent is not None else t['muted']))
@@ -760,17 +779,117 @@ def black_hole(p, center, color):
     p.restore()
 
 
-def spectrum_bar(p, box, percent, t):
-    p.save()
-    p.setPen(stroke(tint(SILVER, 98), 0.8))
-    for i in range(1, 64):
-        x = box.x() + box.width() * i / 64
-        line(p, x, box.bottom() - 1, x, box.bottom() - (5 if i % 4 == 0 else 3))
-    p.setPen(stroke(t['danger'] if percent >= 95 else '#416095', 1))
+def atlas_void(p, track):
+    p.fillRect(track, QColor(ATLAS_NIGHT))
+    cy = track.center().y()
+    radius = 1.45 * track.height()
     p.setBrush(Qt.NoBrush)
-    p.drawRoundedRect(box, 4, 4)
-    if percent >= 95:
-        black_hole(p, P(box.right() - 7, box.center().y()), t['danger'])
+    p.setPen(stroke(tint('#729ad4', 52), 0.7))
+    for x in range(22, int(track.width()), 26):
+        arc = QRectF(track.left() + x - radius, cy - radius, radius * 2, radius * 2)
+        p.drawArc(arc, -38 * 16, 76 * 16)
+    p.setPen(QPen(tint('#729ad4', 70), 0.65, Qt.DashLine))
+    line(p, track.left(), cy, track.right(), cy)
+
+
+@lru_cache(maxsize=16)
+def atlas_band(width, height, color, index):
+    # Bake the engraving at high resolution. The same segment always has the same stars.
+    tile = QPixmap(math.ceil(width * 3), math.ceil(height * 3))
+    tile.setDevicePixelRatio(3)
+    tile.fill(Qt.transparent)
+    with QPainter(tile) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        base = QColor(color)
+        wash = QLinearGradient(0, 0, 0, height)
+        for pos, shade in ((0, 135), (0.25, 100), (0.75, 106), (1, 145)):
+            wash.setColorAt(pos, base.darker(shade))
+        p.fillRect(QRectF(0, 0, width, height), wash)
+        p.setPen(stroke(tint('#d8e6fa', 36), 0.65))
+        for x in range(-8, math.ceil(width), 4):
+            line(p, x, height, x + 0.55 * height, 0)
+        p.setPen(stroke(tint('#d8e6fa', 68), 0.65))
+        for y in (1.1, height - 1.1):
+            line(p, 0, y, width, y)
+        if width > 16:
+            rng = Random(1710 + index * 53)
+            count = max(2, 1 + round((width - 10) / 15))
+            stars = QPolygonF([
+                P(5 + (width - 10) * i / (count - 1),
+                  height * (0.5 + (1 if (i + index) % 2 else -1) * rng.uniform(0.14, 0.29)))
+                for i in range(count)
+            ])
+            p.setPen(stroke(tint('#e4eefc', 165), 0.85))
+            p.drawPolyline(stars)
+            for i, pt in enumerate(stars):
+                if i % 3 == 0:
+                    compass_star(p, pt, 3, '#e4eefc', '#cca76d' if index == i == 0 else '#eef5ff')
+                else:
+                    p.setPen(stroke('#e4eefc', 0.75))
+                    p.setBrush(QColor('#071024'))
+                    p.drawEllipse(pt, 1.7, 1.7)
+                    disk(p, pt, 0.72, '#e4eefc')
+        if index:
+            p.setPen(stroke('#cadcf5', 0.95))
+            line(p, 0.47, 0, 0.47, height)
+    return tile
+
+
+def atlas_segment(p, bar, color, index):
+    p.save()
+    p.setClipRect(bar, Qt.IntersectClip)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawPixmap(bar.topLeft(), atlas_band(bar.width(), bar.height(), color, index))
+    p.restore()
+
+
+def eclipse(p, center, color):
+    p.save()
+    p.translate(center)
+    p.setPen(stroke(color, 0.75))
+    for i in range(16):
+        line(p, 0, -3.9, 0, -5.22 if i % 2 == 0 else -4.5)
+        p.rotate(22.5)
+    p.setPen(stroke(color, 1.05))
+    p.setBrush(QColor(ATLAS_NIGHT))
+    p.drawEllipse(P(), 3.6, 3.6)
+    p.restore()
+
+
+def spectrum_bar(p, box, fraction, t):
+    p.save()
+    critical = fraction >= 0.95
+    accent = t['danger'] if critical else t['warn']
+    cy = box.center().y()
+    ax = box.left() + max(2, min(box.width() - 2, box.width() * fraction))
+    if critical:
+        # Keep the last few percent readable when the sight crosses the corona.
+        ex = box.right() - 8.5
+        if abs(ax - ex) < 9:
+            ex = ax + 9 if ax + 15 <= box.right() else ax - 10
+        eclipse(p, P(ex, cy), accent)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke(t['danger'] if critical else '#729ad4', 0.9))
+    for x, direction in ((box.left(), -1), (box.right(), 1)):
+        p.save()
+        p.translate(x, cy)
+        p.scale(direction, 1)
+        for sign in (-1, 1):
+            curl = QPainterPath(P(0, 2 * sign))
+            curl.cubicTo(3.8, 9 * sign, 6, 0.5 * sign, 2.7, 2.2 * sign)
+            p.drawPath(curl)
+        line(p, 0, 0, 3.6, 0)
+        p.restore()
+    p.setPen(stroke(t['danger'] if critical else '#5a7fb8', 1.05))
+    p.drawRoundedRect(box, 3.5, 3.5)
+    p.setPen(stroke(tint('#c4d6f0', 65), 0.55))
+    p.drawRoundedRect(box.adjusted(1.3, 1.3, -1.3, -1.3), 2.2, 2.2)
+    p.setPen(stroke(accent, 1.1))
+    line(p, ax, box.top() - 1.5, ax, box.bottom() + 1.5)
+    p.setPen(stroke('#eef5ff', 1))
+    p.setBrush(QColor('#071024'))
+    p.drawPolygon(QPolygonF([P(ax, cy - 3.6), P(ax + 3, cy), P(ax, cy + 3.6), P(ax - 3, cy)]))
+    disk(p, P(ax, cy), 1.15, accent)
     p.restore()
 
 
@@ -1042,7 +1161,7 @@ class Scene(LayerScene):
             )
 
         if self.enabled and self.last - start < 0.45:
-            self.add(box.united(chart).adjusted(-4, -7, 2, 2), paint, start + 0.45)
+            self.add(box.united(chart).adjusted(-5, -8, 3, 3), paint, start + 0.45)
         else:
             paint(p, self.last)
 

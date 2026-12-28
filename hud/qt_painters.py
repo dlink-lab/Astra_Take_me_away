@@ -1141,17 +1141,19 @@ class HUDPainting:
             p.save()
             mask = QPainterPath()
             sky = theme['shell']=='cosmos'
-            track = QRectF(x, y+25, width, 12) if sky else QRectF(x, y+26, width, 10)
+            track = QRectF(x, y+24.5, width, 13.5) if sky else QRectF(x, y+26, width, 10)
             if theme['shell']=='industrial':
                 track=QRectF(x+8,y+24,width-16,14)
             if theme['shell']=='forest':
                 mask.addRect(track)
             else:
-                mask.addRoundedRect(track, 4 if sky else 5, 4 if sky else 5)
+                mask.addRoundedRect(track, 3.5 if sky else 5, 3.5 if sky else 5)
             p.setClipPath(mask, Qt.IntersectClip)
+            if sky:
+                cosmos.atlas_void(p,track)
             cursor = track.left()
             total = 0
-            for key, name, tint, count in segments:
+            for index, (key, name, tint, count) in enumerate(segments):
                 total += count
                 stop = track.left() + track.width()*min(total, ctx['limit']) / ctx['limit']
                 if stop <= cursor:
@@ -1168,11 +1170,12 @@ class HUDPainting:
                 if key == 'rest':
                     active |= any(self._hover_target == 'context-part-'+r[0] for r in rows[len(TOP_COLORS):-1])
                 bar = QRectF(cursor, track.y(), stop-cursor, track.height())
-                if sky:
-                    tint = {'rest':'#647b99','free':theme['bg']}.get(key,tint)
                 if theme['shell']=='ocean' and key=='rest':
                     tint='#9fd0e6'
-                if theme['shell']=='industrial':
+                if sky:
+                    if key != 'free':
+                        cosmos.atlas_segment(p,bar,'#647b99' if key=='rest' else tint,index)
+                elif theme['shell']=='industrial':
                     steam.liquid(p,bar,tint,key=='free')
                 elif theme['shell']=='forest' and key!='free':
                     forest.bevel(p,bar,tint)
@@ -1195,7 +1198,7 @@ class HUDPainting:
                 forest.terrarium(p,track,pct,theme)
                 p.restore()
             if sky:
-                cosmos.spectrum_bar(p,track,pct,theme)
+                cosmos.spectrum_bar(p,track,ctx['used']/ctx['limit'],theme)
             if theme['shell']=='ocean':
                 ocean.aquarium(p,QRectF(x,y+23,width,14),pct/100,theme['accent'])
             record = f'压缩 {compactions} 次' if status else '压缩记录待更新'
