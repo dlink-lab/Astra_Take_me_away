@@ -203,7 +203,7 @@ def snapshot():
     return files, values
 
 
-def recovery_matrix():
+def recovery_matrix(upgraded_theme):
     """Run only against disposable, separately built -Test packages."""
     incoming, backup = DEST/'.incoming', DEST/'.rollback'
     control = shell_path(28)/(APP+'.setup-state')
@@ -237,8 +237,10 @@ def recovery_matrix():
 
     def launch(version, previous):
         state = wait('instance.json', lambda s: s['version'] == version and s['pid'] != previous, 60)
-        assert state['theme'] == 'forest' and Path(state['exe']) == EXE
-        wait('state.json', lambda s: s['language'] == 'en' and s['theme'] == 'forest')
+        # 回滚必须恢复旧版选中的森林。重试成功后按与正常升级相同的规则读取旧偏好。
+        theme = 'forest' if version == OLD else upgraded_theme
+        assert state['theme'] == theme and Path(state['exe']) == EXE
+        wait('state.json', lambda s: s['pid'] == state['pid'] and s['language'] == 'en' and s['theme'] == theme)
         assert hashlib.sha256(prefs.read_bytes()).hexdigest() == old[0][str(prefs)]
         return state['pid']
 
@@ -447,9 +449,11 @@ def exercise(recovery, server, missing_base):
         assert not Channel.downloads
         print('PASS Beta enrollment and signed notification before download')
     before = prefs.read_bytes()
+    # An older profile starts in Ocean once. A selection saved by an Ocean-aware version wins.
+    expected_theme = 'forest' if json.loads(before).get('ocean_default_applied') is True else 'ocean'
     if recovery:
         server.shutdown()
-        recovery_matrix()
+        recovery_matrix(expected_theme)
         return
     full = package(NEW).name
     attempts = [Channel.delta, full] if Channel.delta else [full]
@@ -477,8 +481,6 @@ def exercise(recovery, server, missing_base):
     process.wait(timeout=120)
     instance = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
     assert Path(instance['exe']).resolve() == EXE
-    # An older profile starts in Ocean once. A selection saved by an Ocean-aware version wins.
-    expected_theme = 'forest' if json.loads(before).get('ocean_default_applied') is True else 'ocean'
     assert instance['theme'] == expected_theme, (instance['theme'], expected_theme)
     assert Path(instance['data']).resolve() == prefs.parent.resolve() and prefs.read_bytes() == before
     print(f'PASS theme: forest -> {expected_theme}, previous preference file unchanged')
