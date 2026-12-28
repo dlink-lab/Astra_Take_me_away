@@ -22,6 +22,7 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QPainter,
     QPen,
+    QRegion,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -43,6 +44,8 @@ from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
 import skin_ocean
+import skin_art
+from skin_scene import motion_allowed
 import skin_cosmos
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
@@ -269,6 +272,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._toast_text = ''
         self._toast_until = 0.0
         self._pulse_phase = 0.0
+        self._margin_motion = False
         self._strip_paint_key = None
         self._morph_start_geom: QRect | None = None
         self._morph_end_geom: QRect | None = None
@@ -913,17 +917,26 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         scale = self.render_scale
         return QRectF(9*scale, 11*scale, 20*scale, 23*scale).toAlignedRect()
 
+    def _pulse_region(self):
+        region = QRegion(self._pulse_rect())
+        if self._margin_motion:
+            scale = self.render_scale
+            height = QWidget.height(self) - 54*scale
+            if height > 0:
+                for left in (5*scale, QWidget.width(self)-15*scale):
+                    region |= QRegion(QRectF(left,36*scale,10*scale,height).toAlignedRect())
+        return region
+
     def _on_pulse_tick(self):
         self._pulse_phase = (self._pulse_phase + 0.14) % (math.tau)
         if self._toast_text and time.monotonic() >= self._toast_until:
             self._toast_text = ''
             snap = self._paint_snapshot
-            if self._scene or not (self.visible and self.app_active and snap['header']['pulse']):
+            if self._scene or not (self.visible and self.app_active and (snap['header']['pulse'] or self._margin_motion)):
                 self._sync_pulse_timer(False)
             self.update()
         elif not self._scene:
-            # Only the status dot animates. Keep the rest of the toolbar and card still.
-            self.update(self._pulse_rect())
+            self.update(self._pulse_region())
 
     def _on_activity_tick(self):
         scene = self._scene
@@ -991,6 +1004,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.history.append(dict(at=time.time(), thread_id=self.thread, loading=self.loading, visible=self.visible))
             self.history = self.history[-30:]
             self.last_render = state_key
+        self._margin_motion = bool(not self._scene and self.skin != 'transparent'
+                                   and target != 'pill' and snap['turn']['active']
+                                   and self.display_options.get('margin_motion', True) and motion_allowed())
         inline = self.composer_strip and self._display_state == 'pill'
         if inline:
             self._sync_pulse_timer(False)
@@ -1011,7 +1027,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._strip_paint_key = None
         self.update_composer_dots(False)
         toast_alive = bool(self._toast_text and time.monotonic() < self._toast_until)
-        self._sync_pulse_timer(bool(self.visible and self.app_active and ((not self._scene and snap['header']['pulse']) or toast_alive)))
+        self._sync_pulse_timer(bool(self.visible and self.app_active and ((not self._scene and snap['header']['pulse']) or self._margin_motion or toast_alive)))
         self.update()
 
     # --- Mouse interaction ---
@@ -1491,10 +1507,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         # A clipped pulse must preserve all existing interaction regions.
         if (self._hit_regions and not self._toast_text and not (self.composer_strip and self._display_state == 'pill')
                 and self._morph_anim.state() == QVariantAnimation.Stopped
-                and self._pulse_rect().adjusted(-1, -1, 1, 1).contains(event.rect())):
+                and event.region().subtracted(self._pulse_region()).isEmpty()):
             x, y, radius = {'expanded': (20, 23, 16), 'compact': (18, 22, 14),
                             'pill': (19, h/2, h/2)}[self._display_state]
             self._draw_card_shell(p, w, h, radius, theme)
+            if self._margin_motion:
+                skin_art.margin_effect(p, w, h, theme, time.monotonic())
             self._draw_status_dot(p, x, y, self._tone_color(theme, snap['header']['status_tone']),
                                   snap['header']['pulse'])
             return
@@ -1524,6 +1542,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         else:
             self._paint_expanded(p, w, h, snap, theme)
 
+        if self._margin_motion and self._display_state != 'pill':
+            skin_art.margin_effect(p, w, h, theme, time.monotonic())
         if self._activity_box and self.visible and self.app_active:
             # 首包小头像每秒约 6 帧。工具扳手和呼吸环保持原来的刷新频率。
             portrait = snap['turn'].get('first_wait') and self.display_options.get('wait_style','dragon') == 'dragon'

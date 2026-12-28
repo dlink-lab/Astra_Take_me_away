@@ -1208,7 +1208,7 @@ class HUDPainting:
         p.restore()
 
     def _paint_reset_clock(self, p, box, percent, text, theme, ticks):
-        """从十二点顺时针显示至重置的剩余时间。"""
+        """从十二点向左逆时针消退，绿弧表示剩余时间。"""
         p.save()
         skin_art.dial(p, box, percent, ticks, theme)
         center = box.center()
@@ -1299,7 +1299,7 @@ class HUDPainting:
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
         if theme['shell']=='cosmos':
-            cosmos.comet_plot(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1)
+            cosmos.comet_plot(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
         elif theme['shell']=='ocean':
             result=ocean.wave_chart(p,runs,top,bottom,line_color,theme,selected,hovering,len(samples)-1)
             self._scene.track_fin(p,result)

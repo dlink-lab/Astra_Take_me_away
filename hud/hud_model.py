@@ -323,7 +323,7 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits'):
+    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion'):
         if raw.get(key) is False:
             options[key] = False
     if isinstance(raw.get('dragon_ink'), str) and re.fullmatch('#[0-9a-fA-F]{6}', raw['dragon_ink']):

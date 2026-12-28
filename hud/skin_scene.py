@@ -24,6 +24,12 @@ def motion_allowed():
     return bool(enabled.value)
 
 
+def remaining_arcs(percent, ticks):
+    """From twelve towards nine: empty elapsed segments first, then the current fraction."""
+    elapsed = ticks * (1 - min(100, max(0, percent or 0)) / 100)
+    return [max(0, min(1, i + 1 - elapsed)) for i in range(ticks)]
+
+
 class LayerScene:
     """One backing layer for this window, with small animated overlays on the existing timer."""
 
@@ -34,7 +40,7 @@ class LayerScene:
         self.region = QRegion()
         self.enabled = False
         self.moving = False
-        self.generating = False
+        self.generating = self.active_motion = False
         self.last = time.monotonic()
         self.previous = {}
         self.reset_at = {}
@@ -47,6 +53,7 @@ class LayerScene:
         self.enabled = options.get(self.motion_key, True) and motion_allowed()
         if not self.enabled:
             self.reset_at.clear()
+        self.active_motion = self.enabled and bool(turn['active'])
         self.generating = bool(turn['active'] and not turn['first_wait'] and not turn['tool_active'])
         self.moving = self.enabled and self.generating
         self.speed = max(0, turn.get('speed_numeric') or 0)

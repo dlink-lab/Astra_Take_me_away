@@ -185,6 +185,27 @@ class SkinTests(unittest.TestCase):
                     self.assertLessEqual(min(a,b)-1e-8,y)
                     self.assertLessEqual(y,max(a,b)+1e-8)
 
+    def test_comet_arc_samples_follow_a_sharp_turn_at_uniform_distance(self):
+        from math import hypot
+        from PySide6.QtCore import QPointF as P
+        from skin_cosmos import sample_tail_arc
+        for points in ([],[P(3,4)]):
+            self.assertEqual(sample_tail_arc(points,74),[])
+        for points in ([P(0,0),P(20,5)], [P(0,9),P(38,1),P(76,32),P(114,4)]):
+            samples=sample_tail_arc(points,74)
+            self.assertEqual([s[0] for s in samples],[i/18 for i in range(19)])
+            self.assertEqual(samples[0][1],points[-1])
+            steps=[]
+            for i,(_,pos,tangent,normal) in enumerate(samples):
+                for v in (tangent,normal):
+                    self.assertAlmostEqual(hypot(v.x(),v.y()),1)
+                self.assertAlmostEqual(P.dotProduct(tangent,normal),0)
+                if i:
+                    delta=samples[i-1][1]-pos
+                    self.assertGreater(delta.x(),0)
+                    steps.append(hypot(delta.x(),delta.y()))
+            self.assertLess(max(steps)/min(steps),1.1)
+
     def test_cosmos_digit_pitch_time_and_band_contrast(self):
         from skin_cosmos import advance,dial_arcs,CONSTELLATION_SEGMENTS
         from transparent import contrast

@@ -2,11 +2,11 @@
 from functools import lru_cache
 import skin_ocean as ocean
 import skin_cosmos as cosmos
-from skin_scene import tint
+from skin_scene import remaining_arcs, tint
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 
 
 def dialog_edge(theme, default=''):
@@ -427,22 +427,23 @@ def dial(p, box, percent, ticks, t):
     weight = 1.7 if style == 'double_rule' else 2.7
     p.setPen(QPen(QColor(t['track']),weight))
     p.drawPath(path)
-    # Move the start from the top bevel to twelve o'clock; use perimeter, not angle.
-    remaining = (percent or 0)*ticks/100
+    # The polygon path runs clockwise. Count its segments backwards from twelve.
     if polygon:
-        offset = (radius - radius*(.59 if style=='skew' else .32))/path.length()
-    for i in range(ticks):
-        fill = min(1,remaining-i)
-        if fill<=0:
-            break
+        length = path.length()
+        offset = (radius - radius*(.59 if style=='skew' else .32))/length
+    for i, fill in enumerate(remaining_arcs(percent, ticks)):
+        if fill <= 0:
+            continue
         p.setPen(QPen(QColor(t['green']),weight,Qt.SolidLine,Qt.FlatCap))
         if polygon:
-            gap = .85/path.length()
-            start = i/ticks+gap
+            gap = .85/length
+            start = (ticks-1-i)/ticks + gap
             p.drawPath(path.trimmed(start,start+(1/ticks-2*gap)*fill,offset))
         else:
             gap = math.degrees(1.7/radius)
-            p.drawArc(box,round((90-i*360/ticks-gap/2)*16),-round((360/ticks-gap)*fill*16))
+            sweep = 360/ticks-gap
+            start = 90 + i*360/ticks + gap/2 + sweep*(1-fill)
+            p.drawArc(box,round(start*16),round(sweep*fill*16))
     if not polygon:
         for i in range(ticks):
             angle = math.tau*i/ticks
@@ -461,4 +462,52 @@ def dial(p, box, percent, ticks, t):
         elif style=='vu':
             for sign in (-1, 1):
                 p.drawLine(QPointF(0,sign*(radius+1)),QPointF(0,sign*(radius+3)))
+    p.restore()
+
+
+def margin_effect(p, w, h, theme, now):
+    """Quiet, deterministic accents in the empty margins of the non-layered skins."""
+    style = theme['shell']
+    height = h - 64
+    if height < 22:
+        return
+    p.save()
+    p.setPen(Qt.NoPen)
+    count = max(1, min(4, int(height / 110)))
+    for side in (0, 1):
+        for i in range(count):
+            d = (now * (19 + 4*i) + (i + side * .42)*height/count) % height
+            opacity = min(1, d/10, (height-d)/10)
+            wave = math.sin(d*.055 + side*2 + i)
+            x = 10 + 1.8*wave
+            p.save()
+            p.translate(round(w-x if side else x), round(42+d))
+            p.setOpacity(.86*opacity)
+            if style == 'pixel':
+                # Three shaded rows, mirrored as the petal tumbles.
+                p.setRenderHint(QPainter.Antialiasing, False)
+                p.scale(1 if wave > 0 else -1, 1)
+                for y, dx, size, color in ((-3,0,3,'#ffe2db'),(-1,-2,5,'#f7a9b9'),(1,-3,3,'#d97d9e')):
+                    p.fillRect(QRectF(dx,y,size,2),QColor(color))
+            elif style == 'chamfer':
+                p.fillRect(QRectF(-1,-6,2,9),QColor(theme['accent']))
+                p.fillRect(QRectF(-1,5,2,2),QColor(theme['live']))
+            elif style == 'paper':
+                p.rotate(35*wave)
+                p.setBrush(QColor(theme['green']))
+                p.drawEllipse(QRectF(-1.7,-3.4,3.4,6.8))
+                p.setPen(QPen(QColor(theme['surface']),.7))
+                p.drawLine(QPointF(0,-2),QPointF(0,3))
+            elif style == 'industrial':
+                p.setPen(QPen(QColor(theme['accent']),1.2))
+                for y in (-3,0,3):
+                    p.drawLine(QPointF(-2,y),QPointF(2 if not y else 0,y))
+            elif style == 'pop':
+                p.rotate(120*wave)
+                p.setBrush(QColor(theme['series2' if i%2 else 'series3']))
+                p.drawRect(QRectF(-1.8,-3,3.6,6))
+            else:
+                p.setOpacity(.58*opacity)
+                cosmos.star(p,QPointF(),3.6+wave,theme['accent'])
+            p.restore()
     p.restore()

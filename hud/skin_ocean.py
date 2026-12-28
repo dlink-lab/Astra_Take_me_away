@@ -20,7 +20,7 @@ from PySide6.QtGui import (
     QRadialGradient,
     QRegion,
 )
-from skin_scene import LayerScene, tint
+from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint
 
 TAU = math.tau
 COST_INSET = 4
@@ -950,12 +950,6 @@ def shark(p, center, phase, depth):
     p.restore()
 
 
-def tide_fractions(percent, count):
-    """Elapsed time empties the leading arc counterclockwise from twelve o'clock."""
-    elapsed = count * (1 - min(100, max(0, percent or 0)) / 100)
-    return [max(0, min(1, i + 1 - elapsed)) for i in range(count)]
-
-
 def turtle(p, x, y, angle, side=10.5, flap=0):
     # Top view: the nose points to the left on the starting line.
     p.save()
@@ -1180,12 +1174,12 @@ class Scene(LayerScene):
 
     def advance(self):
         now = time.monotonic()
-        if self.moving:
+        if self.active_motion:
             self.distance += min(0.15, now - self.last) * min(40, 9 + max(10, self.speed) * 0.31)
         self.last = now
 
     def margins(self, p, w, h, tool):
-        if self.enabled and (self.generating or tool):
+        if self.active_motion:
             self.add(
                 QRectF(0, 32, 15, h - 34),
                 lambda painter, now: bubbles(painter, w, h, self.distance, math.sin(now * 3) if tool else 0),

@@ -10,7 +10,6 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QImage,
-    QTransform,
     QFont,
     QFontMetricsF,
     QIcon,
@@ -22,7 +21,7 @@ from PySide6.QtGui import (
     QPolygonF,
     QRadialGradient,
 )
-from skin_scene import LayerScene, tint
+from skin_scene import LayerScene, remaining_arcs, tint
 
 ROW_HEIGHT = 82
 COST_INSET = 4
@@ -47,11 +46,11 @@ def disk(p, point, radius, ink):
 
 
 @lru_cache(maxsize=32)
-def star_path(r):
+def star_path(r, inset=0.26):
     path = QPainterPath()
     path.moveTo(0, -r)
     for i in range(1, 8):
-        d = r if i % 2 == 0 else r * 0.26
+        d = r if i % 2 == 0 else r * inset
         path.lineTo(d * sin(pi * i / 4), -d * cos(pi * i / 4))
     path.closeSubpath()
     return path
@@ -102,7 +101,9 @@ def walnut():
             grain.cubicTo(298, y + ridge * 1.08, 314, y - ridge * 0.2, 386, y + 2 * sin(y * 0.29))
             value = 12 * sin(y * 0.48) + 8 * sin(y * 1.33) + rng.uniform(-28, 22)
             ink = '#c08353' if value > 0 else '#090404'
-            p.strokePath(grain, stroke(tint(ink, abs(value) * (0.95 if value > 0 else 2.25)), rng.uniform(0.35, 1.5)))
+            p.strokePath(
+                grain, stroke(tint(ink, abs(value) * (0.95 if value > 0 else 2.25)), rng.uniform(0.35, 1.5))
+            )
         for _ in range(1550):
             x, y = rng.uniform(0, 384), rng.uniform(0, 192)
             p.setPen(stroke(tint(rng.choice(('#080303', '#d89b62')), rng.randint(10, 48)), 0.48))
@@ -399,49 +400,178 @@ def reticle(p, center, r, color):
     p.restore()
 
 
-def comet_tail(p, path, length, ink):
-    # Shear the SAME spline around its tip. Both edges follow the turn history
-    # even in a dip, and alpha reaches zero before the previous gap.
-    end = path.currentPosition()
-    width = min(length, end.x() - path.elementAt(0).x)
-    brush = QLinearGradient(end, end - P(width, 0))
-    brush.setColorAt(0, tint('#e3fff5', 246))
-    brush.setColorAt(0.32, tint('#a9f3df', 179))
-    brush.setColorAt(0.66, tint(ink, 93))
-    brush.setColorAt(1, tint(ink, 0))
+def sample_tail_arc(dots, tail_len, steps=18):
+    """Sample the last part of the same cubic used by spline, starting at the nucleus."""
+    if len(dots) < 2 or tail_len <= 0 or steps < 1:
+        return []
+    m = slopes(dots)
+    previous = dots[-1]
+    distance = 0.0
+    dense = [(distance, previous, m[-1])]
+    for i in range(len(dots) - 2, -1, -1):
+        a, b = dots[i], dots[i + 1]
+        dx, dy = b.x() - a.x(), b.y() - a.y()
+        # The cubic's x coordinate is linear in t. Differentiate y for its tangent.
+        c1 = dx * m[i]
+        c2 = 3 * dy - 2 * c1 - dx * m[i + 1]
+        c3 = c1 + dx * m[i + 1] - 2 * dy
+        for k in range(11, -1, -1):
+            u = k / 12
+            pos = P(a.x() + u * dx, a.y() + u * (c1 + u * (c2 + u * c3)))
+            slope = (c1 + u * (2 * c2 + 3 * u * c3)) / dx
+            distance += hypot(pos.x() - previous.x(), pos.y() - previous.y())
+            dense.append((distance, pos, slope))
+            previous = pos
+        if distance >= tail_len:
+            break
 
-    def offset(amount):
-        return QTransform(1, -amount, 0, 1, 0, amount * end.x()).map(path)
+    span = min(tail_len, distance * 0.94)
+    samples = []
+    j = 0
+    for k in range(steps + 1):
+        u = k / steps
+        target = span * u
+        while dense[j + 1][0] < target:
+            j += 1
+        d0, a, m0 = dense[j]
+        d1, b, m1 = dense[j + 1]
+        f = (target - d0) / (d1 - d0)
+        slope = m0 + f * (m1 - m0)
+        tangent = P(1, slope) / hypot(1, slope)
+        samples.append((u, a + (b - a) * f, tangent, P(-tangent.y(), tangent.x())))
+    return samples
 
-    fan = offset(-0.145)
-    fan.connectPath(offset(0.145).toReversed())
-    p.fillPath(fan, brush)
-    for amount in (-0.175, 0, 0.175):
-        p.strokePath(offset(amount), QPen(brush, 1.35 if not amount else 0.84))
+
+def blend(a, b, u, alpha):
+    return QColor.fromRgbF(
+        a.redF() + u * (b.redF() - a.redF()),
+        a.greenF() + u * (b.greenF() - a.greenF()),
+        a.blueF() + u * (b.blueF() - a.blueF()),
+        alpha / 255,
+    )
 
 
-def comet_plot(p, runs, box, ink, t, selected, hovering, latest):
+@lru_cache(maxsize=4)
+def tail_strokes(ink, steps):
+    # The falloff is independent of the readings; reuse the four feathered pen sets.
+    ice, hot, base = QColor('#9bf8e3'), QColor('#f5fffc'), QColor(ink)
+    result = []
+    for width, alpha, taper, fade, start, end, rate in (
+        (13.5, 30, 0.72, 1.95, base, QColor('#3cc8e8'), 1),
+        (7.2, 72, 0.95, 1.70, base, QColor('#45c4c8'), 1.2),
+        (3.6, 148, 1.20, 1.48, ice, base, 1.4),
+        (1.7, 242, 1.45, 1.30, hot, ice, 2),
+    ):
+        for i in range(steps, 0, -1):
+            u = (i - 0.5) / steps
+            opacity = alpha * (1 - u) ** fade
+            if opacity > 1:
+                color = blend(start, end, min(1, u * rate), opacity)
+                result.append((i, stroke(color, max(0.35, width * (1 - u) ** taper))))
+    return result
+
+
+def comet_tail(p, samples, ink):
+    for i, pen in tail_strokes(ink, len(samples) - 1):
+        p.setPen(pen)
+        p.drawLine(samples[i][1], samples[i - 1][1])
+    # Shorten the straight ion ray on bends, and never reach into a missing turn.
+    _, head, tangent, _ = samples[0]
+    straight = max(0, P.dotProduct(tangent, samples[round(0.4 * (len(samples) - 1))][2]))
+    distance = min(96, head.x() - samples[-1][1].x()) * (0.24 + 0.36 * straight**4)
+    delta = tangent * (distance / 8)
+    for i in range(8):
+        u = (i + 0.5) / 8
+        color = blend(QColor('#f5fffc'), QColor('#9beeff'), u, (60 + 30 * straight) * (1 - u) ** 1.9)
+        p.setPen(stroke(color, max(0.3, 1.5 * (1 - u) ** 1.35)))
+        p.drawLine(head - delta * i, head - delta * (i + 1))
+
+
+def stardust(p, samples, phase):
+    p.save()
+    for start, spread, radius, spark in (
+        (0.14, -0.72, 1.05, False),
+        (0.22, 0.85, 0.85, False),
+        (0.32, -1.15, 1.25, True),
+        (0.43, 1.05, 0.90, False),
+        (0.55, -1.32, 0.85, False),
+        (0.66, 1.42, 1.10, True),
+        (0.77, -1.25, 0.75, False),
+        (0.86, 1.15, 0.70, False),
+    ):
+        u = (start + phase) % 0.90
+        if u < 0.1:
+            continue
+        offset = u * (len(samples) - 1)
+        i = int(offset)
+        f = offset - i
+        _, a, _, n = samples[i]
+        _, b, _, m = samples[i + 1]
+        pos = a + (b - a) * f + (n + (m - n) * f) * (spread * (2.2 + 4.4 * u))
+        color = blend(QColor('#f5fffc'), QColor('#9bf8e3'), u, 195 * (1 - u) ** 1.35)
+        if spark:
+            star(p, pos, radius * 2.1, color)
+        else:
+            disk(p, pos, radius, color)
+    p.restore()
+
+
+def comet_head(p, end, ink, back):
+    glow(p, end - back * 1.2, 12.5, ink, 95)
+    coma = QRadialGradient(end, 6.2)
+    for f, color, alpha in ((0, 'white', 245), (0.32, '#d8fff3', 210), (0.65, ink, 115), (1, ink, 0)):
+        coma.setColorAt(f, tint(color, alpha))
+    p.setBrush(coma)
+    p.drawEllipse(end, 6.2, 6.2)
+    p.fillPath(star_path(6.8, 0.14).translated(end), tint('#f0fffa', 165))
+    disk(p, end, 2.05, 'white')
+
+
+def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
     p.save()
     mid = box.center().y()
-    p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
+    p.setPen(QPen(tint(t['border'], 26), 0.75, Qt.DashLine))
     line(p, box.left(), mid, box.right(), mid)
+    peak = min((pt for run in runs for _, pt in run), key=lambda pt: pt.y(), default=None)
     for run in runs:
         dots = [pt for _, pt in run]
         end = dots[-1]
         newest = run[-1][0] == latest
+        samples = []
         if len(dots) > 1:
             path, slope = spline(dots)
-            p.strokePath(path, stroke(tint(ink, 40), 5.2))
-            p.strokePath(path, stroke(ink, 2.05))
+            area = QPainterPath(path)
+            area.lineTo(end.x(), box.bottom() + 2)
+            area.lineTo(dots[0].x(), box.bottom() + 2)
+            area.closeSubpath()
+            veil = QLinearGradient(0, box.top(), 0, box.bottom() + 2)
+            for stop, alpha in ((0, 28), (0.75, 8), (1, 0)):
+                veil.setColorAt(stop, tint(ink, alpha))
+            p.fillPath(area, veil)
+            trace = QLinearGradient(dots[0].x(), 0, end.x(), 0)
+            for stop, alpha in ((0, 95), (0.55, 175), (1, 235)):
+                trace.setColorAt(stop, tint(ink, alpha))
+            p.strokePath(path, QPen(trace, 1.55, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             if newest:
-                length = 59 if slope < -0.03 else 39 if slope > 0.03 else 50
-                comet_tail(p, path, length, ink)
+                length = 74 + 22 * max(-1, min(1, -slope * 1.4))
+                samples = sample_tail_arc(dots, length)
+                comet_tail(p, samples, ink)
+                if scene and scene.moving and not hovering:
+                    region = QRectF(samples[-1][1].x(), box.top(), end.x() - samples[-1][1].x(), box.height())
+                    scene.add(
+                        region.adjusted(-12, -11, 12, 11),
+                        lambda painter, now: stardust(painter, samples, now * 0.0875),
+                    )
+                else:
+                    stardust(p, samples, 0)
         elif not newest:
-            # A single reading between gaps has no neighbours to connect.
             disk(p, end, 1.7, ink)
         if newest:
-            glow(p, end, 11, ink, 170)
-            disk(p, end, 3.55, '#e4f5f4')
+            if peak and end.x() - peak.x() > 18:
+                point = P(peak.x(), max(box.top() - 4, peak.y() - 9))
+                glow(p, point, 6.5, '#e6f4ff', 70)
+                star(p, point, 3.8, '#f0f7ff')
+            comet_head(p, end, ink, samples[0][2] if samples else P())
         if hovering:
             for idx, pt in run:
                 if idx == selected:
@@ -556,13 +686,9 @@ def font(size, bold=False):
 
 
 def dial_arcs(percent, ticks):
-    """Clockwise depletion. The 7.5 degree gap is outside the measured arc."""
     step = 360 / ticks
-    sweep = step - 7.5
-    used = ticks * (1 - max(0, min(100, percent or 0)) / 100)
-    for i in range(ticks):
-        depleted = max(0, min(1, used - i))
-        yield 90 - step * i - 3.75, sweep, depleted
+    for i, fraction in enumerate(remaining_arcs(percent, ticks)):
+        yield 90 + step * i + 3.75, step - 7.5, 1 - fraction
 
 
 def polar_dial(p, box, percent, ticks, text, t, rise=1):
@@ -582,14 +708,14 @@ def polar_dial(p, box, percent, ticks, text, t, rise=1):
     front = None
     for i, (a, length, used) in enumerate(dial_arcs(percent, ticks)):
         p.setPen(QPen(QColor(t['track']), 3, Qt.SolidLine, Qt.FlatCap))
-        p.drawArc(ring, round(a * 16), -round(length * 16))
-        start = a - length * used
+        p.drawArc(ring, round(a * 16), round(length * 16))
+        start = a + length * used
         if used < 1 and front is None:
             front = start
         visible = length * (1 - used) * min(1, max(0, rise * ticks - i))
         if visible > 0:
             p.setPen(QPen(QColor(t['green']), 3, Qt.SolidLine, Qt.FlatCap))
-            p.drawArc(ring, round(16 * start), -round(16 * visible))
+            p.drawArc(ring, round(16 * start), round(16 * visible))
     star(p, P(0, -21.6), 3.8, t['fg'])
     if front is not None and percent and percent < 100 and rise == 1:
         angle = radians(front)
@@ -832,12 +958,17 @@ class Scene(LayerScene):
     def scenery(self, p, w, h, t, pill, compact, layout):
         top = layout.cost_title.top if layout and layout.cost_title.height else h
         self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 25), top), shell)
-        if self.moving and not pill and top > 80:
-            for i, x in enumerate((0, w - 16)):
-                band = QRectF(x, 38, 16, top - 38)
-                self.add(
-                    band, lambda painter, now, b=band, index=i: meteors(painter, b, now, index, self.speed)
-                )
+        if self.active_motion and not pill and top > 70:
+            # Use two open stretches of sky, away from the numbers and the toolbar.
+            if layout and layout.speed.height:
+                speed = layout.speed
+                sky = QRectF(115, speed.top - 5, 102, speed.height + 1)
+            else:
+                sky = QRectF(w * 0.44, 32, w * 0.52, min(56, top - 36))
+            self.add(sky, lambda painter, now: meteor(painter, sky, now, 0))
+            if layout and layout.quotas.height > ROW_HEIGHT - 1:
+                lower = QRectF(81, layout.quotas.top + 21, w - 104, 58)
+                self.add(lower, lambda painter, now: meteor(painter, lower, now, 1))
 
     def ant(self, p, box):
         start = getattr(self, 'walk_start', -math.inf)
@@ -880,22 +1011,29 @@ class Scene(LayerScene):
             paint(p, self.last)
 
 
-def meteors(p, band, now, index, speed):
-    period = max(1.2, 3.2 - min(2, speed * 0.015))
-    cycle = now / period + 0.48 * index
-    f = (cycle % 1) * period / 0.38
+def meteor(p, band, now, index):
+    # A drifting trail spans the dark space above the counters. Keep the tip out of the text columns.
+    period = 3.2
+    cycle = now / period + index * 0.5
+    f = (cycle % 1) * period / 1.15
     if f >= 1:
         return
     p.save()
     p.setClipRect(band, Qt.IntersectClip)
-    x = band.left() + 13 - f * 10
-    y = band.top() + 12 + max(0, band.height() - 58) * ((int(cycle) * 0.618 + index * 0.3) % 1) + f * 40
+    fade = sin(pi * f)
+    shift = (int(cycle) * 0.618 + index * 0.35) % 1
+    x = band.left() + band.width() * (0.76 + 0.19 * shift - 0.70 * f)
+    y = band.top() + 5 + (band.height() - 10) * f
     tip = P(x, y)
-    tail = tip + P(5, -20)
-    g = QLinearGradient(tail, tip)
-    g.setColorAt(0, tint(SILVER, 0))
-    g.setColorAt(1, tint(SILVER, 225 * sin(pi * f)))
-    p.setPen(QPen(g, 1.25))
-    p.drawLine(tail, tip)
-    disk(p, tip, 1.4, tint('white', 255 * sin(pi * f)))
+    tail = tip + P(band.width() * 0.33, -(band.height() - 10) * 0.47)
+    for width, alpha in ((4.5, 52), (1.35, 225)):
+        g = QLinearGradient(tail, tip)
+        g.setColorAt(0, tint('#7eb3eb', 0))
+        g.setColorAt(0.76, tint('#a3cef5', alpha * fade * 0.64))
+        g.setColorAt(1, tint('#ffedcc', alpha * fade))
+        p.setPen(QPen(g, width, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(tail, tip)
+    glow(p, tip, 7, '#8cbdff', 130 * fade)
+    star(p, tip, 4.4, tint('#fff7db', 248 * fade))
+    disk(p, tip, 1.18, tint('white', 255 * fade))
     p.restore()

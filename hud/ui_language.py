@@ -161,6 +161,7 @@ EN = {
     "海洋世界": "Ocean",
     "星图典藏": "Deep Cosmos",
     "宇宙动效": "Cosmos motion",
+    "边缘动效": "Edge effects",
     "星座连线": "Constellation",
     "仙后座": "Cassiopeia",
     "北斗七星": "Big Dipper",

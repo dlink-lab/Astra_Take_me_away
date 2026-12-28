@@ -179,6 +179,30 @@ class HUDInteractionTests(unittest.TestCase):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_cosmos_meteor_crosses_sky_during_wait_tools_and_generation(self):
+        from skin_cosmos import meteor
+        w = self.w
+        w.set_skin('cosmos')
+        w._init_demo_data()
+        w._apply_demo_state('running')
+        snap = w.hud_snapshot()
+        with patch.object(w, 'hud_snapshot', return_value=snap), patch('skin_scene.motion_allowed',return_value=True):
+            for first, tool in ((True,False),(False,True),(False,False)):
+                snap['turn'].update(first_wait=first,tool_active=tool,wait_text='1.2s')
+                snap['turn']['timing'].update(tool_names=['exec'] if tool else [],tool_count=int(tool),
+                                              tool_elapsed_ms=500 if tool else 0)
+                with patch('skin_cosmos.meteor', wraps=meteor) as paint:
+                    w.draw()
+                    self.finish_animation()
+                    w.grab()
+                    self.assertTrue(paint.called)
+                    self.assertGreater(paint.call_args.args[1].width(), 90)
+            w.display_options['cosmos_motion']=False
+            with patch('skin_cosmos.meteor') as paint:
+                w.grab()
+                paint.assert_not_called()
+                self.assertFalse(w._activity_timer.isActive())
+
     def test_cosmos_comet_has_no_sample_dots_and_preserves_gaps(self):
         from PySide6.QtGui import QColor
         from PySide6.QtCore import QRectF
@@ -194,11 +218,13 @@ class HUDInteractionTests(unittest.TestCase):
                 comet_plot(p,runs,QRectF(10,5,140,40),t['green'],t,selected,hover,4)
             return image
         full = plot([[0,1,2,3,4]])
-        # A flat line has a uniform profile between and on measurements.
-        self.assertEqual(full.copy(42,6,6,17),full.copy(25,6,6,17))
+        # The history now fades from left to right. Extra turns must not leave dots.
+        sparse = plot([[0,2,3,4]])
+        self.assertEqual(full.copy(42,6,6,17),sparse.copy(42,6,6,17))
+        self.assertLess(full.pixelColor(25,15).green(),full.pixelColor(60,15).green())
         self.assertNotEqual(full,plot([[0,1,2,3,4]],True))
-        # The comet fans out beyond the line even when the newest sample is flat.
-        self.assertGreater(full.pixelColor(121, 11).green(), full.pixelColor(45, 11).green()+10)
+        # The soft wake adds light outside the stroke, even during a flat run.
+        self.assertGreater(full.pixelColor(132, 13).green(), full.pixelColor(45, 13).green()+10)
         on_head = plot([[0,1,2,3,4]],True,4)
         self.assertEqual(full.pixelColor(121,11),on_head.pixelColor(121,11))
         gap = plot([[0,1],[3,4]])
@@ -1000,6 +1026,68 @@ class HUDInteractionTests(unittest.TestCase):
         w.grab()
         self.assertFalse(w._activity_timer.isActive())
         self.assertIsNone(w._activity_box)
+
+    def test_all_quota_dials_empty_left_of_twelve_first(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor
+        import skin_art, skin_ocean, skin_cosmos
+        from skins import SKINS, hud_theme
+        for key in SKINS:
+            theme = hud_theme(key)
+            for ticks in (5,7):
+                with self.subTest(key=key, ticks=ticks):
+                    image = QImage(320,320,QImage.Format_RGB32)
+                    image.fill(QColor(theme['surface']))
+                    with QPainter(image) as p:
+                        p.scale(6,6)
+                        box = QRectF(7,7,38,38)
+                        if key == 'cosmos':
+                            skin_cosmos.polar_dial(p,box,75,ticks,'',theme)
+                        elif key == 'ocean':
+                            skin_ocean.tide(p,box,75,'',theme,ticks)
+                        else:
+                            skin_art.dial(p,box,75,ticks,theme)
+                    green = QColor(theme.get('tide_ring', theme['green']))
+                    def green_pixels(start):
+                        return sum(image.pixelColor(x,y)==green for x in range(start,start+55)
+                                   for y in range(33,89))
+                    self.assertLess(green_pixels(64), 10)
+                    self.assertGreater(green_pixels(193), 100)
+
+    def test_margin_motion_scoped_to_activity_and_user_choice(self):
+        w=self.w
+        w._init_demo_data()
+        w.set_skin('forest')
+        w._apply_demo_state('running')
+        w._toast_until=0
+        w._toast_text=''
+        with patch('hud_qt.motion_allowed',return_value=True):
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            self.assertTrue(w._margin_motion)
+            self.assertTrue(w._pulse_timer.isActive())
+            self.assertFalse(w._pulse_region().contains(w.rect().center()))
+            w.repaint()
+            with patch.object(w,'_paint_expanded',wraps=w._paint_expanded) as paint:
+                w.repaint(w._pulse_region())
+                paint.assert_not_called()
+            w.show_display_options()
+            d=w.display_dialog
+            QTest.mouseClick(d.tabs.button(1),Qt.LeftButton)
+            self.assertTrue(d.margin_motion.isVisible())
+            QTest.mouseClick(d.margin_motion,Qt.LeftButton)
+            self.assertFalse(w._margin_motion)
+            self.assertFalse(read_preferences(w.preferences_path)['display']['margin_motion'])
+            QTest.mouseClick(d.margin_motion,Qt.LeftButton)
+            d.accept()
+            w._apply_demo_state('calibrated')
+            w.draw()
+            self.assertFalse(w._margin_motion)
+        with patch('hud_qt.motion_allowed',return_value=False):
+            w._apply_demo_state('running')
+            w.draw()
+            self.assertFalse(w._margin_motion)
 
     def test_clock_gap_tracks_elapsed_fraction_inside_one_visible_segment(self):
         import math
