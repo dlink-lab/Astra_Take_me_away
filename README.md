@@ -13,7 +13,7 @@
 
 在 Codex 桌面版对话旁实时查看生成速度、上下文占用、剩余额度和模型指纹。
 
-**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### 快速开始
 
@@ -44,16 +44,36 @@
 
 ### 界面预览
 
-右键浮窗 → **视图** 切换四种尺寸，点主题图标轮换，或右键 → **外观主题** 选择。前三款依次是**海洋世界、星空典藏、森林像素**。其余六款标有「打磨中」，仍可使用。自适应反色单列。新装和首次从旧版升级默认海洋世界，以后保留你的选择。以下均为演示数据。
+#### 精选主题
 
-![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
+右键浮窗选择 **外观主题**，或点击主题图标快速轮换。新装和首次从旧版升级时默认使用海洋世界，后续升级保留你的选择。下图使用演示数据，背景插画仅用于展示。
+
+**海洋世界**　冲浪手标记最新速率，生成加速时鲨鱼现身。水族箱显示上下文构成，小海龟沿潮汐环倒计时。
+
+![海洋世界浮窗和速率曲线特写，鲨鱼出现在冲浪手身后](docs/images/astra-feature-ocean-zh.webp)
+
+**星空典藏**　彗尾沿速率曲线渐隐。仙后座和北斗七星分别显示 5 小时和 7 天的剩余额度，亮起的连线越长，剩余额度越多。
+
+![星空典藏浮窗和两组星座额度特写，绿色计时环表示剩余时间](docs/images/astra-feature-cosmos-zh.webp)
+
+**森林像素**　小狐狸站在最新一轮的速率阶梯上。蘑菇显示指纹判定，瓢虫沿年轮倒计时，松鼠随额度使用节奏变化。
+
+![森林像素浮窗和速率阶梯特写，狐狸位于曲线最右端](docs/images/astra-feature-forest-zh.webp)
 
 <details>
-<summary>查看九款主题对比 · 森林像素新外观</summary>
+<summary>对比全部九款主题</summary>
+
+标注「打磨中」的主题也可以使用。自适应反色单列。
 
 ![海洋世界、星空典藏、森林像素、曜石琉璃、霓虹战术、凝霜浅雾、奶油暖纸、精密工业、波普贴纸](docs/images/astra-themes-zh.png)
 
 </details>
+
+#### 四种视图
+
+右键浮窗 → **视图**，切换完整面板、精简速率卡、独立悬浮胶囊或输入栏统计条。
+
+![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
 
 #### 额度守护
 
@@ -97,7 +117,7 @@
 
 Monitor live generation speed, context window usage, remaining quota, and model fingerprints right beside Codex Desktop on Windows x64.
 
-**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### Quick Start
 
@@ -128,16 +148,36 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 ### UI Preview
 
-Right-click the HUD → **View** to choose a size. Use the theme icon or right-click → **Theme**. Ocean, Deep Cosmos and Forest Pixel come first. Six more themes marked **WIP** are available to try. Adaptive contrast is listed separately. New installs and the first update from an older build open in Ocean. Later updates keep your theme choice. All screenshots below display demo data.
+#### Featured themes
 
-![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
+Right-click the HUD and choose **Theme**, or click the theme icon to cycle through the options. New installs and the first update from an older build start in Ocean. Later updates keep your choice. The panels below use demo data. The illustrated backdrops are for the preview only.
+
+**Ocean** — The surfer marks the latest speed reading. A shark appears as generation speeds up. The aquarium shows what fills your context window, and a turtle circles each reset timer.
+
+![Ocean panel and a close-up of the shark behind the surfer on the speed chart](docs/images/astra-feature-ocean-en.webp)
+
+**Deep Cosmos** — A comet traces your speed history. Cassiopeia shows your five-hour quota and the Big Dipper shows your weekly quota. Longer illuminated lines mean more quota left.
+
+![Deep Cosmos panel with both quota constellations enlarged and green rings showing time left](docs/images/astra-feature-cosmos-en.webp)
+
+**Forest Pixel** — A fox marks the latest turn on a staircase of grass. A mushroom shows the fingerprint verdict, ladybugs circle the reset timers, and squirrels reflect how quickly you use your quota.
+
+![Forest Pixel panel and a close-up of the fox on the last step of the speed chart](docs/images/astra-feature-forest-en.webp)
 
 <details>
-<summary>Compare all nine themes, including the redesigned Forest Pixel</summary>
+<summary>Compare all nine themes</summary>
+
+Themes marked **WIP** are also available to try. Adaptive contrast is listed separately.
 
 ![Ocean, Deep Cosmos, Forest Pixel, Obsidian, Cyber HUD, Frost, Cream Paper, Industrial and Pop Sticker](docs/images/astra-themes-en.png)
 
 </details>
+
+#### Four views
+
+Right-click the HUD and choose **View** to switch between the full panel, compact card, floating pill and input strip.
+
+![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
 
 #### Quota Guard
 
