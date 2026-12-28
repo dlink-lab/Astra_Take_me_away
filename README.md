@@ -13,7 +13,7 @@
 
 在 Codex 桌面版对话旁实时查看生成速度、上下文占用、剩余额度和模型指纹。
 
-**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [四种视图](#四种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### 快速开始
 
@@ -75,27 +75,29 @@
 
 #### 四种视图
 
-右键浮窗 → **视图**，切换完整面板、精简速率卡、独立悬浮胶囊或输入栏统计条。
+以下四组动图依次展示 **海洋世界、星空典藏、森林像素、蒸汽时代**。顶部横线标出当前主题，金框标出操作位置。所有读数和抽检结果均为演示数据。
 
-![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
+右键浮窗，选择 **视图**，即可切换完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条。输入栏统计条跟随输入栏底色。
+
+![四个主题依次展示完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](docs/images/astra-views-zh.webp)
 
 #### 额度守护
 
-点击浮窗额度区的 **额度守护**，可为 5 小时和 7 天周期分别设置重置后的自动动作，再点 **保存设置** 生效。[了解额度与重置规则](使用说明.md#额度与重置)
+点击完整面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
 
-![额度守护演示：从浮窗打开守护窗口、设置周期动作与轮询间隔并保存](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-quota-guard-zh.gif)
+![四个主题中的额度守护设置，分别选择 HELLO、独立抽检和轮询间隔](docs/images/astra-quota-guard-zh.webp)
 
 #### 面板自定义
 
-点浮窗右上角 **齿轮 → 显示设置…**，勾选显示模块、切换速率曲线主题色或修改五档额度提示词。设置自动保存，升级后保留。
+点浮窗右上角 **齿轮 → 显示设置…**。在 **显示** 中勾选模块，在 **外观** 中调整曲线颜色、数字样式和动效，在 **提醒** 中设置上下文压缩阈值与五档额度提示词。设置自动保存，升级后保留。
 
-![面板自定义演示：右侧浮窗与胶囊随左侧面板设置实时变化](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-customize-zh.gif)
+![四个主题的显示设置，隐藏费用估算、切换曲线颜色并查看提醒选项](docs/images/astra-customize-zh.webp)
 
 #### 模型指纹
 
-在完整面板顶部卡片右下角点击 **数字指纹 ›**（点击卡片左侧灯泡可直接进入配置，收起为小窗时可单击展开或右键选择 **模型指纹…**），即可弹出模型指纹页：在 **Dubias** 回看抽检记录与三组数字样本，切换到 **[ModelBank](使用说明.md#modelbank-交叉复测)** 对照同一批回复的双库评分，在 **抽检设置** 调整自动抽检，或展开该页底部的 **逐轮核对** 查看对话记录。
+点击完整面板顶部的 **数字指纹**，可在 **Dubias** 回看抽检记录和三组数字样本，切换到 **[ModelBank](使用说明.md#modelbank-交叉复测)** 对照同一批回复的双库评分。打开 **抽检设置** 可调整自动抽检，展开 **逐轮核对** 可查看每轮请求记录。
 
-![模型指纹演示：从主浮窗点击「数字指纹 ›」打开指纹页、对照 ModelBank 双库评分与配置自动抽检](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-fingerprint-zh.gif)
+![四个主题的模型指纹演示，查看模拟抽检记录、双库评分、抽检设置和逐轮核对](docs/images/astra-fingerprint-zh.webp)
 
 ### 注意事项
 
@@ -121,7 +123,7 @@
 
 Monitor live generation speed, context window usage, remaining quota, and model fingerprints right beside Codex Desktop on Windows x64.
 
-**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Four views](#four-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### Quick Start
 
@@ -183,27 +185,29 @@ Themes marked **WIP** are also available to try. Adaptive contrast is listed sep
 
 #### Four views
 
-Right-click the HUD and choose **View** to switch between the full panel, compact card, floating pill and input strip.
+Each animation cycles through **Ocean, Deep Cosmos, Forest Pixel and Steam Age**. The underline marks the current theme. Gold outlines highlight controls. All readings and probe results use demo data.
 
-![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
+Right-click the HUD and choose **View** to switch between the full panel, compact card, floating pill and input strip. The strip matches the background of the input bar.
+
+![Full panel, compact card, floating pill and input strip in all four themes](docs/images/astra-views-en.webp)
 
 #### Quota Guard
 
-Click **Guard** in the HUD quota section, set an automatic post-reset action independently for the 5-hour and 7-day windows, and click **Save**.
+Click **Guard** on the full panel. Choose what happens when each quota resets (5 hours or 7 days), set the polling interval and click **Save**. Quota Guard is off by default. Automatic messages use quota.
 
-![Quota Guard walkthrough in English UI: opening Guard from the HUD, choosing reset actions and polling interval, and saving](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-quota-guard-en.gif)
+![Quota Guard in all four themes with separate reset actions and a polling interval](docs/images/astra-quota-guard-en.webp)
 
 #### Panel Customization
 
-Click the top-right **Gear → Display settings…** to show or hide modules, change the speed chart accent color, or edit the five quota pace messages. Settings save automatically and persist across updates.
+Open **Gear → Display settings…**. Choose modules under **Display**, adjust chart colors, digit styles and animations under **Appearance**, and set compaction thresholds and quota hints under **Alerts**. Settings save automatically and persist across updates.
 
-![Panel customization walkthrough in English UI: live HUD and floating pill updating alongside Panel settings](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-customize-en.gif)
+![Display settings in all four themes with the cost estimate hidden, the chart color changed and alerts shown](docs/images/astra-customize-en.webp)
 
 #### Model Fingerprints
 
-Click **Probes ›** at the bottom-right of the top card on the full HUD (clicking the bulb on the left jumps straight to settings; when collapsed, click to expand or right-click and select **Fingerprints…**) to open the **Fingerprints** window: inspect **Dubias** probe history and the three number samples, switch to **ModelBank** to compare dual-library scores on the same batch, configure automatic probes in **Probe settings**, or expand **Turn audit** at the bottom of **Probe settings** to inspect requests.
+Click **Probes** at the top of the full panel. Review records and three number samples in **Dubias**, then switch to **ModelBank** to compare both scores for the same replies. Use **Probe settings** to configure automatic checks and expand **Turn audit** to inspect individual requests.
 
-![Model Fingerprints walkthrough in English UI: clicking Probes on the main HUD, comparing Dubias and ModelBank, and configuring Probe settings](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-fingerprint-en.gif)
+![Simulated Dubias results, ModelBank comparison, probe settings and turn audit in all four themes](docs/images/astra-fingerprint-en.webp)
 
 ### Notes
 
