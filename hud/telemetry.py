@@ -164,6 +164,53 @@ class TurnRecord:
         return getattr(self, name, default)
 
 
+# Inline media can recur in every compaction. Match only typed media fields, never
+# quoted text in a prompt or a tool's JSON arguments. Keep the item's array slot.
+_MEDIA_PREFIX = re.compile(
+    rb'"type"\s*:\s*"(?:input_|output_)?(image|audio)"\s*,\s*"\1_url"\s*:\s*"data:\1/[\w.+-]+;base64,'
+)
+_READ_CHUNK = 512 * 1024
+
+
+def _read_record(stream, cancelled):
+    """Bound temporary memory on long JSONL lines and retain the original byte count."""
+    block = stream.readline(_READ_CHUNK)
+    size = len(block)
+    if size < 16384:
+        return block, size
+    parts = []
+    in_media = False
+    while block:
+        pos = 0
+        while True:
+            if in_media:
+                end = block.find(b'"', pos)
+                stop = len(block) if end < 0 else end
+                # Standard base64 is unescaped ASCII. Leave unusual encodings to json.loads.
+                if block.find(b'\\', pos, stop) < 0:
+                    pos = stop
+                    if end < 0:
+                        # An unterminated string must still be handed to the JSON error path.
+                        if block.endswith(b'\n'):
+                            pos -= 1
+                        break
+                in_media = False
+            match = _MEDIA_PREFIX.search(block, pos)
+            if not match:
+                break
+            parts.append(block[pos:match.end()])
+            pos = match.end()
+            in_media = True
+        parts.append(block[pos:])
+        if block.endswith(b'\n'):
+            break
+        if cancelled and cancelled():
+            return None, 0
+        block = stream.readline(_READ_CHUNK)
+        size += len(block)
+    return b''.join(parts), size
+
+
 def _trim_media(item):
     # 按位置保留图片占位，保证 content_item_kinds 仍与文字一一对应。
     for key in ('content', 'output'):
@@ -428,7 +475,9 @@ class SessionTelemetry:
                     if cancelled and cancelled():
                         return None
                     try:
-                        line = stream.readline()
+                        line, consumed = _read_record(stream, cancelled)
+                        if line is None:
+                            return None
                     except (EOFError, zstd.ZstdError):
                         # 丢弃损坏分段的部分数据，不能把失败前读到的记录当作完整结果。
                         del pending[first_row:]
@@ -440,7 +489,7 @@ class SessionTelemetry:
                     if not line or not line.endswith(b'\n'):
                         self.offsets[key] = pos
                         break
-                    pos += len(line)  # 二进制流按完整行推进，无需逐条查询系统文件位置。
+                    pos += consumed  # 游标按原始完整行推进，不按去掉媒体后的长度。
                     head = line[:260]
                     if not any(
                         t in head
@@ -594,9 +643,19 @@ class SessionTelemetry:
 
     def _on_compacted(self, p, at):
         if at is not None:
+            new_boundary = at not in self.compactions and (
+                self.context_mix.cutoff is None or at > self.context_mix.cutoff
+            )
             self.compactions.add(at)
             if self.window_at is None or at > self.window_at:
-                self._mix_event(ContextMix.compact, at, p.get('replacement_history'))
+                history = p.get('replacement_history')
+                # Only a replacement with its own tool definitions supersedes all prior
+                # classification work. Billing, timing and turn history were consumed separately.
+                if new_boundary and self._mix_jobs and isinstance(history, list) and any(
+                    isinstance(item, dict) and item.get('type') == 'additional_tools' for item in history
+                ):
+                    self._mix_jobs.clear()
+                self._mix_event(ContextMix.compact, at, history)
                 self.window_usage, self.window_at = None, at
         return
 

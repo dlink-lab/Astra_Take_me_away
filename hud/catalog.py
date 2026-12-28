@@ -117,7 +117,7 @@ def plain_path(path):
 
 def open_rollout(path):
     # 保持原始文件只读。ZstdFile 支持多帧流，按行解码，不产生明文副本。
-    return zstd.open(path, 'rb') if path.suffix == '.zst' else path.open('rb')
+    return zstd.open(path, 'rb') if path.suffix == '.zst' else path.open('rb', buffering=512 * 1024)
 
 
 def rollout_owner(path):

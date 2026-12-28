@@ -83,6 +83,56 @@ class ContextMixTests(unittest.TestCase):
             self.assertFalse(stale.finish_context(lambda: True))
             self.assertIsNone(stale.context_mix.snapshot)
 
+    def test_media_heavy_compactions_preserve_offsets_and_latest_mix(self):
+        from backports import zstd
+        from telemetry import _READ_CHUNK
+        media='A'*(_READ_CHUNK*2)
+        audio=dict(type='input_audio',audio_url='data:audio/wav;base64,'+media)
+        image=dict(type='input_image',image_url='data:image/png;base64,'+media)
+        tools=dict(type='additional_tools',tools=[dict(name='lookup')])
+        row=dict(type='message',role='user',content=[image,dict(type='input_text',text='hello'),audio])
+        history=[tools,row]
+        records=[obj('compacted',dict(replacement_history=[message('user',[],['old'])]),1),
+                 obj('compacted',dict(replacement_history=history),2),snapshot(3)]
+        reference=SessionTelemetry('unused','s1')
+        for record in records:
+            reference.consume(record)
+        data=b''.join(json.dumps(record).encode()+b'\n' for record in records)
+        with tempfile.TemporaryDirectory() as folder:
+            for compressed in (False,True):
+                path=Path(folder)/('archive.jsonl.zst' if compressed else 'test.jsonl')
+                path.write_bytes(zstd.compress(data) if compressed else data)
+                with patch('telemetry.json.loads',wraps=json.loads) as loads:
+                    tail=SessionTelemetry(path,'s1').poll(defer_context=True)
+                self.assertLess(max(len(call.args[0]) for call in loads.call_args_list),4096)
+                self.assertEqual(tail.offsets[str(path)],len(data))
+                self.assertTrue(tail.finish_context(lambda:False))
+                self.assertEqual(tail.compactions,reference.compactions)
+                self.assertEqual(vars(tail.context_mix),vars(reference.context_mix))
+                if not compressed:
+                    with path.open('ab') as stream:
+                        stream.write(json.dumps(snapshot(4,1234)).encode())
+                    tail.poll()
+                    self.assertEqual(tail.offsets[str(path)],len(data))
+                    with path.open('ab') as stream:
+                        stream.write(b'\n')
+                    tail.poll()
+                    self.assertEqual(tail.window_usage['used'],1234)
+
+    def test_long_record_cancellation_and_malformed_media(self):
+        from io import BytesIO
+        from telemetry import _READ_CHUNK, _read_record
+        broken=b'{"type":"input_image","image_url":"data:image/png;base64,'+b'A'*_READ_CHUNK+b'\n'
+        stream=BytesIO(broken+b'{}\n')
+        self.assertEqual(_read_record(stream,lambda:True),(None,0))
+        stream.seek(0)
+        line,size=_read_record(stream,None)
+        self.assertEqual(size,len(broken))
+        self.assertTrue(line.endswith(b'\n'))
+        with self.assertRaises(ValueError):
+            json.loads(line)
+        self.assertEqual(_read_record(stream,None),(b'{}\n',3))
+
     def test_rank_colors_follow_quantity_and_small_categories_survive(self):
         counts = dict(tools=30, rules=40, system=10, messages=20, other=50)
         ctx = dict(used=150, limit=1000, free=850)
