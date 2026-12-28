@@ -34,6 +34,8 @@ import skin_art
 import skin_ocean as ocean
 import skin_cosmos as cosmos
 import skin_forest as forest
+import skin_industrial as steam
+import skin_scene
 import release
 
 WRAPPED_TEXT = Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWrapAnywhere
@@ -84,6 +86,8 @@ class HUDPainting:
 
     def _fit_font(self, text, width, size, **style):
         """常用内容用大字，长数值只在本列内缩小，不改变布局高度。"""
+        if self.skin=='industrial':
+            style['bold'] = True
         font = self._font(size, **style)
         while size > 9 and QFontMetricsF(font).horizontalAdvance(text) > width:
             size -= 1
@@ -109,6 +113,8 @@ class HUDPainting:
         p.setPen(QColor(theme['fg'] if industrial else theme['accent']))
 
     def _draw_status_dot(self, p: QPainter, cx: float, cy: float, color_hex: str, pulse: bool):
+        if self.skin=='industrial':
+            return steam.icon(p,'status',QPointF(cx,cy),13,color_hex)
         if self.skin=='forest':
             forest.icon(p,'status',QPointF(cx,cy),13,color_hex)
             return
@@ -185,6 +191,8 @@ class HUDPainting:
         return cur_x
 
     def _draw_icon(self, p: QPainter, kind: str, rect: QRectF, color: QColor, theme):
+        if theme['shell']=='industrial':
+            return steam.icon(p,kind,rect.center(),17)
         if theme['icon_style']=='forest':
             return forest.icon(p,kind,rect.center(),18)
         if theme['icon_style']=='cosmos':
@@ -222,7 +230,7 @@ class HUDPainting:
         p.restore()
 
     def _draw_card_shell(self, p: QPainter, w: float, h: float, radius: float, theme: dict, layout=None):
-        if theme['shell'] in ('cosmos','forest'):
+        if theme['shell'] in ('cosmos','forest','industrial'):
             self._scene.scenery(p,w,h,theme,radius==h/2,self._display_state=='compact',layout)
             return
         if theme['shell'] == 'ocean':
@@ -276,6 +284,8 @@ class HUDPainting:
     def _draw_resize_grips(self, p: QPainter, w: float, h: float, theme: dict):
         sea = theme['shell']=='ocean'
         if self.pin:
+            if theme['shell']=='industrial':
+                steam.icon(p,'lock',QPointF(w-10,h-11),14)
             if theme['shell']=='forest':
                 forest.icon(p,'lock',QPointF(w-12,h-11),14)
             if theme['shell']=='cosmos':
@@ -378,7 +388,7 @@ class HUDPainting:
         width = self._badge_width(narrow)
         rect = QRectF(left, cy-8.5, width, 17)
         theme = self._active_theme()
-        if inline and theme['shell'] in ('ocean','cosmos','forest'):
+        if inline and theme['shell'] in ('ocean','cosmos','forest','industrial'):
             theme = hud_theme('obsidian')
         skin_art.chip(p, rect, theme, color, badge=True, radius=5)
         p.setPen(QColor('#ffffff' if dark else '#15191e'))
@@ -387,6 +397,10 @@ class HUDPainting:
         return rect.right()
 
     def _paint_update_notice(self, p, rect):
+        if self.skin=='industrial' and not (self.composer_strip and self._display_state=='pill'):
+            steam.icon(p,'update',rect.center(),18)
+            self._hit_regions.append((rect,'update-notice',f"发现新版本 v{self.update_available['version']} · 点击查看"))
+            return
         if self.skin == 'forest' and not (self.composer_strip and self._display_state=='pill'):
             forest.icon(p,'update',rect.center(),18)
             self._hit_regions.append((rect,'update-notice',f"发现新版本 v{self.update_available['version']} · 点击查看"))
@@ -454,7 +468,7 @@ class HUDPainting:
 
     def _paint_speed_marker(self, p, x, y, size, theme, turn, ink):
         # 字号和数字坐标只取决于数值。波浪号、扳手共用左侧的固定方格。
-        if theme['shell'] in ('ocean','cosmos','forest') and (turn.get('tool_active') or turn.get('output_state')):
+        if theme['shell'] in ('ocean','cosmos','forest','industrial') and (turn.get('tool_active') or turn.get('output_state')):
             self._paint_activity(p,x,y,size,theme,turn)
         elif turn.get('tool_active'):
             self._paint_wrench(p, x, y, size, theme)
@@ -486,7 +500,7 @@ class HUDPainting:
         """绘制同一张圆脸，只切换眼口、手势和头顶符号。小图保留轮廓和眼神。"""
         tiny = box.width() < 30
         animate = (self.display_options.get('dragon_motion', True) and mood not in ('cheer', 'surprise')
-                   and (theme['shell'] not in ('ocean','cosmos','forest') or self._scene.enabled))
+                   and (theme['shell'] not in ('ocean','cosmos','forest','industrial') or self._scene.enabled))
         t = time.monotonic() if animate else 0
         ink = QColor(self.display_options.get('dragon_ink', '#28243d'))
         mark = QColor(trend_color(self.display_options, theme, 'ring_color'))
@@ -600,8 +614,24 @@ class HUDPainting:
                 oval(_qcolor(mark,90+165*a),16+7*i,5-2*a,2.3,2.3)
         p.restore()
 
+    def _spinning_rate(self, snap):
+        if self.skin != 'industrial' or self.display_options.get('wait_style','dragon') != 'dragon':
+            return False
+        turn = snap.get('turn', {})
+        return bool(turn.get('first_wait') or (turn.get('active') and turn.get('speed_numeric') is None
+                    and snap.get('header', {}).get('status_code') in ('waiting','tool')))
+
+    def _inline_drums(self, p, box):
+        options = self.display_options
+        moving = options.get('steam_motion',options.get('margin_motion',True)) and options.get('drum_motion',True)
+        if moving and skin_scene.motion_allowed():
+            self._activity_box = box
+            steam.waiting(p,box.adjusted(3,3,-3,-3),time.monotonic())
+        else:
+            steam.waiting(p,box.adjusted(3,3,-3,-3),None)
+
     def _paint_activity(self, p, x, y, size, theme, turn):
-        if theme['shell'] in ('ocean','cosmos','forest'):
+        if theme['shell'] in ('ocean','cosmos','forest','industrial'):
             sky = theme['shell']=='cosmos'
             scene = self._scene
             box = QRectF(x,y-size/2,size,size)
@@ -609,7 +639,9 @@ class HUDPainting:
             if turn.get('first_wait') and style == 'timer':
                 return
             def paint(painter,now):
-                if turn.get('tool_active') and theme['shell']=='forest':
+                if turn.get('tool_active') and theme['shell']=='industrial':
+                    steam.icon(painter,'tool',box.center(),size,trend_color(self.display_options,theme,'wrench_color'),now)
+                elif turn.get('tool_active') and theme['shell']=='forest':
                     ink=trend_color(self.display_options,theme,'wrench_color')
                     forest.icon(painter,'tool',box.center(),size,ink,now)
                 elif turn.get('tool_active'):
@@ -619,7 +651,9 @@ class HUDPainting:
                     self._paint_output(painter,x,y,size,theme,turn['output_state'])
                 elif style=='ring':
                     ink = trend_color(self.display_options,theme,'ring_color')
-                    if theme['shell']=='forest':
+                    if theme['shell']=='industrial':
+                        steam.icon(painter,'status',box.center(),size*.8,ink,now)
+                    elif theme['shell']=='forest':
                         forest.waiting(painter,box.center(),size,now)
                     elif sky:
                         cosmos.icon(painter,'waiting',box.center(),size,ink,now)
@@ -673,7 +707,7 @@ class HUDPainting:
         p.translate(x, y-size/2)
         p.scale(size/18, size/18)
         color = trend_color(self.display_options, theme, 'render_color')
-        phase = 0 if theme['shell'] in ('ocean','cosmos','forest') and not self._scene.enabled else time.monotonic() % 1.2 / 1.2
+        phase = 0 if theme['shell'] in ('ocean','cosmos','forest','industrial') and not self._scene.enabled else time.monotonic() % 1.2 / 1.2
         if state == 'render':
             p.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(2, 4), QPointF(15, 4))
@@ -738,7 +772,8 @@ class HUDPainting:
         activity = (turn.get('tool_active') or turn.get('first_wait') or turn.get('provisional')
                     or turn.get('dragon') or turn.get('speed_numeric') is not None)
         icon = 0
-        if speed and activity and (not waiting or turn.get('dragon') == 'surprise'):
+        spinning = speed and not waiting and self._spinning_rate(snap)
+        if speed and activity and not spinning and (not waiting or turn.get('dragon') == 'surprise'):
             if turn.get('first_wait'):
                 icon = 0 if self.display_options.get('wait_style')=='timer' else (20 if narrow else 24)
             else:
@@ -779,9 +814,13 @@ class HUDPainting:
         x = left
         if badge:
             self._paint_small_probe(p, badge, 1, h/2, narrow, inline=True)
-        if speed:
+        if spinning:
+            box = QRectF(x-8,0,min(72,available+8),h)
+            self._inline_drums(p,box)
+            self._hit_regions.append((box,'expand-pill',self._rate_tip(turn)))
+        elif speed:
             if icon:
-                inline_theme = hud_theme('obsidian') if self.skin in ('ocean','cosmos','forest') else self._active_theme()
+                inline_theme = hud_theme('obsidian') if self.skin in ('ocean','cosmos','forest','industrial') else self._active_theme()
                 if turn.get('first_wait'):
                     self._paint_activity(p, x-icon, h/2, icon, inline_theme, turn)
                 else:
@@ -818,8 +857,9 @@ class HUDPainting:
         start = left
         # 分隔线与右侧提示固定，左侧的计时、速度和工具共用一格。
         sep_x = left if 'speed' in hidden else w - (32 if 'pace' in hidden else 86)
-        if snap['turn'].get('first_wait') and 'speed' not in hidden:
-            if self.display_options.get('wait_style')!='timer':
+        spinning = self._spinning_rate(snap)
+        if (spinning or snap['turn'].get('first_wait')) and 'speed' not in hidden:
+            if not spinning and self.display_options.get('wait_style')!='timer':
                 self._paint_activity(p,left,cy,27,theme,snap['turn'])
                 left += 30
         elif 'speed' not in hidden:
@@ -827,7 +867,9 @@ class HUDPainting:
             left += 18
         if 'speed' not in hidden:
             space = sep_x - left - 3
-            if snap['turn'].get('first_wait'):
+            if spinning:
+                self._scene.spin(p,QRectF(left+3,cy-9,min(67,space-6),18))
+            elif snap['turn'].get('first_wait'):
                 text = snap['turn']['wait_text']
                 p.setFont(self._fit_font(text, space, 14, medium=True, mono=True, family=theme['numeric']))
                 p.setPen(QColor(theme['fg']))
@@ -939,7 +981,10 @@ class HUDPainting:
 
         hidden = self.display_options['card']
         # Hero Speed + Status/Duration badge
-        if 'speed' not in hidden and snap['turn'].get('first_wait'):
+        if 'speed' not in hidden and self._spinning_rate(snap):
+            self._scene.spin(p,QRectF(37,42,78,25))
+            self._hit_regions.append((QRectF(12,37,137,36),'rate-info',self._rate_tip(snap['turn'])))
+        elif 'speed' not in hidden and snap['turn'].get('first_wait'):
             self._paint_activity(p,12,56,36,theme,snap['turn'])
             left = 16 if self.display_options.get('wait_style')=='timer' else 52
             p.setPen(QColor(theme['fg']))
@@ -952,7 +997,9 @@ class HUDPainting:
             ink = theme['muted'] if active else theme['fg']
             left, sx = 37, 118
             self._paint_speed_marker(p, 14, 55, 20, theme, snap['turn'], ink)
-            if theme['shell']=='forest' and self.display_options.get('forest_digits',True) and speed.replace('.','').isdigit():
+            if theme['shell']=='industrial':
+                self._scene.number(p,QRectF(left,42,sx-left-3,25),speed)
+            elif theme['shell']=='forest' and self.display_options.get('forest_digits',True) and speed.replace('.','').isdigit():
                 forest.draw_number(p,QRectF(left,41,sx-left-4,28),speed)
             elif theme['shell']=='cosmos' and self.display_options.get('constellation_digits',True):
                 cosmos.draw_number(p,QRectF(left,41,sx-left-4,28),speed,ink,right=True)
@@ -1008,6 +1055,8 @@ class HUDPainting:
             p.setFont(self._font(12, medium=urgent, mono=True, family=theme['numeric']))
             qw = QFontMetricsF(p.font()).horizontalAdvance(qtxt) + (12.0 if urgent else 2.0)
             qrect = QRectF(w - 16.0 - qw, bottom_y, qw, 20.0)
+            if theme['shell']=='industrial':
+                steam.bolt(p,qrect.left()-7,qrect.center().y(),4)
             if theme['shell']=='forest':
                 forest.squirrel(p,qrect.left()-8,qrect.center().y(),lq['alert_level'],10)
             if theme['shell']=='cosmos':
@@ -1069,6 +1118,8 @@ class HUDPainting:
                 # 常态不画点，警示出现时保持百分比原位。
                 if theme['shell']=='ocean':
                     ocean.drop(p,target.center(),18,theme[level],str(min(compactions,99)) if compactions<100 else '+')
+                elif theme['shell']=='industrial':
+                    steam.icon(p,'screw',target.center(),15,theme[level] if level!='muted' else None)
                 elif theme['shell']=='forest':
                     forest.icon(p,'cost',target.center(),14,theme[level] if level!='muted' else None)
                 elif theme['shell']=='cosmos':
@@ -1088,16 +1139,18 @@ class HUDPainting:
             mask = QPainterPath()
             sky = theme['shell']=='cosmos'
             track = QRectF(x, y+25, width, 12) if sky else QRectF(x, y+26, width, 10)
+            if theme['shell']=='industrial':
+                track=QRectF(x+8,y+24,width-16,14)
             if theme['shell']=='forest':
                 mask.addRect(track)
             else:
                 mask.addRoundedRect(track, 4 if sky else 5, 4 if sky else 5)
             p.setClipPath(mask, Qt.IntersectClip)
-            cursor = x
+            cursor = track.left()
             total = 0
             for key, name, tint, count in segments:
                 total += count
-                stop = x + width*min(total, ctx['limit']) / ctx['limit']
+                stop = track.left() + track.width()*min(total, ctx['limit']) / ctx['limit']
                 if stop <= cursor:
                     continue
                 action = 'context-bar-'+key
@@ -1116,7 +1169,9 @@ class HUDPainting:
                     tint = {'rest':'#647b99','free':theme['bg']}.get(key,tint)
                 if theme['shell']=='ocean' and key=='rest':
                     tint='#9fd0e6'
-                if theme['shell']=='forest' and key!='free':
+                if theme['shell']=='industrial':
+                    steam.liquid(p,bar,tint,key=='free')
+                elif theme['shell']=='forest' and key!='free':
                     forest.bevel(p,bar,tint)
                 else:
                     p.fillRect(bar, _qcolor(tint,120) if key=="free" and theme["shell"]=="ocean" else QColor(tint))
@@ -1128,6 +1183,10 @@ class HUDPainting:
                 cursor = stop
             p.restore()
             p.setPen(QColor(theme['muted']))
+            if theme['shell']=='industrial':
+                self._scene.boiling(p,track.adjusted(1,1,-1,-1),pct,1)
+                steam.cylinder(p,track,pct)
+                self._scene.sleeve(p,track,3)
             if theme['shell']=='forest':
                 p.save()
                 forest.terrarium(p,track,pct,theme)
@@ -1184,7 +1243,12 @@ class HUDPainting:
                     group = 'rest' if idx >= len(TOP_COLORS) and key != 'free' else key
                     if self._hover_target in (action, 'context-bar-'+group):
                         self._draw_rounded_box(p, region, 4, _qcolor(tint, 46))
-                    if theme['shell']=='forest':
+                    if theme['shell']=='industrial':
+                        p.setPen(QPen(QColor('#393b3a'),.6))
+                        p.setBrush(QColor(tint))
+                        p.drawEllipse(QPointF(x+4,pos+9),3.8,3.8)
+                        p.fillRect(QRectF(x+2,pos+7,2,1),QColor('#fff4cf'))
+                    elif theme['shell']=='forest':
                         forest.sprite(p,forest.art.LEAF_A,dict(G=tint,L=theme['fg'],g=tint),x+4,pos+9,8)
                     elif sky:
                         cosmos.star(p,QPointF(x+4,pos+9),5,tint)
@@ -1225,6 +1289,8 @@ class HUDPainting:
         colors = {'match': ('#37ff9e', '#00875b'), 'mismatch': ('#ff3148', '#d21432'),
                   'likely_match': ('#acf2bf', '#378356'), 'likely_mismatch': ('#ffadb4', '#b74e60'),
                   'retry': ('#ffda37', '#966900')}
+        if theme['shell']=='industrial':
+            return steam.LAMP_COLORS.get(state,theme['muted'])
         if theme['shell'] == 'cosmos':
             return {'match': theme['ok'], 'likely_match': theme['quota_text']['surplus'],
                     'mismatch': theme['danger'], 'likely_mismatch': theme['quota_text']['critical'],
@@ -1285,7 +1351,10 @@ class HUDPainting:
     def _paint_trend(self, p, box, samples, theme, *, show_latest):
         """按所选测速方式绘制已结束轮次，默认选中最新一轮。"""
         p.save()
-        skin_art.tile(p, box, theme, _qcolor(theme['tile'], theme['tile_alpha']), slot=2)
+        if theme['shell']=='industrial':
+            steam.paper(p,box)
+        else:
+            skin_art.tile(p, box, theme, _qcolor(theme['tile'], theme['tile_alpha']), slot=2)
         if not samples:
             p.setFont(self._font(12))
             p.setPen(QColor(theme['muted']))
@@ -1303,6 +1372,11 @@ class HUDPainting:
         right = box.right() - 11
         top_pad = {'ocean':36, 'cosmos':33, 'forest':36}.get(theme['shell'],25)
         top, bottom = box.top() + top_pad, box.bottom() - 8
+        if theme['shell']=='industrial':
+            left+=4
+            right-=16
+            top+=3
+            bottom-=3
         step = (right - left) / max(1, len(samples) - 1)
         first_x = left if len(samples) > 1 else (left + right)/2
         # 常驻仅显示轮数和峰值。悬停时显示所选轮的完整信息，纵轴与坐标不变。
@@ -1329,7 +1403,8 @@ class HUDPainting:
         row = samples[selected]
         p.setFont(self._font(12, medium=True))
         p.setPen(QColor(theme['muted']))
-        header = box.adjusted(10, 4, -10, -box.height()+22)
+        header = (box.adjusted(12,6,-23,-box.height()+23) if theme['shell']=='industrial'
+                  else box.adjusted(10, 4, -10, -box.height()+22))
         heading = self.ui(f'近 {len(samples)} 轮')
         if hovering:
             heading += f"    #{row.get('number', selected+1)}"
@@ -1354,7 +1429,9 @@ class HUDPainting:
             fraction = (item['rate'] - floor) / (ceiling - floor)
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
-        if theme['shell']=='forest':
+        if theme['shell']=='industrial':
+            steam.recorder(p,runs,box,line_color,selected,hovering,len(samples)-1,self._scene)
+        elif theme['shell']=='forest':
             forest.fox_chart(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
         elif theme['shell']=='cosmos':
             cosmos.comet_plot(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
@@ -1469,15 +1546,20 @@ class HUDPainting:
         badge = QRectF(probe_box.left(), bar.top()+4, label_w, 19)
         if mismatch:
             skin_art.chip(p, badge, theme, ink, badge=True, radius=5)
-            p.setPen(QColor('#091b19') if theme['dark'] else QColor('white'))
+            p.setPen(QColor('#091b19') if theme['dark'] or theme['shell']=='industrial' else QColor('white'))
         else:
-            p.setPen(QColor(ink if theme['shell']=='cosmos' else theme['fg'] if signal in ('match', 'likely_match') else ink))
+            if theme['shell']=='industrial':
+                label_ink = theme['ok'] if signal in ('match','likely_match') else theme['danger'] if signal=='likely_mismatch' else theme['warn'] if signal in ('uncertain','retry') else theme['muted']
+                p.setPen(QColor(label_ink))
+            else:
+                p.setPen(QColor(ink if theme['shell']=='cosmos' else theme['fg'] if signal in ('match','likely_match') else ink))
         p.drawText(badge, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(title, Qt.ElideRight, label_w-4))
         center = QPointF(lamp_x, bar.center().y()+1)
-        if theme['shell'] in ('ocean','cosmos','forest'):
-            lamp = {'forest':forest.mushroom,'cosmos':cosmos.binary_star,'ocean':ocean.angler}[theme['shell']]
+        if theme['shell'] in ('ocean','cosmos','forest','industrial'):
+            lamp = {'industrial':steam.lamp,'forest':forest.mushroom,'cosmos':cosmos.binary_star,'ocean':ocean.angler}[theme['shell']]
             if same_target and self._scene.enabled:
-                self._scene.add(QRectF(lamp_x-17,center.y()-17,34,34),
+                extent=21 if theme['shell']=='industrial' else 17
+                self._scene.add(QRectF(lamp_x-extent,center.y()-extent,extent*2,extent*2),
                                 lambda painter,now:lamp(painter,center,signal,ink,now))
             else:
                 lamp(p,center,signal,ink)
@@ -1518,7 +1600,7 @@ class HUDPainting:
         caption_rect = QRectF(left+offset, bar.top()+23, available-offset, 19)
         p.setFont(self._fit_font(info, caption_rect.width(), 12, medium=True))
         p.drawText(caption_rect, Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetricsF(p.font()).elidedText(info, Qt.ElideRight, caption_rect.width()))
+                   info if theme['shell']=='industrial' else QFontMetricsF(p.font()).elidedText(info, Qt.ElideRight, caption_rect.width()))
         link = self.ui('数字指纹 ›')
         self._link(p, theme, self._fit_font(link, probe_box.width(), 12, medium=True))
         if theme['shell']=='ocean':
@@ -1585,15 +1667,22 @@ class HUDPainting:
         max_width = 129
         marker_slot = 18
         digits_left, digits_width = pad + marker_slot, max_width - marker_slot
+        industrial = theme['shell']=='industrial'
         if not turn.get('first_wait'):
             self._paint_speed_marker(p, pad, y+18, marker_slot-3, theme, turn, ink)
-        if turn.get('first_wait'):
+        spinning = self._spinning_rate(snap)
+        if spinning:
+            self._scene.spin(p,QRectF(digits_left,y+8,174-digits_left,46))
+        elif turn.get('first_wait'):
             timer = self.display_options.get('wait_style')=='timer'
-            self._paint_activity(p,pad-2,y+22,48,theme,turn)
+            center = y+(31 if industrial else 22)
+            self._paint_activity(p,pad-2,center,48,theme,turn)
             wait_left = pad if timer else pad+48
             p.setPen(QColor(theme['fg']))
             p.setFont(self._fit_font(turn['wait_text'],pad+128-wait_left,38 if timer else 30,bold=True,mono=True, family=theme['numeric']))
-            p.drawText(QRectF(wait_left,y,pad+128-wait_left,45),Qt.AlignVCenter | Qt.AlignLeft,turn['wait_text'])
+            p.drawText(QRectF(wait_left,center-22,pad+128-wait_left,45),Qt.AlignVCenter | Qt.AlignLeft,turn['wait_text'])
+        elif industrial:
+            self._scene.number(p,QRectF(digits_left,y+8,174-digits_left,46),speed)
         elif theme['shell']=='forest' and self.display_options.get('forest_digits',True) and speed.replace('.','').isdigit():
             forest.draw_number(p,QRectF(digits_left,y-2,digits_width,39),speed)
         elif theme['shell']=='cosmos' and self.display_options.get('constellation_digits',True):
@@ -1620,9 +1709,25 @@ class HUDPainting:
                 p.drawText(QRectF(digits_left, y-7, digits_width+2, 49), Qt.AlignVCenter | Qt.AlignLeft, speed)
         p.setFont(self._font(12, mono=True, family=theme['numeric']))
         p.setPen(QColor(theme['muted']))
-        if not turn.get('first_wait'):
-            p.drawText(QRectF(digits_left+2, y+37, digits_width-2, 16), Qt.AlignLeft | Qt.AlignVCenter, 'tok/s')
-        self._hit_regions.append((QRectF(pad,y-4,max_width,58),'rate-info',self._rate_tip(turn)))
+        if not turn.get('first_wait') and not spinning:
+            p.drawText(QRectF(digits_left+2, y+(56 if industrial else 37), digits_width-2, 16), Qt.AlignLeft | Qt.AlignVCenter, 'tok/s')
+        self._hit_regions.append((QRectF(pad,y-4,161 if industrial else max_width,75 if industrial else 58),'rate-info',self._rate_tip(turn)))
+        if industrial:
+            cache=session['cache_hit_text']
+            count=turn['completed_turns'] if not self.loading else None
+            ratio=session.get('cache_hit_percent')
+            ratio=ratio/100 if ratio is not None else None
+            plate=QRectF(180,y+4,w-196,54)
+            steam.plate(p,plate,theme,None)
+            p.setFont(self._font(11,bold=True))
+            p.setPen(QColor(theme['fg']))
+            p.drawText(QRectF(184,y+6,75,19),Qt.AlignCenter,self.ui('缓存命中'))
+            p.drawText(QRectF(265,y+6,60,19),Qt.AlignCenter,self.ui('已完成'))
+            self._scene.counter(p,QRectF(188,y+27,67,24),'cache',cache,ratio)
+            steam.gear(p,QPointF(274,y+39),11,10,0,'#323334')
+            value=(str(count)+('' if self.ui.en or count>=100 else '轮')) if count is not None else '—'
+            self._scene.counter(p,QRectF(287,y+27,39,24),'turns',value,count)
+            return
 
         x = pad + max_width + 4
         cw = (w - pad - x) / 2
@@ -1667,6 +1772,17 @@ class HUDPainting:
                        ('模型', timing.get('model_ms')),
                        ('工具', timing.get('tool_ms'))]
             cell_w = box.width()/4
+            if theme['shell']=='industrial':
+                for i,(label,duration) in enumerate(entries):
+                    x=box.left()+i*cell_w
+                    if i:
+                        p.fillRect(QRectF(x,y+5,1,box.height()-10),QColor('#61605a'))
+                        p.fillRect(QRectF(x+1,y+5,1,box.height()-10),QColor('#f5f2e8'))
+                    p.setPen(QColor(theme['fg']))
+                    p.setFont(self._fit_font(self.ui(label),cell_w-7,12,bold=True))
+                    p.drawText(QRectF(x,y+3,cell_w,16),Qt.AlignCenter,self.ui(label))
+                    self._scene.counter(p,QRectF(x+5,y+22,cell_w-10,22),'time'+str(i),
+                                        short_duration(duration),duration)
             if theme['shell']=='forest':
                 for column in range(1,4):
                     for dy in range(7,int(box.height()-6),4):
@@ -1676,7 +1792,7 @@ class HUDPainting:
                 for column in range(1,4):
                     x=box.left()+column*cell_w
                     cosmos.line(p,x,box.top()+7,x,box.bottom()-7)
-            for i, (name, duration) in enumerate(entries):
+            for i, (name, duration) in enumerate(entries if theme['shell']!='industrial' else ()):
                 name = self.ui(name)
                 x = box.left() + cell_w*i
                 p.setFont(self._fit_font(name, cell_w-3, 12))
@@ -1685,7 +1801,8 @@ class HUDPainting:
                 p.setFont(self._font(15, medium=True, mono=True, family=theme['numeric']))
                 p.setPen(QColor(theme['fg']))
                 p.drawText(QRectF(x, y+20, cell_w, 20), Qt.AlignCenter, short_duration(duration))
-            self._hit_regions.append((box, 'time-stats', '均时取近 10 轮有效样本 · 模型用时≈本轮减工具（含网络等待）· 并行工具按重叠时间去重'))
+            hint='均时取近 10 轮有效样本 · 模型用时≈本轮减工具（含网络等待）· 并行工具按重叠时间去重'
+            self._hit_regions.append((box,'time-stats',hint))
 
         if layout.trend.height:
             box = QRectF(pad, layout.trend.top, w-2*pad, layout.trend.height)
@@ -1703,7 +1820,9 @@ class HUDPainting:
         hover = self._hover_target == 'quota-guard'
         if hover:
             self._draw_rounded_box(p, rect, 6, _qcolor(color, 40))
-        if theme['shell']=='forest':
+        if theme['shell']=='industrial':
+            steam.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),16)
+        elif theme['shell']=='forest':
             forest.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),18)
         elif theme['shell']=='cosmos':
             cosmos.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),17,color)
@@ -1769,7 +1888,7 @@ class HUDPainting:
                 box = QRectF(pad+3, y+((row_height-38)/2 if sky else 3), 38, 38)
                 segments = 5 if q.get('window_minutes') == 300 else 7
                 sea = theme['shell']=='ocean'
-                if not sea and not sky and theme['shell']!='forest':
+                if not sea and not sky and theme['shell'] not in ('forest','industrial'):
                     self._paint_reset_clock(p, box, q.get('time_left_percent'), q.get('clock_text', '—'), theme, segments)
                 unit = {300: '1 小时', 10080: '1 天'}.get(q.get('window_minutes'), '周期的 1/7')
                 label = '潮汐环每格' if sea else '圆环每格'
@@ -1847,7 +1966,9 @@ class HUDPainting:
                 track_y = y + 24
                 track_w = w - pad - left
                 p.save()
-                if theme['shell']=='forest':
+                if theme['shell']=='industrial':
+                    self._scene.meter(p,box,q,segments,left,track_y+2,track_w,qcolor)
+                elif theme['shell']=='forest':
                     self._scene.meter(p,box,q,segments,theme,left,track_y+2,track_w,qcolor)
                 elif sky:
                     self._scene.meter(p,box,QRectF(left,track_y,track_w,54),q,segments,theme)
@@ -1868,6 +1989,8 @@ class HUDPainting:
         ink = QColor(theme['accent'] if hovered else theme['faint'])
         if hovered:
             self._draw_rounded_box(p, rect, 6, _qcolor(ink, 38))
+        if theme['shell']=='industrial':
+            return  # The stamped ant is part of the steel plate.
         p.save()
         if theme['shell']=='forest':
             forest.icon(p,'ant',rect.center(),25)
@@ -1923,8 +2046,11 @@ class HUDPainting:
         row_height = layout.cost_title.height if cells else 17
         p.setFont(self._section_font(theme['shell']=='paper'))
         p.setPen(QColor(theme['fg']))
-        p.drawText(QRectF(pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
-        if theme['shell'] == 'cosmos':
+        p.drawText(QRectF(72 if theme['shell']=='industrial' else pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
+        if theme['shell']=='industrial':
+            ant=QRectF(w-pad-35,y,34,39)
+            cells=((55,103),(159,w-2*pad-195))
+        elif theme['shell'] == 'cosmos':
             # Keep both prices on the same line below the heading, clear of the astronaut.
             ant = QRectF(w-70, y, 42, 41)
             cells = cosmos.price_cells(w)
@@ -1941,8 +2067,8 @@ class HUDPainting:
             if selected or self._hover_target == action:
                 self._draw_rounded_box(p, rect, 4, _qcolor(theme['accent'], 24))
             p.setPen(QColor(theme['accent'] if selected or self._hover_target == action else theme['fg']))
-            if theme['shell'] in ('cosmos','ocean','forest'):
-                draw_icon = {'cosmos':cosmos.icon,'ocean':ocean.icon,'forest':forest.icon}[theme['shell']]
+            if theme['shell'] in ('cosmos','ocean','forest','industrial'):
+                draw_icon = {'industrial':steam.icon,'cosmos':cosmos.icon,'ocean':ocean.icon,'forest':forest.icon}[theme['shell']]
                 draw_icon(p,'coin',QPointF(rect.left()+6,rect.center().y()),10,theme['accent'])
                 label=label.lstrip('▸▾▴▶▼ ')
                 right_pad = 2 if cells else 4

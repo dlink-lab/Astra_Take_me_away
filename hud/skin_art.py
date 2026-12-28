@@ -2,6 +2,7 @@
 from functools import lru_cache
 import skin_ocean as ocean
 import skin_forest as forest
+import skin_industrial as steam
 import skin_cosmos as cosmos
 from skin_scene import remaining_arcs, tint
 import math
@@ -17,7 +18,7 @@ def dialog_edge(theme, default=''):
         'ocean': 'border:1px solid rgba(11,111,168,0.35);border-radius:14px;',
         'pop': 'border:2px solid #161822;border-radius:10px;',
         'chamfer': 'border:1px solid #24738a;border-radius:4px;',
-        'industrial': 'border:1px solid #222730;border-radius:4px;',
+        'industrial': 'border:2px solid #474947;border-radius:3px;',
     }.get(theme.get('shell'), default)
 
 
@@ -100,6 +101,8 @@ def shell(p, w, h, radius, t):
 def chip(p, box, t, color, *, badge=False, radius=9):
     # Fingerprint badges retain the original five solid semantic colours.
     style = t['chip_style']
+    if t['shell']=='industrial':
+        return steam.chip(p,box,t,color,badge)
     if t['shell']=='forest':
         return forest.chip(p,box,t,color,badge)
     if style == 'star_pill':
@@ -172,6 +175,10 @@ def pixel_icon(p, kind, center, width, ink):
 def tile(p, box, t, fill, edge=None, *, slot=0):
     p.save()
     style = t['tile_style']
+    if style=='steel':
+        steam.plate(p,box,t,fill,edge)
+        p.restore()
+        return
     if style == 'forest':
         forest.tile(p,box,t,fill,edge)
         p.restore()
@@ -231,7 +238,7 @@ def tile(p, box, t, fill, edge=None, *, slot=0):
 FAMILIES = {
     'serif_lining': ['Cambria','Georgia'], 'serif': ['Georgia','Cambria'], 'heavy': ['Segoe UI Black','Arial Black'],
     'din': ['Bahnschrift','Consolas'],
-    'rounded': ['Segoe UI Variable Display'],
+    'odometer': ['Bahnschrift','Consolas'], 'rounded': ['Segoe UI Variable Display'],
     'pixel': ['Consolas'], 'seven_seg': ['Consolas'],
 }
 
@@ -418,6 +425,8 @@ def quota_bar(p, x, y, width, remaining, color, segments, t):
 
 
 def dial(p, box, percent, ticks, t):
+    if t['shell']=='industrial':
+        return steam.fuel_dial(p,box,percent,ticks)
     if t['shell']=='forest':
         return forest.tree_ring(p,box,percent,'',t,ticks)
     p.save()

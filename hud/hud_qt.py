@@ -36,7 +36,7 @@ from composer import pace_ink
 from dubias_local import PROBE_COUNT, TurnRanking, guard_subscription, native_codex
 from auto_probe import AutoProbe, INSTALL_REASONS, REVIEW
 from hud_model import (
-    DETAIL_WIDTH, HUD_NAME, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_buttons, cost_detail_layout,
+    DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_buttons, cost_detail_layout,
     detail_layout, hud_dimensions,
 )
 from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
@@ -44,6 +44,7 @@ from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
 import skin_ocean
+import skin_industrial as steam
 import skin_forest
 import skin_art
 from skin_scene import motion_allowed
@@ -656,7 +657,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
-                                                 else skin_ocean.COST_INSET if self.skin=='ocean' else 6 if self.skin=='forest' else 0),
+                                                 else skin_ocean.COST_INSET if self.skin=='ocean' else 6 if self.skin in ('forest','industrial') else 0),
             quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
             amount_height=amount_height,
             note_height=note_height,
@@ -664,7 +665,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             context_open=self.context_open and bool(snap.get('context_window')),
             context_rows=len(context_rows(snap)) if self.context_open else 0,
             has_context=context,
-            metrics_height=METRICS_HEIGHT if timing else 0,
+            speed_height=76 if self.skin=='industrial' else SPEED_HEIGHT,
+            metrics_height=(51 if self.skin=='industrial' else METRICS_HEIGHT) if timing else 0,
             hidden=self.display_options['full'],
             limit=self.display_options['limit'] if limit is None else limit,
         )
@@ -754,7 +756,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._paper_shell = None
         self._scene = (skin_cosmos.Scene() if self.skin == 'cosmos' else
                        skin_ocean.Scene() if self.skin == 'ocean' else
-                       skin_forest.Scene() if self.skin == 'forest' else None)
+                       skin_forest.Scene() if self.skin == 'forest' else
+                       steam.Scene() if self.skin == 'industrial' else None)
         self._expanded_cache = None
         self.transparent_body = self.skin == 'transparent'
         if self.skin != 'transparent':
@@ -947,10 +950,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._activity_timer.stop()
                 return
             scene.advance()
+            if self.skin=='industrial' and scene.last>=scene.fast_until and self._activity_timer.interval()==16:
+                self._activity_timer.setInterval(66)
             self.update(scene.region)
             return
         turn = self._paint_snapshot['turn']
-        if not (self.visible and self.app_active and self._activity_box and (turn.get('tool_active') or turn.get('first_wait') or turn.get('output_state'))):
+        if not (self.visible and self.app_active and self._activity_box and (self._spinning_rate(self._paint_snapshot) or turn.get('tool_active') or turn.get('first_wait') or turn.get('output_state'))):
             self._activity_timer.stop()
             return
         b, s = self._activity_box, self.render_scale
@@ -1475,7 +1480,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         scene.begin(self.display_options, snap, w, h, p.deviceTransform().m11())
         self._hit_regions.clear()
         self._compaction_rect = self._activity_box = None
-        with QPainter(scene.layer) as layer:
+        painter_type = steam.StampedPainter if self.skin=='industrial' else QPainter
+        if self.skin=='industrial':
+            source=(self.thread,self._display_state,self.display_options.get('rate_mode'))
+            if source!=scene.source:
+                scene.drums=steam.DrumRollState()
+                scene.clocks.clear()
+                scene.source=source
+        with painter_type(scene.layer) as layer:
             layer.setRenderHints(p.renderHints())
             if self.skin == "forest":
                 layer.setRenderHint(QPainter.Antialiasing, False)
@@ -1488,6 +1500,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         scene.paint(p)
         if scene.running() and self.visible and self.app_active:
             interval = 75 if self.skin == 'forest' else 66
+            if self.skin=='industrial' and scene.last<scene.fast_until:
+                interval=16
             if self._activity_timer.interval() != interval:
                 self._activity_timer.setInterval(interval)
             if not self._activity_timer.isActive():
@@ -1526,7 +1540,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                   snap['header']['pulse'])
             return
         b = self._activity_box
-        if b and (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')) and self._morph_anim.state() == QVariantAnimation.Stopped:
+        if b and (self._spinning_rate(snap) or snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')) and self._morph_anim.state() == QVariantAnimation.Stopped:
             dirty = QRectF(b.x()*scale,b.y()*scale,b.width()*scale,b.height()*scale).toAlignedRect()
             if dirty.contains(event.rect()):
                 if self.composer_strip and self._display_state == 'pill':
@@ -1535,7 +1549,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                     p.fillRect(b,bg)
                 else:
                     self._draw_card_shell(p,w,h,14,theme)
-                self._paint_activity(p,b.left(),b.center().y(),b.width(),theme,snap['turn'])
+                if self._spinning_rate(snap):
+                    self._inline_drums(p,b)
+                else:
+                    self._paint_activity(p,b.left(),b.center().y(),b.width(),theme,snap['turn'])
                 return
         self._activity_box = None
         self._hit_regions.clear()
@@ -1555,7 +1572,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             skin_art.margin_effect(p, w, h, theme, time.monotonic())
         if self._activity_box and self.visible and self.app_active:
             # 首包小头像每秒约 6 帧。工具扳手和呼吸环保持原来的刷新频率。
-            portrait = snap['turn'].get('first_wait') and self.display_options.get('wait_style','dragon') == 'dragon'
+            portrait = self.skin!='industrial' and snap['turn'].get('first_wait') and self.display_options.get('wait_style','dragon') == 'dragon'
             interval = 160 if portrait or snap['turn'].get('output_state') else 66
             if self._activity_timer.interval() != interval:
                 self._activity_timer.setInterval(interval)

@@ -54,6 +54,7 @@ from skins import SKINS, SKIN_GROUPS
 import skin_ocean as ocean
 import skin_cosmos as cosmos
 import skin_forest as forest
+import skin_industrial as steam
 import release
 
 from qt_painters import _qcolor
@@ -808,6 +809,8 @@ class DisplayDialog(_ScrollableSettings):
             'cosmos_motion','宇宙动效','constellation_digits','星座连线')
         self.forest_controls, self.forest_motion, self.forest_buttons = skin_options(
             'forest_motion','森林动效','forest_digits','森林插画')
+        self.steam_controls, self.steam_motion, _ = skin_options('steam_motion','机械动效',None,None)
+        self.roll_controls, self.drum_motion, _ = skin_options('drum_motion','滚轮滑动',None,None)
         self.margin_controls, self.margin_motion, _ = skin_options('margin_motion','边缘动效',None,None)
         body = sections[2]
         body.addSpacing(4)
@@ -864,10 +867,12 @@ class DisplayDialog(_ScrollableSettings):
         """ + control_styles(t))
         apply_skin_controls(self,t)
         self.sync_colors(t)
+        for control in self.steam_controls+self.roll_controls:
+            control.setVisible(self.hud.skin=='industrial')
         for control in self.forest_controls:
             control.setVisible(self.hud.skin == 'forest')
         for control in self.margin_controls:
-            control.setVisible(self.hud.skin not in ('cosmos','ocean','forest','transparent'))
+            control.setVisible(self.hud.skin not in ('cosmos','ocean','forest','industrial','transparent'))
         for control in self.ocean_controls:
             control.setVisible(self.hud.skin == 'ocean')
         for control in self.cosmos_controls:
@@ -977,6 +982,9 @@ class DisplayDialog(_ScrollableSettings):
             control.setVisible(style == 'dragon')
         self.dragon_motion.setEnabled(style=='dragon' and not self.hud._demo_mode)
         self.dragon_motion.setChecked(options.get('dragon_motion',True))
+        self.steam_motion.setChecked(options.get('steam_motion',options.get('margin_motion',True)))
+        self.drum_motion.setChecked(options.get('drum_motion',True))
+        self.drum_motion.setEnabled(self.steam_motion.isChecked())
         self.forest_motion.setChecked(options.get('forest_motion',options.get('margin_motion',True)))
         for value,button in self.forest_buttons.items():
             button.setChecked(options.get('forest_digits',True)==value)
@@ -1229,6 +1237,8 @@ class DialogActions:
                 action.triggered.connect(lambda checked=False, skin=key: self.set_skin(skin))
         lock = menu.addAction('解锁位置' if self.pin else '锁定位置')
         lock.triggered.connect(self.toggle_pin)
+        if theme['shell']=='industrial':
+            lock.setIcon(steam.lock_icon())
         if theme['shell']=='forest':
             lock.setIcon(forest.lock_icon())
         if theme['shell']=='cosmos':

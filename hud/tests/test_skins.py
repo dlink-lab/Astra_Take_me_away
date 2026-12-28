@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from skins import DEFAULT_SKIN, SKINS, hud_theme, motion_cells, read_preferences, write_preferences
@@ -142,6 +142,47 @@ class SkinTests(unittest.TestCase):
             for left in range(101):
                 filled = sum(tide_fractions(left,count))
                 self.assertAlmostEqual((1+turtle_angle(left)/360)*count,filled)
+
+    def test_steam_digit_transitions_and_dial_intervals(self):
+        from skin_industrial import DrumRollState,ROLL_SECONDS,needle_angle,readout_slots,drum_boxes
+        from PySide6.QtCore import QRectF
+        state=DrumRollState()
+        state.sync('42.2',1,True)
+        self.assertFalse(state.slots)
+        state.sync('42.3',2,True)
+        self.assertEqual(set(state.slots),{-1})
+        slot=state.slots[-1]
+        self.assertEqual((slot.previous,slot.target,slot.direction),('2','3',1))
+        state.sync('42.3',2.1,True)
+        self.assertIs(slot,state.slots[-1])
+        self.assertGreater(slot.progress(2.08),0)
+        self.assertAlmostEqual(slot.progress(2+ROLL_SECONDS),1)
+        for text,direction in [('49.9',1),('50.0',1),('48.5',-1),('100.0',1)]:
+            state.sync(text,3,True)
+            self.assertTrue(state.slots)
+            self.assertTrue(all(s.direction==direction for s in state.slots.values()))
+            if text=='50.0': self.assertEqual(set(state.slots),{-1,0,1})
+        state.sync('24.5',4,False)
+        self.assertFalse(state.slots)
+        rect=QRectF(0,0,107,46)
+        self.assertEqual(len({drum_boxes(rect,v)[1] for v in ('9.9','49.9','100.0')}),1)
+        for text in ('6d20h','2h14m','12m 03s','98.6%','350ms','109轮'):
+            self.assertEqual(''.join(ch for _,ch in readout_slots(text)),text.replace(' ',''))
+        for ticks in (5,7):
+            self.assertAlmostEqual(needle_angle(100*(1-1/(ticks*6))),-360/(ticks*6))
+        self.assertEqual([needle_angle(p) for p in (100,75,50,25,0)],[0,-90,-180,-270,-360])
+
+    def test_steam_pen_chatter_is_stable_and_passes_through_samples(self):
+        from skin_industrial import pen_trace
+        readings=((0.,9.),(40.,2.),(80.,11.),(120.,11.))
+        trace=pen_trace(readings)
+        self.assertGreater(trace.elementCount(),120)
+        self.assertEqual(trace,pen_trace(readings))
+        coords=[(trace.elementAt(i).x,trace.elementAt(i).y) for i in range(trace.elementCount())]
+        self.assertTrue(all(a[0]<b[0] for a,b in zip(coords,coords[1:])))
+        for pt in readings:
+            self.assertIn(pt,coords)
+        self.assertTrue(any(y!=11 for x,y in coords if x>80))
 
     def test_cosmos_true_aspect_and_arc_length_progress(self):
         from PySide6.QtCore import QRectF,QLineF,QPointF

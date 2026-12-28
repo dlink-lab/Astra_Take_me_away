@@ -8,9 +8,9 @@ from hud_model import display_options
 from sizing import normalize_scale
 from transparent import mix
 
-UNFINISHED = ('obsidian', 'cyber', 'frosted', 'cream', 'industrial', 'pop')
+UNFINISHED = ('obsidian', 'cyber', 'frosted', 'cream', 'pop')
 SKIN_GROUPS = (
-    ('精选主题', ('ocean', 'cosmos', 'forest')),
+    ('精选主题', ('ocean', 'cosmos', 'forest', 'industrial')),
     ('其他主题', UNFINISHED),
     ('自动模式', ('transparent',)),
 )
@@ -170,17 +170,16 @@ HUD_THEMES = {
                    critical=('#ff94ad', '#ffa8bd'), severe=('#ff5c7c', '#ff738f')),
     ),
     'industrial': dict(
-        chip_style='rect', icon_style='line', numeric='din',
-        name='精密工业', dark=False, acrylic=False, acrylic_abgr=0,
-        shell='industrial', tile_style='keycap', digit_style='din', chart_style='impulse', gauge_style='vu',
-        bg='#eceef1', surface='#f4f5f7', surface_alpha=255,
-        tile='#e1e5eb', tile_alpha=245, border='#222730', border_alpha=175,
-        fg='#14181f', muted='#4b5360', faint='#555e6c', dim='#cfd5de',
-        accent='#b83b06', live='#13683e', ok='#13683e', warn='#854d08', danger='#ad241d',
-        green='#167546', series2='#44659c', series3='#5b4699', track='#d5dbe3',
-        hover_bg='#14181f', hover_alpha=16, tooltip_bg='#181c24', pixel_digits=False,
-        quota=dict(abundant=('#0f5e36', '#0b4d2b'), surplus=('#246e46', '#1e633e'),
-                   critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
+        name='蒸汽时代', dark=False, acrylic=False, acrylic_abgr=0, pixel_digits=False,
+        shell='industrial', tile_style='steel', digit_style='odometer', chart_style='recorder',
+        gauge_style='fuel', chip_style='rect', icon_style='steel', numeric='din',
+        bg='#bcbcb8', surface='#d2d1cb', surface_alpha=255, tile='#adada9', tile_alpha=255,
+        border='#474947', border_alpha=166, fg='#121416', muted='#292d30', faint='#33383a',
+        dim='#8a8982', accent='#642307', live='#064329', ok='#064329', warn='#573308', danger='#790e0d',
+        green='#115e3c', series2='#894009', series3='#664385', track='#c2c1b9',
+        hover_bg='#522813', hover_alpha=31, tooltip_bg='#151719',
+        quota=dict(abundant=('#00532c','#004524'), surplus=('#195c32','#075529'),
+                   normal=('#383b3d','#2e3233'), critical=('#862925','#7e231a'), severe=('#7b0907','#610803')),
     ),
     'cosmos': dict(
         name='星空典藏', dark=True, acrylic=False, acrylic_abgr=0,

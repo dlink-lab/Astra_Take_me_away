@@ -8,6 +8,7 @@ from transparent import contrast
 import skin_ocean as ocean
 import skin_cosmos as cosmos
 import skin_forest as forest
+import skin_industrial as steam
 
 
 def control_radius(t, default=6):
@@ -107,6 +108,10 @@ class Summary(QLabel):
 class TabButton(QPushButton):
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.property('industrial') and self.isChecked():
+            with QPainter(self) as p:
+                bar=QRectF(0,self.height()-3,self.width(),3)
+                p.fillRect(bar,steam.metal(bar))
         if self.property('forest') and self.isChecked():
             with QPainter(self) as p:
                 for x in range(2,self.width()-3,6):
@@ -194,6 +199,14 @@ class Switch(QAbstractButton):
                 p.setPen(QPen(QColor(t['accent']), 1))
                 p.drawRoundedRect(QRectF(1, 3, 38, 22), radius+2, radius+2)
             p.setPen(Qt.NoPen)
+            if t['shell']=='industrial':
+                steam.inset(p,QRectF(4,7,32,14))
+                if self.isChecked():
+                    p.fillRect(QRectF(5,8,15,12),QColor('#175332'))
+                rect=QRectF(20 if self.isChecked() else 5,6,15,16)
+                p.fillRect(rect,steam.metal(rect,True))
+                steam.bolt(p,rect.center().x(),14,3.4)
+                return
             if t['shell']=='forest':
                 forest.stepped(p,QRectF(2,4,36,20),t['ink'],3)
                 forest.stepped(p,QRectF(4,6,32,16),t['dim'],2)
@@ -259,7 +272,7 @@ def apply_skin_controls(dialog,t):
         trim.setVisible(is_forest)
         trim.raise_()
     for widget in (*dialog.findChildren(HelpDot),*dialog.findChildren(TabButton)):
-        for name in ('forest','ocean','cosmos'):
+        for name in ('forest','ocean','cosmos','industrial'):
             widget.setProperty(name,t['shell']==name)
         widget.update()
 
@@ -267,6 +280,17 @@ def apply_skin_controls(dialog,t):
 def control_styles(t):
     radius = control_radius(t)
     extra = ''
+    if t['shell']=='industrial':
+        extra = """
+        QDialog, QWidget#shell {background:qlineargradient(x1:0,y1:0,x2:1,y2:.85,stop:0 #b6b6b2,stop:.52 #deddd5,stop:1 #b6b6b3);}
+        QPushButton, QComboBox, QLineEdit, QSpinBox {background:#c5c4bd; border:1px solid #535655;
+                    border-top-color:#eae8df; border-left-color:#f6f6ed; border-radius:2px;}
+        QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {
+           color:#f6f2dc; background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #555658,stop:1 #1b1d1e);
+           border:1px outset #161719; border-radius:2px;}
+        QPushButton#segment:checked {background:#343536; color:#fff5dd; border-color:#121313;}
+        QToolButton#help {border-radius:2px;color:#252628;border-color:#484748;}
+        """
     if t['shell']=='forest':
         extra = """
         QPushButton, QComboBox, QSpinBox, QLineEdit {

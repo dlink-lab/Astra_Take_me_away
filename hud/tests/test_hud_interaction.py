@@ -125,6 +125,10 @@ class HUDInteractionTests(unittest.TestCase):
                     if reference is None:
                         reference = targets
                     expected = reference.copy()
+                    if skin=='industrial':
+                        expected['rate-info']=reference['rate-info'].adjusted(0,0,32,17)
+                        for key in ('clock-0','quota-0'):
+                            expected[key]=reference[key].translated(0,22)
                     if skin=='cosmos':
                         expected['clock-0'] = reference['clock-0'].translated(0,19)
                         expected['quota-0'] = reference['quota-0'].adjusted(0,0,0,44)
@@ -522,9 +526,9 @@ class HUDInteractionTests(unittest.TestCase):
     def test_featured_themes_and_progress_in_both_languages(self):
         from skins import SKINS
         w=self.w
-        self.assertEqual(list(SKINS)[:3],['ocean','cosmos','forest'])
+        self.assertEqual(list(SKINS)[:4],['ocean','cosmos','forest','industrial'])
         self.assertEqual(w.skin,'ocean')
-        for expected in ('cosmos','forest','obsidian'):
+        for expected in ('cosmos','forest','industrial','obsidian'):
             w.cycle_skin()
             self.assertEqual(w.skin,expected)
         w.show_settings()
@@ -534,9 +538,184 @@ class HUDInteractionTests(unittest.TestCase):
             for key in SKINS:
                 i=box.findData(key)
                 name=box.itemText(i)
-                self.assertEqual(name.endswith(suffix),key not in ('ocean','forest','cosmos','transparent'),name)
+                self.assertEqual(name.endswith(suffix),key not in ('ocean','forest','cosmos','industrial','transparent'),name)
                 self.assertTrue(box.model().item(i).isEnabled())
         w.settings_dialog.hide()
+
+    def test_steam_wait_drums_follow_first_rate_in_all_views(self):
+        import skin_industrial as steam
+        from composer import ComposerStrip
+        w=self.w
+        w._init_demo_data()
+        w.set_skin('industrial')
+        w._apply_demo_state('running')
+        snap=w.hud_snapshot()
+        snap['turn'].update(first_wait=True,wait_text='1.7s',dragon='think',tool_active=False,output_state='')
+        snap['composer']=('1.7s','',False)
+        with patch('skin_scene.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
+            for mode in ('expanded','compact','floating','auto'):
+                w.set_view_mode(mode)
+                w.panel_open=False
+                if mode=='auto':
+                    w.composer_strip=ComposerStrip.fit(dict(x=0,y=0,width=500,height=100,composer_slot=(20,60,174,88)))
+                w.draw()
+                self.finish_animation()
+                with patch.object(w,'_paint_dragon') as dragon, patch.object(steam,'waiting',wraps=steam.waiting) as drums:
+                    w.grab()
+                    dragon.assert_not_called()
+                    self.assertTrue(drums.called,mode)
+                    box=drums.call_args.args[1]
+                    with patch.object(steam,'draw_drum',wraps=steam.draw_drum) as roll:
+                        frame=QImage(360,650,QImage.Format_ARGB32)
+                        with QPainter(frame) as painter:
+                            steam.waiting(painter,box,1.2)
+                            steam.waiting(painter,box,1.3)
+                        self.assertEqual(roll.call_count,6)
+                        for a,b in zip(roll.call_args_list[:3],roll.call_args_list[3:]):
+                            self.assertEqual(a.args[1],b.args[1])
+                            self.assertNotEqual(a.args[4],b.args[4])
+                    self.assertTrue(w._activity_timer.isActive(),mode)
+                    self.assertEqual(w._activity_timer.interval(),66)
+                    w.display_options['steam_motion']=False
+                    w.grab()
+                    self.assertIsNone(drums.call_args.args[-1])
+                    self.assertFalse(w._activity_timer.isActive(),mode)
+                    w.display_options['steam_motion']=True
+            w.composer_strip=None
+            w.set_view_mode('expanded')
+            self.finish_animation()
+            with patch.object(steam,'waiting') as drums:
+                snap['turn'].update(first_wait=False,dragon='',speed_value='--',speed_numeric=None)
+                snap['header']['status_code']='waiting'
+                w.grab()
+                self.assertTrue(drums.called)
+                drums.reset_mock()
+                snap['turn'].update(speed_value='42.2',speed_numeric=42.2)
+                snap['header']['status_code']='running'
+                w.grab()
+                drums.assert_not_called()
+                self.assertEqual(w._scene.drums.text,'42.2')
+
+    def test_steam_rolling_counters_and_motion_controls(self):
+        from skin_industrial import ROLL_SECONDS
+        w=self.w
+        w._init_demo_data()
+        w.set_skin('industrial')
+        w._toast_text=''
+        w._toast_until=0
+        self.finish_animation()
+        snap=w.hud_snapshot()
+        snap['turn'].update(speed_value='42.2',active=False)
+        snap['quotas'][1]['clock_text']='6d20h'
+        w._scene.clocks.clear()  # Establish a fresh initial reading for this fixture.
+        with patch('skin_scene.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
+            w.draw()
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            snap['turn']['speed_value']='42.3'
+            snap['turn']['timing']['elapsed_ms']=18500
+            snap['quotas'][1]['clock_text']='6d19h'
+            snap['session'].update(cache_hit_text='81.2%',cache_hit_percent=81.2)
+            w.draw()
+            w.grab()
+            self.assertEqual(set(w._scene.drums.slots),{-1})
+            self.assertEqual({s.direction for s in w._scene.clocks[10080][2].values()},{-1})
+            self.assertEqual(set(w._scene.clocks[10080][2]),{('h',0),('h',1)})
+            self.assertTrue(w._scene.clocks['cache'][2])
+            self.assertTrue(w._scene.clocks['time0'][2])
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertEqual(w._activity_timer.interval(),16)
+            w.repaint()
+            with patch.object(w,'_paint_expanded',wraps=w._paint_expanded) as full:
+                w.repaint(w._scene.region)
+                full.assert_not_called()
+            QTest.qWait(round(ROLL_SECONDS*1000)+150)
+            self.assertFalse(w._activity_timer.isActive())
+            w.show_display_options()
+            d=w.display_dialog
+            QTest.mouseClick(d.tabs.button(1),Qt.LeftButton)
+            self.assertTrue(d.steam_motion.isVisible())
+            self.assertTrue(d.drum_motion.isChecked())
+            QTest.mouseClick(d.drum_motion,Qt.LeftButton)
+            snap['turn']['speed_value']='76.2'
+            w.draw()
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            self.assertFalse(w._scene.drums.slots)
+            QTest.mouseClick(d.steam_motion,Qt.LeftButton)
+            self.assertFalse(d.drum_motion.isEnabled())
+            self.assertFalse(read_preferences(w.preferences_path)['display']['drum_motion'])
+            self.assertFalse(read_preferences(w.preferences_path)['display']['steam_motion'])
+            d.accept()
+        w.display_options.update(steam_motion=True,drum_motion=True)
+        with patch('skin_scene.motion_allowed',return_value=False):
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+
+    def test_steam_raised_labels_have_bold_faces_and_lit_upper_edges(self):
+        from PySide6.QtGui import QColor,QFont
+        from skin_industrial import stamped_label
+        face=QFont("Segoe UI")
+        face.setPixelSize(14)
+        from skin_industrial import StampedPainter
+        sample=QImage(70,24,QImage.Format_ARGB32)
+        with StampedPainter(sample) as painter:
+            painter.setFont(face)
+            self.assertTrue(painter.font().bold())
+            self.assertFalse(face.bold())
+            face=painter.font()
+        mark=stamped_label('COST',face,QColor('#121416').rgba(),70,24,Qt.AlignCenter,3).toImage()
+        pixels=[mark.pixelColor(x,y) for x in range(mark.width()) for y in range(mark.height())]
+        self.assertTrue(any(150<c.alpha()<235 and c.lightness()<64 for c in pixels))
+        mid=mark.width()//2
+        bar=stamped_label('I',face,QColor('#121416').rgba(),70,24,Qt.AlignCenter,3).toImage()
+        stroke=[bar.pixelColor(mid,y) for y in range(bar.height()) if bar.pixelColor(mid,y).alpha()>100]
+        self.assertGreater(stroke[0].lightness(),stroke[-1].lightness()+100)
+        self.assertTrue(any(c.alpha()>120 and c.lightness()>195 for c in pixels))
+        self.assertTrue(any(c.alpha()>235 and c.lightness()<64 for c in pixels))
+
+    def test_steam_boil_respects_fill_and_motion(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtCore import QRectF
+        from skin_industrial import boil
+        def sample(now):
+            img=QImage(150,20,QImage.Format_RGB32)
+            img.fill(QColor('black'))
+            with QPainter(img) as p:
+                boil(p,QRectF(5,2,85,12),now)
+            return img
+        self.assertNotEqual(sample(.2),sample(.8))
+        self.assertEqual(sample(None),sample(None))
+        self.assertEqual(sample(.2).copy(90,0,60,20),sample(None).copy(90,0,60,20))
+
+    def test_steam_lamp_and_sight_glass_share_data_and_hit_geometry(self):
+        from skin_industrial import lamp,steel_texture
+        from skins import hud_theme
+        for name in ('steam-steel.jpg','steam-plates.jpg','steam-nameplate.jpg'):
+            self.assertFalse(steel_texture(name).isNull())
+        w=self.w
+        w._init_demo_data()
+        w.set_skin('industrial')
+        w.draw()
+        self.finish_animation()
+        snap=w._paint_snapshot
+        snap['context_window'].update(used=9600,free=400,limit=10000,percent=96)
+        snap['context_mix']=dict(counts=dict(messages=8100,tools=1300,system=200),overflow=False)
+        w.grab()
+        bars=[r.width() for r,a,_ in w._hit_regions if a.startswith('context-bar-')]
+        self.assertEqual(len(bars),4)
+        for actual,expected in zip(bars,[.81,.13,.02,.04]):
+            self.assertAlmostEqual(actual/sum(bars),expected)
+        t=hud_theme('industrial')
+        states=set()
+        for state in ('idle','match','likely_match','uncertain','likely_mismatch','mismatch'):
+            image=QImage(48,48,QImage.Format_RGB32)
+            image.fill(0)
+            with QPainter(image) as painter:
+                lamp(painter,QPointF(24,24),state,w._lamp_color(state,t))
+            states.add(bytes(image.constBits()))
+        self.assertEqual(len(states),6)
 
     def test_forest_options_and_local_animation(self):
         w=self.w
@@ -664,7 +843,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_grouped_theme_menu_changes_skin_in_both_languages(self):
         w = self.w
-        for language, title, name, key in [('zh','外观主题','霓虹战术 · 打磨中','cyber'), ('en','Theme','Industrial · WIP','industrial')]:
+        for language, title, name, key in [('zh','外观主题','霓虹战术 · 打磨中','cyber'), ('en','Theme','Steam Age','industrial')]:
             w.set_language(language)
             def pick():
                 menu = self.app.activePopupWidget()
@@ -1255,6 +1434,15 @@ class HUDInteractionTests(unittest.TestCase):
                             skin_ocean.tide(p,box,75,'',theme,ticks)
                         else:
                             skin_art.dial(p,box,75,ticks,theme)
+                    if key=='industrial':
+                        # At 75% remaining only a red needle at nine o'clock marks the elapsed quarter.
+                        from skin_industrial import NEEDLE
+                        red=QColor(NEEDLE)
+                        self.assertGreater(sum(image.pixelColor(x,y)==red for x in range(39,79)
+                                               for y in range(140,172)),35)
+                        self.assertFalse(any(image.pixelColor(x,y)==QColor('#30bd79')
+                                             for x in range(38,275,3) for y in range(38,275,3)))
+                        continue
                     green = QColor(theme.get('quota_ring', theme.get('tide_ring', theme['green'])))
                     def green_pixels(start):
                         return sum(image.pixelColor(x,y)==green for x in range(start,start+55)

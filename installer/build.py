@@ -66,6 +66,8 @@ def freeze(work, version, test, pub):
     src.mkdir(parents=True, exist_ok=True)
     for file in HUD.glob('*.py'):
         shutil.copy2(file, src)
+    for name in ('steam-steel.jpg','steam-plates.jpg','steam-nameplate.jpg'):
+        shutil.copy2(HUD/name,src/name)
     channel = (HUD/'release.py').read_text(encoding='utf-8')
     if test:
         shutil.copy2(HERE/'test_driver.py', src)
@@ -97,6 +99,8 @@ def freeze(work, version, test, pub):
     app = work/'dist'/'AstraHUD'
     if any((app/'_internal'/name).exists() for name in ('_tkinter.pyd', '_tk_data', '_tcl_data')):
         raise RuntimeError('Unexpected Tcl/Tk dependencies in the Qt distribution')
+    for name in ('steam-steel.jpg','steam-plates.jpg','steam-nameplate.jpg'):
+        shutil.copy2(src/name,app/'_internal'/name)
     shutil.copy2(capture, app/'_internal'/capture.name)
     # 只打包自测通过的计分资源，开发目录可能同时保留旧版对照环境。
     runtime = Path('dubias/runtime')

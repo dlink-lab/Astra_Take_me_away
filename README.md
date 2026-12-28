@@ -60,12 +60,14 @@
 
 ![森林像素浮窗和速率阶梯特写，狐狸位于曲线最右端](docs/images/astra-feature-forest-zh.webp)
 
+**蒸汽时代**　黑铁滚轮显示速率，棉纸记录仪画出最近十轮的曲线。气泡液柱显示上下文构成和剩余额度，红色指针指示重置时间。
+
 <details>
 <summary>对比全部九款主题</summary>
 
 标注「打磨中」的主题也可以使用。自适应反色单列。
 
-![海洋世界、星空典藏、森林像素、曜石琉璃、霓虹战术、凝霜浅雾、奶油暖纸、精密工业、波普贴纸](docs/images/astra-themes-zh.png)
+![海洋世界、星空典藏、森林像素、蒸汽时代、曜石琉璃、霓虹战术、凝霜浅雾、奶油暖纸、波普贴纸](docs/images/astra-themes-zh.png)
 
 </details>
 
@@ -164,12 +166,14 @@ Right-click the HUD and choose **Theme**, or click the theme icon to cycle throu
 
 ![Forest Pixel panel and a close-up of the fox on the last step of the speed chart](docs/images/astra-feature-forest-en.webp)
 
+**Steam Age** — Cast-iron drums show the current speed. A paper recorder traces the last ten turns. Glass tubes show context and quota, and red pointers track time to reset.
+
 <details>
 <summary>Compare all nine themes</summary>
 
 Themes marked **WIP** are also available to try. Adaptive contrast is listed separately.
 
-![Ocean, Deep Cosmos, Forest Pixel, Obsidian, Cyber HUD, Frost, Cream Paper, Industrial and Pop Sticker](docs/images/astra-themes-en.png)
+![Ocean, Deep Cosmos, Forest Pixel, Steam Age, Obsidian, Cyber HUD, Frost, Cream Paper, Pop Sticker](docs/images/astra-themes-en.png)
 
 </details>
 

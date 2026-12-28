@@ -323,12 +323,14 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion'):
+    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion',
+                'steam_motion', 'drum_motion'):
         if raw.get(key) is False:
             options[key] = False
-    # Legacy forest installs used the shared margin toggle. Preserve an explicit opt-in too.
-    if raw.get('forest_motion') is True and raw.get('margin_motion') is False:
-        options['forest_motion'] = True
+    # Legacy forest and industrial installs used the shared margin toggle. Preserve an explicit opt-in too.
+    for key in ('forest_motion', 'steam_motion'):
+        if raw.get(key) is True and raw.get('margin_motion') is False:
+            options[key] = True
     if isinstance(raw.get('dragon_ink'), str) and re.fullmatch('#[0-9a-fA-F]{6}', raw['dragon_ink']):
         options['dragon_ink'] = raw['dragon_ink'].lower()
     phrases = raw.get('phrases')
@@ -951,7 +953,7 @@ class DetailLayout:
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
                   amount_height=18, inline_cost=False, cost_inset=0, note_height=0, breakdown_height=0, context_open=False, has_context=False,
                   metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0,
-                  quota_row_height=QUOTA_ROW_HEIGHT):
+                  quota_row_height=QUOTA_ROW_HEIGHT, speed_height=SPEED_HEIGHT):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
     selected = [k for k in DISPLAY_GROUPS['full'] if k not in hidden and available.get(k, True)]
@@ -969,7 +971,7 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
 
     fingerprint = section('fingerprint', 45, 8)
     turn_heading = section('speed', 23, 18)
-    speed = section('speed', SPEED_HEIGHT)
+    speed = section('speed', speed_height)
     timing = section('timing', metrics_height, 0 if speed.height else 9)
     trend = section('trend', TREND_HEIGHT-9, 9)
     extra = CONTEXT_EXTRA + context_rows * CONTEXT_ROW if context_open else 0
