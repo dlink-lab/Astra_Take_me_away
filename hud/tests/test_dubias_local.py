@@ -380,6 +380,25 @@ class DetectionTests(unittest.TestCase):
             stale.unlink()
             self.assertEqual(native_codex(), portable.resolve())
 
+    def test_custom_desktop_cli_needs_an_observed_app_and_valid_layout(self):
+        from local_io import observe_desktop
+        self.addCleanup(observe_desktop, None)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'LOCALAPPDATA': folder}):
+            app = Path(folder)/'Other drive'/'app'
+            exe = app/'resources'/'codex.exe'
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            desktop = app/'ChatGPT.exe'
+            desktop.touch()
+            observe_desktop(str(desktop))
+            with self.assertRaises(FileNotFoundError):
+                native_codex()
+            (app.parent/'AppxManifest.xml').write_text('<Package><Identity Name="OpenAI.Codex"/></Package>')
+            self.assertEqual(native_codex(), exe)
+            observe_desktop(None)
+            with self.assertRaises(FileNotFoundError):
+                native_codex()
+
     def test_guard_sends_hello_only_and_blocks_custom_api_routes(self):
         with tempfile.TemporaryDirectory() as folder, patch('dubias_local.native_codex', return_value='codex.exe'), \
                 patch('dubias_local.KillJob'), patch('dubias_local.subprocess.Popen') as spawn:

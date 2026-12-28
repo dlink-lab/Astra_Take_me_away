@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from local_io import StatusWriter
+from local_io import StatusWriter, observe_desktop
 from native_window import create_mutex, windows_dll
 from accounts import AccountBoundary, QuotaReadings, auth_signature, recent_limit_events
 from astra_watch import visible_watch, watch_turn
@@ -542,6 +542,7 @@ class RuntimeEngine:
                     self.notice = '采集器未响应，暂时无法重连'
 
     def on_capture_lost(self, message):
+        observe_desktop(None)
         # A dead collector cannot prove that the last observed chat is still
         # foreground. Keep telemetry intact but hide it until a fresh frame arrives.
         self.drag_end()
@@ -647,6 +648,8 @@ class RuntimeEngine:
                     allowed.add(int(self.native_handle))
                 if hasattr(self.desktop_colors, 'is_uncovered') and self.desktop_colors.is_uncovered(pts, allowed):
                     active = [candidate]
+        source = active[0] if len(active) == 1 else frames[0] if len(frames) == 1 else {}
+        observe_desktop(source.get('desktop_image'))
         # 采集帧可能早于切换窗口。隐藏后也检查，避免旧帧反复唤起置顶条。
         covered = self._small_overlay_covered(active[0] if len(active) == 1 else getattr(self, 'host', None))
         if covered or len(active) != 1 or active[0].get('lightweight'):

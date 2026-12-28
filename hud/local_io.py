@@ -103,6 +103,42 @@ def _store_package_roots(family):
     return roots
 
 
+# Only the native window collector supplies this hint. Never read it from a chat or saved settings.
+_desktop_image = None
+
+
+def observe_desktop(image):
+    global _desktop_image
+    _desktop_image = image
+
+
+def _running_desktop_cli(image):
+    if not image:
+        return None
+    try:
+        desktop = Path(image)
+        if not desktop.is_absolute() or desktop.drive.startswith('\\\\') or desktop.name.lower() not in ('codex.exe', 'chatgpt.exe'):
+            return None
+        desktop = desktop.resolve(strict=True)
+        folder = desktop.parent
+        resources = folder/'resources'
+        cli = (resources/'codex.exe').resolve(strict=True)
+        if (not desktop.is_file() or not cli.is_file() or cli.parent != resources
+                or cli.drive.startswith('\\\\') or cli == desktop):
+            return None
+        # Only accept a bundled CLI from a desktop app layout, not a neighbouring executable.
+        if (resources/'app.asar').is_file():
+            return cli
+        for root in (folder, folder.parent):
+            manifest = root/'AppxManifest.xml'
+            if manifest.is_file():
+                with manifest.open('rb') as stream:
+                    if re.search(rb'<Identity\b[^>]*\bName\s*=\s*"OpenAI\.Codex"', stream.read(4096), re.I):
+                        return cli
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
 def _portable_codex_candidates(base):
     """Discover unpacked/portable desktop Codex CLI binaries under LOCALAPPDATA."""
     candidates = []
@@ -146,6 +182,9 @@ def desktop_codex(*, for_probe=False):
             if exe.is_relative_to(resolved_root) and exe.is_file():
                 candidates.append(exe)
     candidates.extend(_portable_codex_candidates(base))
+    running = _running_desktop_cli(_desktop_image)
+    if running:
+        candidates.append(running)
     candidates = list(dict.fromkeys(candidates))
     if not candidates:
         raise FileNotFoundError('找不到桌面版 Codex CLI')
@@ -153,5 +192,5 @@ def desktop_codex(*, for_probe=False):
     def rank(path):
         version = cli_version(path) if for_probe else ''
         numbers = tuple(int(n) for n in re.findall(r'[0-9]+', version.split('-')[0]))
-        return numbers, '-' not in version, path.stat().st_mtime_ns
+        return numbers, '-' not in version, path == running, path.stat().st_mtime_ns
     return max(candidates, key=rank)
