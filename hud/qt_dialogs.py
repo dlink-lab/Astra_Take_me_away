@@ -42,7 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from skin_art import dialog_edge
-from qt_controls import TabButton, HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
+from qt_controls import apply_skin_controls, TabButton, HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
                        display_options, quota_alert_level, quota_color, short_duration, trend_color)
@@ -51,7 +51,7 @@ from durable import read_snapshot
 from skins import SKINS, SKIN_GROUPS
 import skin_ocean as ocean
 import skin_cosmos as cosmos
-from ui_language import LANGUAGES
+import skin_forest as forest
 import release
 
 from qt_painters import _qcolor
@@ -589,9 +589,7 @@ class QuotaGuardDialog(_ScrollableSettings):
             QLabel#title {{font-size:15px;font-weight:600;color:{t['fg']}}}
             QLabel#name {{font-size:13px;font-weight:600;color:{t['fg']}}}
         """ + control_styles(t))
-        for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
-            control.setProperty("ocean", t["shell"] == "ocean")
-            control.setProperty("cosmos", t["shell"] == "cosmos")
+        apply_skin_controls(self,t)
 
     def apply(self):
         modes = {p: m for (p, m), button in self.buttons.items() if button.isChecked()}
@@ -793,7 +791,8 @@ class DisplayDialog(_ScrollableSettings):
             first = body.count()
             toggle = Switch(hud, title, lambda on: self.choose_chart(motion, on))
             body.addLayout(setting_row(title, toggle))
-            buttons = choice_row('数字样式', digits, [(True,digit_title),(False,'简洁')]) if digits else None
+            fallback = '经典绿点阵' if digits=='forest_digits' else '简洁'
+            buttons = choice_row('数字样式', digits, [(True,digit_title),(False,fallback)]) if digits else None
             controls = []
             for i in range(first, body.count()):
                 line = body.itemAt(i).layout()
@@ -804,6 +803,8 @@ class DisplayDialog(_ScrollableSettings):
             'ocean_motion','海洋动效','sealife_digits','海洋生物')
         self.cosmos_controls, self.cosmos_motion, self.constellation_buttons = skin_options(
             'cosmos_motion','宇宙动效','constellation_digits','星座连线')
+        self.forest_controls, self.forest_motion, self.forest_buttons = skin_options(
+            'forest_motion','森林动效','forest_digits','森林插画')
         self.margin_controls, self.margin_motion, _ = skin_options('margin_motion','边缘动效',None,None)
         body = sections[2]
         body.addSpacing(4)
@@ -858,12 +859,12 @@ class DisplayDialog(_ScrollableSettings):
                 border-radius:5px;padding:4px 6px;min-height:18px}}
             QSpinBox:focus, QLineEdit:focus, QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
         """ + control_styles(t))
-        for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
-            control.setProperty("ocean", t["shell"] == "ocean")
-            control.setProperty("cosmos", t["shell"] == "cosmos")
+        apply_skin_controls(self,t)
         self.sync_colors(t)
+        for control in self.forest_controls:
+            control.setVisible(self.hud.skin == 'forest')
         for control in self.margin_controls:
-            control.setVisible(self.hud.skin not in ('cosmos','ocean','transparent'))
+            control.setVisible(self.hud.skin not in ('cosmos','ocean','forest','transparent'))
         for control in self.ocean_controls:
             control.setVisible(self.hud.skin == 'ocean')
         for control in self.cosmos_controls:
@@ -973,6 +974,9 @@ class DisplayDialog(_ScrollableSettings):
             control.setVisible(style == 'dragon')
         self.dragon_motion.setEnabled(style=='dragon' and not self.hud._demo_mode)
         self.dragon_motion.setChecked(options.get('dragon_motion',True))
+        self.forest_motion.setChecked(options.get('forest_motion',options.get('margin_motion',True)))
+        for value,button in self.forest_buttons.items():
+            button.setChecked(options.get('forest_digits',True)==value)
         self.margin_motion.setChecked(options.get('margin_motion', True))
         self.cosmos_motion.setChecked(options.get('cosmos_motion', True))
         for value, button in self.constellation_buttons.items():
@@ -1209,6 +1213,8 @@ class DialogActions:
                 action.triggered.connect(lambda checked=False, skin=key: self.set_skin(skin))
         lock = menu.addAction('解锁位置' if self.pin else '锁定位置')
         lock.triggered.connect(self.toggle_pin)
+        if theme['shell']=='forest':
+            lock.setIcon(forest.lock_icon())
         if theme['shell']=='cosmos':
             lock.setIcon(cosmos.lock_icon())
             menu.setStyleSheet(menu.styleSheet() + 'QMenu::item:selected {background:#141d30; border-left:3px solid #66c4ff;}')

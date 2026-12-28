@@ -8,11 +8,13 @@ from hud_model import display_options
 from sizing import normalize_scale
 from transparent import mix
 
+UNFINISHED = ('obsidian', 'cyber', 'frosted', 'cream', 'industrial', 'pop')
 SKIN_GROUPS = (
+    ('精选主题', ('ocean', 'cosmos', 'forest')),
+    ('其他主题', UNFINISHED),
     ('自动模式', ('transparent',)),
-    ('深色主题', ('obsidian', 'forest', 'cyber', 'cosmos')),
-    ('浅色主题', ('frosted', 'cream', 'industrial', 'pop', 'ocean')),
 )
+
 
 DEFAULT_SKIN = 'ocean'
 # Retired names can still appear in an imported theme selection.
@@ -142,35 +144,17 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'forest': dict(
-        chip_style='step', icon_style='pixel', numeric='pixel',
-        shell='pixel', tile_style='pixel_well', digit_style='pixel', chart_style='step', gauge_style='bricks',
-        quota=dict(abundant=('#67f9a3','#7dffaf'), surplus=('#bce09e','#c3e3a3'),
-                   critical=('#f4b2a9','#ffa496'), severe=('#ff857b','#ff7a70')),
-        green='#7fd18b', series2='#f0c674', series3='#e48aa8', track='#2e4f43',
-        name='森林像素',
-        dark=True,
-        acrylic=False,
-        acrylic_abgr=0x00000000,
-        bg='#1b3128',
-        surface='#1b3128',
-        surface_alpha=245,
-        tile='#24413a',
-        tile_alpha=235,
-        border='#44715f',
-        border_alpha=150,
-        fg='#e3eec7',
-        muted='#a7c3a0',
-        faint='#92af93',
-        dim='#315244',
-        accent='#f0c674',
-        live='#b8e07a',
-        ok='#b8e07a',
-        warn='#f2a65a',
-        danger='#ff9184',
-        hover_bg='#e3eec7',
-        hover_alpha=24,
-        tooltip_bg='#102019',
-        pixel_digits=True,
+        name='森林像素', dark=True, acrylic=False, acrylic_abgr=0, pixel_digits=True,
+        chip_style='step', icon_style='forest', numeric='pixel',
+        shell='forest', tile_style='forest', digit_style='pixel', chart_style='forest', gauge_style='forest',
+        quota=dict(abundant=('#63fc9e','#78ffac'), surplus=('#b5e77e','#c0ef8a'),
+                   normal=('#9dc4a4','#aecfb4'), critical=('#f8afa2','#ffbeb3'), severe=('#ff8880','#ff9189')),
+        green='#6ef087', series2='#f4c462', series3='#e894ba', track='#234d34',
+        bg='#0f2618', surface='#153321', surface_alpha=255, tile='#1d442d', tile_alpha=242,
+        ink='#08170e', meadow='#122e1d', border='#45945c', border_hi='#78e88d', border_alpha=175,
+        fg='#eef9dc', muted='#a8d4ab', faint='#90be95', dim='#2c5c3e', accent='#f6d56b',
+        live='#82f795', ok='#82f795', warn='#f5b856', danger='#ff8e84',
+        hover_bg='#e3eec7', hover_alpha=24, tooltip_bg='#0b1f13',
     ),
     'cyber': dict(
         chip_style='cut', icon_style='line', numeric='seven_seg',
@@ -199,7 +183,7 @@ HUD_THEMES = {
                    critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
     ),
     'cosmos': dict(
-        name='星图典藏', dark=True, acrylic=False, acrylic_abgr=0,
+        name='星空典藏', dark=True, acrylic=False, acrylic_abgr=0,
         shell='cosmos', tile_style='star_glass', digit_style='constellation', chart_style='comet',
         gauge_style='cosmos', chip_style='star_pill', icon_style='cosmos', numeric='sans',
         bg='#020306', surface='#030610', surface_alpha=255, tile='#112654', tile_alpha=255,
@@ -246,7 +230,8 @@ HUD_THEMES = {
     ),
 }
 
-SKINS = {key: HUD_THEMES[key]['name'] for _, keys in SKIN_GROUPS for key in keys}
+SKINS = {key: HUD_THEMES[key]['name'] + (' · 打磨中' if key in UNFINISHED else '')
+         for _, keys in SKIN_GROUPS for key in keys}
 
 
 def hud_theme(skin):

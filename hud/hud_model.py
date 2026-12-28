@@ -323,9 +323,12 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion'):
+    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion'):
         if raw.get(key) is False:
             options[key] = False
+    # Legacy forest installs used the shared margin toggle. Preserve an explicit opt-in too.
+    if raw.get('forest_motion') is True and raw.get('margin_motion') is False:
+        options['forest_motion'] = True
     if isinstance(raw.get('dragon_ink'), str) and re.fullmatch('#[0-9a-fA-F]{6}', raw['dragon_ink']):
         options['dragon_ink'] = raw['dragon_ink'].lower()
     phrases = raw.get('phrases')
@@ -372,6 +375,8 @@ def quota_color(gap, dark=True, palette=None):
     if level == 'unknown':
         return '#8993a3'
     if level == 'normal':
+        if palette and level in palette:
+            return mix(*palette[level], (gap+10)/20)
         return '#c9cdd3' if dark else '#4b525b'
     if palette and level in palette:
         colors = palette[level]

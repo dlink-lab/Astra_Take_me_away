@@ -374,7 +374,7 @@ class HUDInteractionTests(unittest.TestCase):
         with patch('skin_scene.motion_allowed', return_value=False):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
-        w.set_skin('forest')
+        w.set_skin('obsidian')
         self.assertIsNone(w._scene)
 
     def test_tide_and_quota_are_independent_and_refill_once(self):
@@ -426,6 +426,121 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertEqual(expected,hits)
             expected=hits
 
+    def test_featured_themes_and_progress_in_both_languages(self):
+        from skins import SKINS
+        w=self.w
+        self.assertEqual(list(SKINS)[:3],['ocean','cosmos','forest'])
+        self.assertEqual(w.skin,'ocean')
+        for expected in ('cosmos','forest','obsidian'):
+            w.cycle_skin()
+            self.assertEqual(w.skin,expected)
+        w.show_settings()
+        box=w.settings_dialog.theme
+        for lang, suffix in (('zh',' · 打磨中'),('en',' · WIP')):
+            w.set_language(lang)
+            for key in SKINS:
+                i=box.findData(key)
+                name=box.itemText(i)
+                self.assertEqual(name.endswith(suffix),key not in ('ocean','forest','cosmos','transparent'),name)
+                self.assertTrue(box.model().item(i).isEnabled())
+        w.settings_dialog.hide()
+
+    def test_forest_options_and_local_animation(self):
+        w=self.w
+        w._init_demo_data()
+        w.display_options.update(margin_motion=False)
+        w.set_skin('forest')
+        w._toast_text=''
+        w._toast_until=0
+        self.finish_animation()
+        with patch('skin_scene.motion_allowed',return_value=True):
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            w.show_display_options()
+            d=w.display_dialog
+            QTest.mouseClick(d.tabs.button(1),Qt.LeftButton)
+            self.assertTrue(d.forest_motion.isVisible())
+            self.assertFalse(d.forest_motion.isChecked())
+            QTest.mouseClick(d.forest_motion,Qt.LeftButton)
+            w.grab()
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertTrue(w._scene.moving)
+            self.assertFalse(w._scene.region.contains(QPoint(80,80)))
+            w.repaint()
+            hits=list(w._hit_regions)
+            with patch.object(w,'_paint_expanded',wraps=w._paint_expanded) as full:
+                w.repaint(w._scene.region)
+                full.assert_not_called()
+            self.assertEqual(hits,w._hit_regions)
+            QTest.mouseClick(d.forest_buttons[False],Qt.LeftButton)
+            prefs=read_preferences(w.preferences_path)['display']
+            self.assertTrue(prefs['forest_motion'])
+            self.assertFalse(prefs['forest_digits'])
+            self.assertFalse(prefs['margin_motion'])
+            w.set_skin('ocean')
+            self.assertFalse(d.forest_motion.isVisible())
+            w.set_skin('forest')
+            d.accept()
+            w._apply_demo_state('calibrated')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            w.windows[0]['remaining_percent']=100
+            w.draw()
+            w.grab()
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertIn(300,w._scene.reset_at)
+            w._scene.reset_at[300]=time.monotonic()-1
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+        with patch('skin_scene.motion_allowed',return_value=False):
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+
+    def test_forest_pill_keeps_pixel_digits_with_all_fields(self):
+        w=self.w
+        w._init_demo_data()
+        w.set_skin('forest')
+        w.set_view_mode('floating')
+        w.panel_open=False
+        w.draw()
+        self.finish_animation()
+        with patch.object(w,'_draw_pixel_number',wraps=w._draw_pixel_number) as digits:
+            w.grab()
+            self.assertTrue(digits.called)
+            self.assertEqual(digits.call_args.args[3],'42.2')
+
+    def test_forest_character_states_and_number_alignment(self):
+        from PySide6.QtCore import QRectF
+        from skins import hud_theme
+        import skin_forest as forest
+        w=self.w
+        t=hud_theme('forest')
+        def painted(draw):
+            im=QImage(48,44,QImage.Format_RGB32)
+            im.fill(0)
+            with QPainter(im) as p:
+                draw(p)
+            return bytes(im.constBits())
+        lamps=set()
+        for state in ('idle','match','likely_match','uncertain','mismatch','likely_mismatch'):
+            color=w._lamp_color(state,t)
+            lamps.add(painted(lambda p:forest.mushroom(p,QPointF(24,22),state,color)))
+        self.assertEqual(len(lamps),6)
+        poses=set()
+        for band in ('abundant','surplus','normal','critical','severe'):
+            poses.add(painted(lambda p:forest.squirrel(p,24,22,band)))
+        self.assertEqual(len(poses),5)
+        for size in ((111,39),(77,28)):
+            anchors=[]
+            for value in ('9.9','10.0','100.0'):
+                left,step,pitch=forest.number_geometry(value,QRectF(0,0,*size))
+                self.assertGreaterEqual(left,-.001)
+                anchors.append(round(left+len(value.split('.')[0])*step,2))
+            self.assertEqual(len(set(anchors)),1)
+        self.assertEqual(len({tuple(forest.art.DIGITS[str(i)]) for i in range(10)}),10)
+
     def test_grouped_theme_picker_and_native_inline_type(self):
         from skins import SKINS, SKIN_GROUPS
         from composer import ComposerStrip
@@ -456,7 +571,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_grouped_theme_menu_changes_skin_in_both_languages(self):
         w = self.w
-        for language, title, name, key in [('zh','外观主题','霓虹战术','cyber'), ('en','Theme','Industrial','industrial')]:
+        for language, title, name, key in [('zh','外观主题','霓虹战术 · 打磨中','cyber'), ('en','Theme','Industrial · WIP','industrial')]:
             w.set_language(language)
             def pick():
                 menu = self.app.activePopupWidget()
@@ -606,7 +721,7 @@ class HUDInteractionTests(unittest.TestCase):
             return any(image.pixelColor(x,y).name()==hex_color
                        for y in range(int(rect.top*scale),int(rect.bottom*scale))
                        for x in range(image.width()))
-        self.assertTrue(contains('#7fd18b'))
+        self.assertTrue(contains('#6ef087'))
         self.assertNotIn('trend_color', w.display_options)
         self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
         self.choose_swatch(dialog, 'trend_color', '#399cff')
@@ -625,11 +740,11 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertTrue(contains(w._active_theme()['accent'].lower()))
         self.choose_swatch(dialog, 'trend_color', '')
         self.assertNotIn('trend_color', read_preferences(w.preferences_path)['display'])
-        self.assertTrue(contains('#7fd18b'))
+        self.assertTrue(contains('#6ef087'))
         self.choose_swatch(dialog, 'trend_color', '#26bd76')
         self.assertTrue(contains('#26bd76'))
         dialog.reset()
-        self.assertTrue(contains('#7fd18b'))
+        self.assertTrue(contains('#6ef087'))
         self.assertNotIn('trend_color', w.display_options)
         self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
 
@@ -1057,7 +1172,7 @@ class HUDInteractionTests(unittest.TestCase):
     def test_margin_motion_scoped_to_activity_and_user_choice(self):
         w=self.w
         w._init_demo_data()
-        w.set_skin('forest')
+        w.set_skin('cyber')
         w._apply_demo_state('running')
         w._toast_until=0
         w._toast_text=''
@@ -1889,7 +2004,7 @@ class HUDInteractionTests(unittest.TestCase):
         snap = w.hud_snapshot()
         snap['context_window'] = dict(used=8770, limit=10000, free=1230, percent=87.7)
         w.display_options['trend_color'] = '#9972ff'
-        for skin, green in [('forest','#7fd18b'),('frosted','#087d50')]:
+        for skin, green in [('forest','#6ef087'),('frosted','#087d50')]:
             w.set_skin(skin)
             theme = w._active_theme()
             for mix in (None,dict(counts=dict(messages=7000,system=1000,tools=770),overflow=False)):
@@ -1998,7 +2113,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertEqual(w._watch_dialog.palette_data['surface'], theme['surface'])
             self.assertIn(theme['surface'], w.settings_dialog.styleSheet())
         w.set_skin('forest')
-        self.assertEqual(w._active_theme()['bg'], '#1b3128')
+        self.assertEqual(w._active_theme()['bg'], '#0f2618')
         self.assertEqual(read_preferences(w.preferences_path)['skin'], 'forest')
         self.assertEqual(w.settings_dialog.theme.currentData(), 'forest')
         w.set_skin('system')

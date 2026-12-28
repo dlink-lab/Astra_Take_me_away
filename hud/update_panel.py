@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabe
                                QProgressBar, QPushButton, QVBoxLayout)
 import release
 from skin_art import dialog_edge
-from qt_controls import ChoiceBox, HelpDot, control_styles
+from qt_controls import apply_skin_controls, ChoiceBox, HelpDot, control_styles
 from hud_model import HUD_NAME
 from runtime import CAPTURE_FAILURES
 from skins import SKINS, SKIN_GROUPS
@@ -87,7 +87,7 @@ class Settings(QDialog):
         row.addWidget(QLabel('浮窗主题'))
         row.addStretch()
         self.theme = ChoiceBox()
-        self.theme.setMinimumWidth(156)
+        self.theme.setMinimumWidth(196)
         self.group_rows = {}
         for title, keys in SKIN_GROUPS:
             index = self.theme.count()
@@ -190,9 +190,7 @@ class Settings(QDialog):
             QProgressBar {{border:0;background:{t['dim']};border-radius:3px}}
             QProgressBar::chunk {{background:{t['accent']};border-radius:3px}}
         """ + control_styles(t))
-        for control in self.findChildren(HelpDot):
-            control.setProperty("ocean", t["shell"] == "ocean")
-            control.setProperty("cosmos", t["shell"] == "cosmos")
+        apply_skin_controls(self,t)
 
     def refresh_capture(self):
         diag = self.hud.capture_diagnostic

@@ -44,14 +44,14 @@
 
 ### 界面预览
 
-右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换，或右键 → **外观主题** 选择 9 款主题或自适应反色。新装和首次从旧版升级时默认使用海洋世界，之后升级保留你选择的主题。以下均为演示数据。
+右键浮窗 → **视图** 切换四种尺寸，点主题图标轮换，或右键 → **外观主题** 选择。前三款依次是**海洋世界、星空典藏、森林像素**。其余六款标有「打磨中」，仍可使用。自适应反色单列。新装和首次从旧版升级默认海洋世界，以后保留你的选择。以下均为演示数据。
 
 ![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
 
 <details>
-<summary>查看九款主题对比 · 新增星图典藏</summary>
+<summary>查看九款主题对比 · 森林像素新外观</summary>
 
-![曜石琉璃、森林像素、霓虹战术、星图典藏、凝霜浅雾、奶油暖纸、精密工业、波普贴纸、海洋世界](docs/images/astra-themes-zh.png)
+![海洋世界、星空典藏、森林像素、曜石琉璃、霓虹战术、凝霜浅雾、奶油暖纸、精密工业、波普贴纸](docs/images/astra-themes-zh.png)
 
 </details>
 
@@ -128,14 +128,14 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 ### UI Preview
 
-Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or right-click → **Theme** for nine themes or adaptive contrast. New installs and the first update from an older build open in Ocean. Later updates keep your theme choice. All screenshots below display demo data.
+Right-click the HUD → **View** to choose a size. Use the theme icon or right-click → **Theme**. Ocean, Deep Cosmos and Forest Pixel come first. Six more themes marked **WIP** are available to try. Adaptive contrast is listed separately. New installs and the first update from an older build open in Ocean. Later updates keep your theme choice. All screenshots below display demo data.
 
 ![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
 
 <details>
-<summary>Compare all nine themes, including Deep Cosmos</summary>
+<summary>Compare all nine themes, including the redesigned Forest Pixel</summary>
 
-![Obsidian, Forest Pixel, Cyber HUD, Deep Cosmos, Frost, Cream Paper, Industrial, Pop Sticker and Ocean](docs/images/astra-themes-en.png)
+![Ocean, Deep Cosmos, Forest Pixel, Obsidian, Cyber HUD, Frost, Cream Paper, Industrial and Pop Sticker](docs/images/astra-themes-en.png)
 
 </details>
 

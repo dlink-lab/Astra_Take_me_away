@@ -44,6 +44,7 @@ from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
 import skin_ocean
+import skin_forest
 import skin_art
 from skin_scene import motion_allowed
 import skin_cosmos
@@ -655,7 +656,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
-                                                 else skin_ocean.COST_INSET if self.skin=='ocean' else 0),
+                                                 else skin_ocean.COST_INSET if self.skin=='ocean' else 6 if self.skin=='forest' else 0),
             quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
             amount_height=amount_height,
             note_height=note_height,
@@ -752,7 +753,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _apply_skin_palette(self):
         self._paper_shell = None
         self._scene = (skin_cosmos.Scene() if self.skin == 'cosmos' else
-                       skin_ocean.Scene() if self.skin == 'ocean' else None)
+                       skin_ocean.Scene() if self.skin == 'ocean' else
+                       skin_forest.Scene() if self.skin == 'forest' else None)
         self._expanded_cache = None
         self.transparent_body = self.skin == 'transparent'
         if self.skin != 'transparent':
@@ -1473,6 +1475,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._compaction_rect = self._activity_box = None
         with QPainter(scene.layer) as layer:
             layer.setRenderHints(p.renderHints())
+            if self.skin == "forest":
+                layer.setRenderHint(QPainter.Antialiasing, False)
             if self._display_state == 'pill' or h < 72:
                 self._paint_pill(layer, w, h, snap, theme)
             elif self._display_state == 'compact':
@@ -1481,8 +1485,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._paint_expanded(layer, w, h, snap, theme)
         scene.paint(p)
         if scene.running() and self.visible and self.app_active:
-            if self._activity_timer.interval() != 66:
-                self._activity_timer.setInterval(66)
+            interval = 75 if self.skin == 'forest' else 66
+            if self._activity_timer.interval() != interval:
+                self._activity_timer.setInterval(interval)
             if not self._activity_timer.isActive():
                 self._activity_timer.start()
         else:
@@ -1499,6 +1504,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         theme = self._active_theme()
 
         if self._scene:
+            if self.skin=='forest' and not (self.composer_strip and self._display_state=='pill'):
+                p.setRenderHint(QPainter.Antialiasing,False)
             if not (self.composer_strip and self._display_state == 'pill'):
                 self._paint_scene(p, event, w, h, snap, theme)
                 return

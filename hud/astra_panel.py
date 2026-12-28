@@ -15,13 +15,13 @@ from PySide6.QtWidgets import (
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
 from skin_art import dialog_edge
-from qt_controls import TabButton, ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
+from qt_controls import apply_skin_controls, TabButton, ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
 from routing import DURABLE, AMBIGUOUS_HOST
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
                           modelbank_task, pasted_samples, valid_bank_reply)
 from round_history import speed_name
-from auto_probe import BANK_REASONS, REVIEW, DEFAULT_PERCENT, PROBE_LEVELS, GRADE_RULE, Probe, Turn, probe_time
+from auto_probe import BANK_REASONS, REVIEW, PROBE_LEVELS, GRADE_RULE, Probe, Turn, probe_time
 
 
 DUBIAS_URL = 'https://lm.ikale.io/'
@@ -1786,6 +1786,4 @@ class ModelPanel(QDialog):
             QProgressBar {{background:{edge}; border:none; border-radius:3px;}}
             QProgressBar::chunk {{background:{accent}; border-radius:3px;}}
         """ + control_styles(t))
-        for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
-            control.setProperty("ocean", t["shell"] == "ocean")
-            control.setProperty("cosmos", t["shell"] == "cosmos")
+        apply_skin_controls(self,t)

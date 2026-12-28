@@ -1,16 +1,18 @@
 """Theme-specific painting inside the HUD's existing logical rectangles."""
 from functools import lru_cache
 import skin_ocean as ocean
+import skin_forest as forest
 import skin_cosmos as cosmos
 from skin_scene import remaining_arcs, tint
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainterPath, QPen, QPolygonF
 
 
 def dialog_edge(theme, default=''):
     return {
+        'forest': 'border:2px solid #45945c;border-radius:0px;',
         'cosmos': 'border:1px solid rgba(157,184,219,0.32);border-radius:12px;',
         'ocean': 'border:1px solid rgba(11,111,168,0.35);border-radius:14px;',
         'pop': 'border:2px solid #161822;border-radius:10px;',
@@ -98,6 +100,8 @@ def shell(p, w, h, radius, t):
 def chip(p, box, t, color, *, badge=False, radius=9):
     # Fingerprint badges retain the original five solid semantic colours.
     style = t['chip_style']
+    if t['shell']=='forest':
+        return forest.chip(p,box,t,color,badge)
     if style == 'star_pill':
         return cosmos.chip(p,box,color,badge=badge)
     if style == 'pebble':
@@ -168,6 +172,10 @@ def pixel_icon(p, kind, center, width, ink):
 def tile(p, box, t, fill, edge=None, *, slot=0):
     p.save()
     style = t['tile_style']
+    if style == 'forest':
+        forest.tile(p,box,t,fill,edge)
+        p.restore()
+        return
     if style == 'star_glass':
         cosmos.tile(p,box,t,fill,edge)
         p.restore()
@@ -410,6 +418,8 @@ def quota_bar(p, x, y, width, remaining, color, segments, t):
 
 
 def dial(p, box, percent, ticks, t):
+    if t['shell']=='forest':
+        return forest.tree_ring(p,box,percent,'',t,ticks)
     p.save()
     style = t['gauge_style']
     polygon = style in ('bricks','skew')
@@ -483,13 +493,7 @@ def margin_effect(p, w, h, theme, now):
             p.save()
             p.translate(round(w-x if side else x), round(42+d))
             p.setOpacity(.86*opacity)
-            if style == 'pixel':
-                # Three shaded rows, mirrored as the petal tumbles.
-                p.setRenderHint(QPainter.Antialiasing, False)
-                p.scale(1 if wave > 0 else -1, 1)
-                for y, dx, size, color in ((-3,0,3,'#ffe2db'),(-1,-2,5,'#f7a9b9'),(1,-3,3,'#d97d9e')):
-                    p.fillRect(QRectF(dx,y,size,2),QColor(color))
-            elif style == 'chamfer':
+            if style == 'chamfer':
                 p.fillRect(QRectF(-1,-6,2,9),QColor(theme['accent']))
                 p.fillRect(QRectF(-1,5,2,2),QColor(theme['live']))
             elif style == 'paper':

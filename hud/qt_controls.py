@@ -3,10 +3,11 @@ from html import escape
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QToolButton, QToolTip)
+                               QPushButton, QSizePolicy, QToolButton, QToolTip, QWidget)
 from transparent import contrast
 import skin_ocean as ocean
 import skin_cosmos as cosmos
+import skin_forest as forest
 
 
 def control_radius(t, default=6):
@@ -41,7 +42,7 @@ class ThemeCheckBox(QCheckBox):
     def paintEvent(self, event):
         t = self.window().hud._active_theme()
         with QPainter(self) as p:
-            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHint(QPainter.Antialiasing,t['shell']!='forest')
             if not self.isEnabled():
                 p.setOpacity(.65)
             cy = self.height()/2
@@ -106,6 +107,10 @@ class Summary(QLabel):
 class TabButton(QPushButton):
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.property('forest') and self.isChecked():
+            with QPainter(self) as p:
+                for x in range(2,self.width()-3,6):
+                    forest.px(p,x,self.height()-2,4,2,forest.LEAF)
         if self.property('cosmos') and self.isChecked():
             with QPainter(self) as p:
                 p.setRenderHint(QPainter.Antialiasing)
@@ -131,6 +136,13 @@ class HelpDot(QToolButton):
         self.clicked.connect(self.show_help)
 
     def paintEvent(self,event):
+        if self.property('forest'):
+            with QPainter(self) as p:
+                forest.stepped(p,QRectF(0,0,18,18),forest.GOLD if self.underMouse() or self.hasFocus() else '#45945c',3)
+                forest.stepped(p,QRectF(1,1,16,16),'#143321',2)
+                p.setPen(QColor(forest.GOLD))
+                p.drawText(self.rect(),Qt.AlignCenter,'?')
+            return
         if self.property('ocean'):
             with QPainter(self) as p:
                 p.setRenderHint(QPainter.Antialiasing)
@@ -174,7 +186,7 @@ class Switch(QAbstractButton):
     def paintEvent(self, event):
         t = self.theme()
         with QPainter(self) as p:
-            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHint(QPainter.Antialiasing,t['shell']!='forest')
             if not self.isEnabled():
                 p.setOpacity(.5)
             radius = control_radius(t, 9)
@@ -182,6 +194,16 @@ class Switch(QAbstractButton):
                 p.setPen(QPen(QColor(t['accent']), 1))
                 p.drawRoundedRect(QRectF(1, 3, 38, 22), radius+2, radius+2)
             p.setPen(Qt.NoPen)
+            if t['shell']=='forest':
+                forest.stepped(p,QRectF(2,4,36,20),t['ink'],3)
+                forest.stepped(p,QRectF(4,6,32,16),t['dim'],2)
+                if self.isChecked():
+                    forest.px(p,21,7,14,14,t['border'])
+                    forest.px(p,23,9,10,10,t['accent'])
+                    forest.firefly(p,28,14)
+                else:
+                    forest.px(p,5,7,14,14,t['muted'])
+                return
             if t['shell']=='cosmos':
                 p.setBrush(QColor(t['green'] if self.isChecked() else t['track']))
                 p.drawRoundedRect(QRectF(3,5,34,18),9,9)
@@ -210,9 +232,52 @@ def setting_row(title, control, help_text=''):
     return row
 
 
+class _Canopy(QWidget):
+    """A non-interactive top trim above the dialog's scroll area."""
+    def __init__(self, dialog):
+        super().__init__(dialog)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        dialog.installEventFilter(self)
+        self.resize(dialog.width(),9)
+
+    def eventFilter(self, obj, event):
+        if event.type()==QEvent.Resize:
+            self.resize(obj.width(),9)
+        return False
+
+    def paintEvent(self,event):
+        with QPainter(self) as p:
+            forest.canopy(p,self.width(),compact=True,shift=-2)
+
+
+def apply_skin_controls(dialog,t):
+    is_forest = t['shell']=='forest'
+    trim = getattr(dialog, '_forest_trim', None)
+    if is_forest and trim is None:
+        trim = dialog._forest_trim = _Canopy(dialog)
+    if trim is not None:
+        trim.setVisible(is_forest)
+        trim.raise_()
+    for widget in (*dialog.findChildren(HelpDot),*dialog.findChildren(TabButton)):
+        for name in ('forest','ocean','cosmos'):
+            widget.setProperty(name,t['shell']==name)
+        widget.update()
+
+
 def control_styles(t):
     radius = control_radius(t)
     extra = ''
+    if t['shell']=='forest':
+        extra = """
+        QPushButton, QComboBox, QSpinBox, QLineEdit {
+            background:#143321; border:1px solid #4ea867; border-top-color:#78e88d;
+            border-bottom-color:#08170e; border-radius:0px;}
+        QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {
+            background:#6ef087; color:#08170e; border:2px outset #45945c; border-radius:0px;}
+        QPushButton#segment:checked {background:#2c5c3e; color:#eef9dc; border-color:#82f795;}
+        QPushButton#tab:checked {color:#82f795; border-bottom-color:transparent;}
+        QPushButton:hover, QComboBox:hover {border-color:#f6d56b;}
+        """
     if t['shell']=='cosmos':
         extra = '''
         QPushButton, QComboBox {border-color:rgba(133,167,220,0.42)}
