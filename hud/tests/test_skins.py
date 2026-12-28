@@ -172,6 +172,17 @@ class SkinTests(unittest.TestCase):
             self.assertAlmostEqual(needle_angle(100*(1-1/(ticks*6))),-360/(ticks*6))
         self.assertEqual([needle_angle(p) for p in (100,75,50,25,0)],[0,-90,-180,-270,-360])
 
+    def test_steam_recorder_dulls_bright_pens_without_replacing_custom_hues(self):
+        from PySide6.QtGui import QColor
+        from skin_industrial import recorder_ink
+        for color in ('#26bd76','#9972ff','#e87520'):
+            source=QColor(color)
+            ink=recorder_ink(color)
+            self.assertAlmostEqual(ink.hslHue(),source.hslHue(),delta=1)
+            self.assertLess(ink.hslSaturation(),source.hslSaturation())
+            self.assertLess(ink.lightness(),source.lightness())
+        self.assertEqual(recorder_ink('#303030').name(),'#303030')
+
     def test_steam_pen_chatter_is_stable_and_passes_through_samples(self):
         from skin_industrial import pen_trace
         readings=((0.,9.),(40.,2.),(80.,11.),(120.,11.))

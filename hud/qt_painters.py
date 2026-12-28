@@ -477,6 +477,8 @@ class HUDPainting:
         elif turn.get('dragon') and self.display_options.get('wait_style','dragon') == 'dragon':
             self._paint_dragon(p, QRectF(x,y-size/2,size,size),theme,turn['dragon'])
         elif turn['speed_value'].startswith('~'):
+            if self.skin=='industrial':
+                return steam.icon(p,'winding-key',QPointF(x+size/2,y),size)
             if theme['shell']=='cosmos' and self.display_options.get('constellation_digits',True):
                 return cosmos.icon(p,'pulse',QPointF(x+size/2,y),size,ink)
             if theme['shell']=='ocean':
@@ -1669,7 +1671,7 @@ class HUDPainting:
         digits_left, digits_width = pad + marker_slot, max_width - marker_slot
         industrial = theme['shell']=='industrial'
         if not turn.get('first_wait'):
-            self._paint_speed_marker(p, pad, y+18, marker_slot-3, theme, turn, ink)
+            self._paint_speed_marker(p, pad, y+(31 if industrial else 18), marker_slot-3, theme, turn, ink)
         spinning = self._spinning_rate(snap)
         if spinning:
             self._scene.spin(p,QRectF(digits_left,y+8,174-digits_left,46))

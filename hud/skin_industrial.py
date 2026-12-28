@@ -64,18 +64,6 @@ def metal(box, horizontal=False):
     return g
 
 
-def puff(p: QPainter, cx: float, cy: float, r: float, alpha: int = 165, tint_col: str = '#ffffff'):
-    c = QColor(tint_col)
-    c.setAlpha(alpha)
-    p.save()
-    p.setPen(Qt.NoPen)
-    p.setBrush(c)
-    p.drawEllipse(P(cx, cy), r, r * 0.78)
-    p.drawEllipse(P(cx - r * 0.75, cy + r * 0.18), r * 0.68, r * 0.58)
-    p.drawEllipse(P(cx + r * 0.70, cy + r * 0.14), r * 0.62, r * 0.52)
-    p.restore()
-
-
 def enamel(rect):
     # A warm paint film, darkened by oil at the two edges of the drum.
     g = QLinearGradient(rect.topLeft(), rect.bottomLeft())
@@ -124,6 +112,11 @@ def raised_digit(p, rect, text, ink):
     p.drawText(rect.translated(-0.24, -0.46), Qt.AlignCenter, text)
     p.setPen(ink)
     p.drawText(rect, Qt.AlignCenter, text)
+    p.save()
+    p.setBrushOrigin(rect.topLeft() + P(11 * ord(text[0]) if text else 0, 0))
+    p.setPen(QPen(chipped_paint(), 1))
+    p.drawText(rect, Qt.AlignCenter, text)
+    p.restore()
 
 
 def draw_drum(p: QPainter, rect: QRectF, curr_d: str, next_d: str | None = None, prog=0.0, direction=1):
@@ -387,6 +380,25 @@ def lamp(p, center, state, ink, now=None):
     p.restore()
 
 
+@lru_cache(maxsize=1)
+def chipped_paint():
+    # One stationary tile for edge nicks, worn paint and tiny cuts through the enamel.
+    tile = QPixmap(480, 144)
+    tile.setDevicePixelRatio(3)
+    tile.fill(Qt.transparent)
+    rng = Random(1925)
+    with QPainter(tile) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        for _ in range(910):
+            point = P(rng.uniform(0, 160), rng.uniform(0, 48))
+            p.setBrush(tint(rng.choice(('#b98e62', '#c0b7a3', '#865330')), rng.randrange(85, 197)))
+            p.drawEllipse(point, rng.uniform(0.18, 0.73), rng.uniform(0.16, 0.52))
+        for _ in range(45):
+            scuff(p, rng.uniform(0, 160), rng.uniform(0, 48), rng.uniform(2, 8), rng.uniform(-4, 1), 150)
+    return QBrush(tile)
+
+
 @lru_cache(maxsize=96)
 def stamped_label(text, face, rgb, w, h, flags, scale):
     """Raised steel lettering with an upper rim and a short cast shadow."""
@@ -425,6 +437,11 @@ def stamped_label(text, face, rgb, w, h, flags, scale):
         p.drawPixmap(P(), wall(-d, P(), QColor(255, 251, 224, 200)))
         p.drawPixmap(P(), wall(P(), None, tint(metal_ink, 241)))
         p.drawPixmap(P(), wall(P(), -d, QColor(3, 4, 5, 153)))
+        # Wear only the relief itself. The background steel and the label bounds stay intact.
+        p.setCompositionMode(QPainter.CompositionMode_SourceAtop)
+        p.setBrushOrigin(P(w, h))
+        p.setOpacity(0.76 if face.pixelSize() < 12 else 1)
+        p.fillRect(rect, chipped_paint())
     return result
 
 
@@ -1258,7 +1275,14 @@ def pen_trace(coords):
     return trace
 
 
+def recorder_ink(color):
+    # Preserve the selected hue, but limit saturation and lightness on yellowed paper.
+    ink = QColor(color)
+    return QColor.fromHsl(ink.hslHue(), min(82, ink.hslSaturation()), min(65, ink.lightness()))
+
+
 def recorder(p, runs, box, ink, selected, hover, latest, scene):
+    ink = recorder_ink(ink)
     bottom = box.bottom() - 6
     rod = box.right() - 14
     rail = QRectF(rod - 1.6, box.top() + 6, 3.4, box.height() - 12)
@@ -1267,11 +1291,6 @@ def recorder(p, runs, box, ink, selected, hover, latest, scene):
     for run in runs:
         path = pen_trace(tuple((pt.x(), pt.y()) for _, pt in run))
         if len(run) > 1:
-            area = QPainterPath(path)
-            area.lineTo(run[-1][1].x(), bottom)
-            area.lineTo(run[0][1].x(), bottom)
-            area.closeSubpath()
-            p.fillPath(area, tint(ink, 28))
             p.strokePath(path, QPen(tint(ink, 60), 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             p.strokePath(path, QPen(QColor(ink), 0.94, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         else:
@@ -1303,7 +1322,7 @@ def recorder(p, runs, box, ink, selected, hover, latest, scene):
     p.drawPixmap(box.topLeft(), recorder_glass(box.width(), box.height()))
 
 
-def piston(p, x, y, w, percent, count, band, color, reset=1):
+def piston(p, x, y, w, percent, count, band, color):
     p.save()
     rect = QRectF(x, y, w, 8)
     inset(p, rect, 1)
@@ -1330,14 +1349,8 @@ def piston(p, x, y, w, percent, count, band, color, reset=1):
         if band in ('critical', 'severe'):
             p.setBrush(QColor('#b42615' if band == 'severe' else '#b56932'))
             p.drawRect(QRectF(u - 2, y - 6, 4, 5))
-        elif band in ('abundant', 'surplus'):
-            puff(p, u - 9, y - 3, 2.6, 140)
-            if band == 'abundant':
-                puff(p, u - 15, y - 5, 2.1, 95)
         else:
             bolt(p, u, y + 4, 1.9)
-        if reset < 1:
-            puff(p, u - 10, y - 2 - reset * 6, 3 + 3 * reset, round(210 * (1 - reset)))
     p.restore()
 
 
@@ -1352,6 +1365,23 @@ def icon(p, kind, center, size, ink=None, now=0):
         if kind == 'theme':
             p.setBrush(QColor('#242526'))
             p.drawPie(QRectF(-4, -4, 8, 8), 90 * 16, 180 * 16)
+    elif kind == 'winding-key':
+        p.rotate(-16)
+        brass = QLinearGradient(-5, -7, -1, 7)
+        for pos, color in ((0, '#ceac70'), (0.26, '#80522b'), (0.49, '#dfba7b'), (1, '#704021')):
+            brass.setColorAt(pos, QColor(color))
+        p.setBrush(brass)
+        p.setPen(QPen(QColor('#281c14'), 1.1))
+        p.drawRoundedRect(QRectF(-4, -1.7, 12, 3.4), 0.6, 0.6)
+        p.drawRect(QRectF(3, -2.6, 2, 5.2))
+        for y in (-3.55, 3.55):
+            p.drawEllipse(P(-3.6, y), 4.1, 4.1)
+            p.setPen(QPen(tint('#ffdfab', 165), 0.8))
+            p.drawArc(QRectF(-7, y - 3.4, 6.8, 6.8), 52 * 16, 109 * 16)
+            p.setPen(QPen(QColor('#281c14'), 1.1))
+            p.setBrush(QColor('#362920'))
+            p.drawEllipse(P(-3.6, y), 1.55, 1.55)
+            p.setBrush(brass)
     elif kind in ('coin', 'cost'):
         variant = int(center.x()) % 7
         p.rotate(-17 if variant < 3 else 26)
@@ -1505,22 +1535,6 @@ class Scene(LayerScene):
                 QRectF(27, 27, 810, 132),
             )
             p.restore()
-        if self.moving:
-            for i, x in enumerate((8, w - 8)):
-                band = QRectF(x - 7, 40, 14, max(1, h - 57))
-
-                def mist(painter, now, b=band, side=i):
-                    cycle = now / (3.7 if side else 3.15) + side * 0.56
-                    phase = (cycle % 1) * 7
-                    if phase >= 1:
-                        return
-                    y = b.top() + 26 + (int(cycle) * 73) % max(1, int(b.height() - 30)) - phase * 19
-                    painter.save()
-                    painter.setClipRect(b, Qt.IntersectClip)
-                    puff(painter, b.center().x(), y, 3 + 2.5 * phase, round(154 * math.sin(math.pi * phase)))
-                    painter.restore()
-
-                self.add(band, mist)
 
     def spin(self, p, box):
         if self.roll:
@@ -1630,7 +1644,7 @@ class Scene(LayerScene):
             percent = row['remaining_percent']
             if percent is not None and elapsed < 0.5:
                 percent *= 1 - (1 - elapsed / 0.5) ** 3
-            piston(painter, x, y, width, percent, ticks, row['alert_level'], color, min(1, elapsed / 0.5))
+            piston(painter, x, y, width, percent, ticks, row['alert_level'], color)
 
         resetting = self.enabled and self.last < start + 0.5
         if resetting:
