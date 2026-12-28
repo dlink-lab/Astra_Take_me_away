@@ -170,7 +170,7 @@ def tile(p, box, t, fill, edge=None, *, slot=0):
     p.save()
     style = t['tile_style']
     if style == 'bubble_glass':
-        ocean.tile(p, box, t, fill, edge)
+        ocean.tile(p, box, t, fill, edge, slot)
         p.restore()
         return
     r = {'frost':7, 'keycap':4, 'sticker':7, 'pixel_well':3}.get(style,9)

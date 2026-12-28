@@ -203,12 +203,13 @@ class HUDPainting:
             p.drawLine(QPointF(cx + d, cy - d), QPointF(cx - d, cy + d))
         p.restore()
 
-    def _draw_card_shell(self, p: QPainter, w: float, h: float, radius: float, theme: dict):
+    def _draw_card_shell(self, p: QPainter, w: float, h: float, radius: float, theme: dict, layout=None):
         if theme['shell'] == 'ocean':
             pill = radius == h/2
-            ocean.shell(p, w, h, theme, pill, self._display_state=='compact')
+            self._ocean.scenery(p, w, h, theme, pill, self._display_state=='compact',layout)
             if not pill:
-                self._ocean.margins(p, w, h, self._paint_snapshot['turn']['tool_active'])
+                depth = layout.cost_title.top if layout and layout.cost_title.height else h
+                self._ocean.margins(p, w, depth, self._paint_snapshot['turn']['tool_active'])
             return
         if theme['shell'] != 'paper' or radius != 16:
             skin_art.shell(p, w, h, radius, theme)
@@ -1249,12 +1250,12 @@ class HUDPainting:
 
     # --- State 3: Expanded Frosted-Glass Detail HUD ---
     def _paint_expanded(self, p: QPainter, w: float, h: float, snap: dict, theme: dict):
-        self._draw_card_shell(p, w, h, 16.0, theme)
+        layout, breakdown = self._expanded_parts(snap)
+        self._draw_card_shell(p, w, h, 16.0, theme, layout)
         pad = 16.0
         tile_fill = _qcolor(theme['tile'], theme['tile_alpha'])
         tile_border = _qcolor(theme['border'], max(16, theme['border_alpha'] - 8))
 
-        layout, breakdown = self._expanded_parts(snap)
         self._paint_header(p, w, snap, theme, layout, pad)
         if layout.fingerprint.height:
             self._paint_fingerprint(p, w, snap, theme, layout, pad)
@@ -1588,7 +1589,8 @@ class HUDPainting:
     def _paint_quotas(self, p, w, snap, theme, layout, pad):
         y = layout.quota_title.top - 10
         p.setPen(QPen(_qcolor(theme['border'], max(22, theme['border_alpha'])), 1.0))
-        p.drawLine(QPointF(pad, y), QPointF(w - pad, y))
+        if theme['shell'] != 'ocean':
+            p.drawLine(QPointF(pad, y), QPointF(w - pad, y))
         if theme['shell'] == 'paper':
             p.drawLine(QPointF(pad, y+2), QPointF(w-pad, y+2))
 
@@ -1617,7 +1619,7 @@ class HUDPainting:
                 if not sea:
                     self._paint_reset_clock(p, box, q.get('time_left_percent'), q.get('clock_text', '—'), theme, segments)
                 unit = {300: '1 小时', 10080: '1 天'}.get(q.get('window_minutes'), '周期的 1/7')
-                label = '每束阳光' if sea else '圆环每格'
+                label = '潮汐环每格' if sea else '圆环每格'
                 clock_tip = f"{q['label']} · {label} {unit}"
                 if q['time_left_percent'] is not None:
                     period_seconds = q['window_minutes'] * 60

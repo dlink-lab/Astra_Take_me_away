@@ -85,60 +85,205 @@ def star(p, x, y, r, ink):
     )
 
 
-def shell(p, w, h, t, pill, compact):
+def depth_stops(h, layout, compact):
+    """Keep the shallows, reef and sand aligned with visible rows even when the panel is cropped."""
+    if compact or layout is None:
+        return 38, max(44, h * 0.74), h - 7
+    bed = layout.cost_title.top - 2 if layout.cost_title.height else h - 10
+    bed = max(42, min(bed, h - 10))
+    reef = layout.quota_title.top - 10 if layout.quota_title.height else bed
+    middle = next((section.top - 5 for section in (layout.trend, layout.context) if section.height), reef)
+    reef = min(bed, max(40, reef))
+    return min(reef, max(39, middle)), reef, bed
+
+
+def below(p, width, bottom, crest, fill):
+    shape = QPainterPath(crest)
+    shape.lineTo(width + 128, bottom)
+    shape.lineTo(-128, bottom)
+    shape.closeSubpath()
+    p.fillPath(shape, fill)
+
+
+def fronds(p, x, y, size, ink, side):
     p.save()
-    box = QRectF(0.6, 0.6, w - 1.2, h - 1.2)
+    p.translate(x, y)
+    p.scale(side * size, size)
+    for dx, dy in ((-4, 19), (3, 31), (9, 16)):
+        leaf = QPainterPath(P())
+        leaf.cubicTo(dx - 5, -dy * 0.36, dx + 2, -dy * 0.64, dx, -dy)
+        leaf.cubicTo(dx + 7, -dy * 0.72, dx - 1, -dy * 0.28, 1, 0)
+        p.fillPath(leaf, QColor(ink))
+    p.restore()
+
+
+def reef_edge(p, w, y, depth):
+    if depth < 28:
+        return
+    p.save()
+    # Keep detailed plant silhouettes in the margins. The centre stays clear for the readings.
+    for x, side in ((0, 1), (w, -1)):
+        p.save()
+        p.translate(x, y)
+        p.scale(side, 1)
+        p.setPen(Qt.NoPen)
+        for dx, dy, rx, ry in ((0, -4, 48, 13), (6, -11, 13, 12), (1, -20, 10, 16), (56, 0, 42, 8)):
+            p.setBrush(tint('#207fa3', 58))
+            p.drawEllipse(P(dx, dy), rx, ry)
+        fronds(p, 2, 0, min(1.55, depth / 58), '#409daf', 1)
+        fronds(p, 8, -1, min(0.61, depth / 50), '#168c91', 1)
+        p.restore()
+    # Branching staghorn coral and a fan on the far edge of the sand.
+    if depth > 76:
+        p.translate(w - 6, y)
+        p.scale(0.82, 0.91)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(stroke('#ed8065', 2.6))
+        curve(p, 0, 3, -1, -14, 5, -22, 0, -39)
+        curve(p, 1, -12, -7, -17, -4, -19, -6, -23)
+        curve(p, 1, -24, -6, -26, -3, -30, -6, -33)
+        curve(p, 1, -16, 6, -19, 5, -26, 7, -29)
+        p.setPen(stroke('#f7b175', 1.7))
+        line(p, -4, -19, -8, -20)
+        line(p, -4, -29, -2, -34)
+    p.restore()
+
+
+def seabed(p, w, h, y, t):
+    sand = QPainterPath(P(-1, y - 4))
+    sand.cubicTo(w * 0.18, y + 1, w * 0.28, y - 6, w * 0.52, y)
+    sand.cubicTo(w * 0.71, y + 4, w * 0.87, y - 10, w + 1, y - 4)
+    p.strokePath(sand, stroke('#fff8d3', 3))
+    grad = QLinearGradient(0, y, 0, h)
+    grad.setColorAt(0, QColor('#fff4d5'))
+    grad.setColorAt(1, QColor(t['sand']))
+    below(p, w, h + 1, sand, grad)
+    # Wind ripples, small shells and two low dunes leave the cost columns untouched.
+    if h - y >= 32:
+        dune = wave(w, 2.2, 88).translated(0, h - 8)
+        below(p, w, h + 1, dune, QColor('#eed09e'))
+        p.strokePath(dune, stroke('#ffefc5', 1.2))
+        star(p, 32, h - 8, 7.6, '#ee8054')
+        disk(p, 32, h - 8, 1.5, '#ffce8d')
+        icon(p, 'coin', P(w - 53, h - 7), 12, '#b47751')
+        for x, dy in (
+            (17, 4),
+            (48, 8),
+            (53, 6),
+            (91, 8),
+            (w - 29, 4),
+            (w - 68, 8),
+            (w - 74, 7),
+            (w - 105, 4),
+        ):
+            disk(p, x, h - dy, 1.05, '#c59767')
+    else:
+        star(p, 22, h - 6, 5, CORAL)
+
+
+def shell(p, w, h, t, pill, compact, stops):
+    p.save()
+    box = QRectF(0.65, 0.65, w - 1.3, h - 1.3)
     path = QPainterPath()
     radius = h / 2 if pill else 14
     path.addRoundedRect(box, radius, radius)
     p.setClipPath(path, Qt.IntersectClip)
-    grad = QLinearGradient(0, 0, 0, h)
-    grad.setColorAt(0, QColor('#e7f8ff'))
-    grad.setColorAt(0.28, QColor(t['surface']))
-    grad.setColorAt(1, QColor(t['bg']))
-    p.fillPath(path, grad)
     if pill:
+        p.fillPath(path, QColor('#dff6ff'))
         p.setPen(stroke('#ffffff', 2))
         line(p, 15, 3, w * 0.57, 3)
     else:
-        surface = wave(w, 2, 49).translated(0, 35)
-        sky = QPainterPath(surface)
-        sky.lineTo(w + 50, 0)
-        sky.lineTo(0, 0)
-        p.fillPath(sky, QColor('#def3ff'))
-        p.strokePath(surface, stroke(tint(BLUE, 95), 1.15))
-        if not compact:
-            for i in range(8):
-                x = (i - 0.6) * w / 7
-                glint = QPainterPath(P(x, 38))
-                glint.cubicTo(x + 17, 62, x + 32, 42, x + 47, 40)
-                glint.lineTo(x + 14, 126)
-                glint.lineTo(x - 22, 114)
-                light = QLinearGradient(x, 38, x - 19, 118)
-                light.setColorAt(0, tint('#ffffff', 165))
-                light.setColorAt(1, tint('#ffffff', 0))
-                p.fillPath(glint, light)
-        y = h - (6 if compact else 9)
-        sand = wave(w, 2, 101).translated(0, y)
-        sand.lineTo(w + 105, h + 2)
-        sand.lineTo(0, h + 2)
-        p.fillPath(sand, QColor(t['sand']))
-        star(p, 22, h - 6, 5.2, CORAL)
-        for x in (31, 37, w - 42, w - 33):
-            disk(p, x, h - 4, 1.2, '#cdaf80')
-        if not compact:
-            # Short fronds stay below the last row, beside the resize target.
-            p.setPen(stroke('#50aaa1', 1.8))
+        middle, reef, bed = stops
+        sky = QLinearGradient(0, 0, 0, 39)
+        sky.setColorAt(0, QColor('#95d8fc'))
+        sky.setColorAt(1, QColor('#fff9df'))
+        p.fillPath(path, sky)
+        # Sky above a distinct horizon. Keep the sun away from the toolbar actions.
+        if not compact and w > 300:
+            disk(p, w * 0.495, 31, 17, tint('#fff5b7', 125))
+            disk(p, w * 0.495, 31, 11, '#ffc65d')
+            disk(p, w * 0.495, 29, 9.7, '#ffe991')
             p.setBrush(Qt.NoBrush)
-            for dx in (-6, -2, 4):
-                curve(p, w - 26, y + 3, w - 25, y - 1, w - 28 + dx, y, w - 26 + dx, y - 5)
-    p.setPen(stroke(tint(BLUE, 90), 1.1))
+            p.setPen(stroke(tint(NAVY, 170), 1.05))
+            for x, y in ((w * 0.449, 16), (w * 0.557, 11)):
+                curve(p, x - 4, y - 1, x - 2, y - 1, x - 1, y, x, y + 1.3)
+                curve(p, x, y + 1.3, x + 1, y, x + 2, y - 1, x + 4, y - 1)
+        for x, y in ((22, 11), (w - 58, 10), (w * 0.31, 9)):
+            for dx, dy, r in ((-8, 0, 4), (-1, -2, 6), (6, 0, 3.6)):
+                disk(p, x + dx, y + dy, r, tint('white', 115))
+        # Continuous water column. The two screen-space tints keep the sides deeper.
+        sea = QLinearGradient(0, 34, 0, max(42, bed))
+
+        def depth(y):
+            return min(0.99, max(0.01, (y - 34) / max(8, bed - 34)))
+
+        sea.setColorAt(0, QColor('#77d9ed'))
+        sea.setColorAt(depth(min(106, middle - 6)), QColor('#d5f7fc'))
+        sea.setColorAt(depth(middle), QColor('#8eddea'))
+        sea.setColorAt(depth(reef), QColor('#53b3d3'))
+        if middle == bed:
+            # A speed-only layout has no midwater cards to back the text.
+            sea.setColorAt(0.99, QColor('#bcebf4'))
+            sea.setColorAt(1, QColor('#abe5ee'))
+        else:
+            sea.setColorAt(1, QColor('#287da8'))
+        crest = wave(w, 2.4, 60).translated(0, 36)
+        below(p, w, h, crest, sea)
+        p.strokePath(crest, stroke('#ffffff', 2.7))
+        p.strokePath(crest.translated(0, 1.5), stroke('#369fc3', 1))
+        p.strokePath(wave(w, 1.6, 39).translated(0, 40), stroke(tint('white', 153), 1))
+        if not compact:
+            p.save()
+            p.setClipRect(QRectF(0, 40, w, max(0, bed - 40)), Qt.IntersectClip)
+            light = QLinearGradient(0, 40, 0, min(bed, 315))
+            light.setColorAt(0, tint('white', 142))
+            light.setColorAt(0.45, tint('white', 89))
+            light.setColorAt(1, tint('white', 0))
+            for x, width, slant in (
+                (0.06, 25, 94),
+                (0.29, 8, 104),
+                (0.44, 49, 111),
+                (0.62, 15, 91),
+                (0.76, 31, 90),
+                (0.95, 9, 47),
+            ):
+                start = x * w
+                beam = QPainterPath()
+                beam.addPolygon(
+                    poly(
+                        (start, 39),
+                        (start + width, 39),
+                        (start + width - slant, 302),
+                        (start - slant - 40, 302),
+                    )
+                )
+                p.fillPath(beam, light)
+            for i in range(3):
+                p.strokePath(
+                    wave(w + 50, 4, 79).translated(-10 * i, 44 + i * 5), stroke(tint('white', 95), 1.1)
+                )
+            p.restore()
+            if bed - reef > 32:
+                wash = QLinearGradient(0, 0, w, 0)
+                for stop, opacity in ((0, 5), (0.05, 224), (0.25, 232), (0.75, 225), (0.95, 227), (1, 6)):
+                    wash.setColorAt(stop, tint('#e1f7ff', opacity))
+                below(p, w, bed + 4, wave(w, 1.8, 106).translated(0, reef - 2), wash)
+                p.strokePath(wave(w, 1.8, 106).translated(0, reef - 2), stroke(tint('white', 180), 1))
+            reef_edge(p, w, bed, bed - reef)
+        seabed(p, w, h, bed, t)
+    p.setPen(stroke(tint(BLUE, 105), 1))
     p.setBrush(Qt.NoBrush)
     p.drawPath(path)
     p.restore()
 
 
-def tile(p, box, t, fill, edge):
+def tile(p, box, t, fill, edge, slot):
+    if fill.alpha() == t['tile_alpha']:
+        # Light translucent panels reveal the rays above, deepening into the reef below.
+        fill = QLinearGradient(0, box.top(), 0, box.bottom())
+        a, b = t['water_cards'][slot]
+        fill.setColorAt(0, tint(a, 204 if slot < 2 else 232))
+        fill.setColorAt(1, tint(b, 177 if slot < 2 else 229))
     p.save()
     p.setBrush(fill)
     p.setPen(stroke(edge or tint('#569bb6', 74), 1))
@@ -748,40 +893,63 @@ def shark(p, center, phase, depth):
     p.restore()
 
 
-def ray_fractions(percent, count):
+def tide_fractions(percent, count):
+    """Elapsed time empties the leading arc clockwise from twelve o'clock."""
     elapsed = count * (1 - min(100, max(0, percent or 0)) / 100)
     return [max(0, min(1, i + 1 - elapsed)) for i in range(count)]
 
 
-def sun(p, box, percent, text, t, count, rise=1):
+def tide(p, box, percent, text, t, count, rise=1):
     p.save()
     p.translate(box.center())
-    p.translate(0, (0.5 - (percent or 0) / 100 * rise) * 3)
-    rays = ray_fractions(percent, count)
-    for i, f in enumerate(rays):
-        p.setPen(stroke(t['track'], 2.2))
-        line(p, 0, -15, 0, -19)
-        amount = min(1, max(0, rise * count - i)) * f
+    radius = box.width() / 2 - 1
+    inner = radius - 2.2
+    face = QPainterPath()
+    face.addEllipse(P(), inner, inner)
+    p.fillPath(face, QColor('#f8feff'))
+    if percent is not None:
+        p.save()
+        p.setClipPath(face, Qt.IntersectClip)
+        fraction = min(1, max(0, percent / 100)) * rise
+        # The two endpoints must be completely dry/full, regardless of the wave phase.
+        height = inner * (1 - 2 * fraction)
+        amplitude = min(0.9, inner - abs(height))
+        level = wave(2 * inner, amplitude, 15).translated(-inner, height)
+        water = QPainterPath(level)
+        water.lineTo(inner + 16, inner + 1)
+        water.lineTo(-inner, inner + 1)
+        p.fillPath(water, QColor(t['tide_water']))
+        if 0 < fraction < 1:
+            p.strokePath(level, stroke(tint('#2188ae', 115), .85))
+        p.restore()
+    # Fixed gap in degrees per section. Clip the flat-ended fill rather than rounding it.
+    bounds = QRectF(-radius, -radius, 2 * radius, 2 * radius)
+    step = 360 / count
+    sweep = step - math.degrees(2 / radius)
+    base = QPen(QColor('#a1c5d5'), 2.6, Qt.SolidLine, Qt.FlatCap)
+    active = QPen(QColor(t['tide_ring']), 2.8, Qt.SolidLine, Qt.FlatCap)
+    for i, amount in enumerate(tide_fractions(percent, count)):
+        start = 90 - i * step - (step - sweep) / 2
+        p.setPen(base)
+        p.drawArc(bounds, round(16 * start), -round(16 * sweep))
         if amount:
-            p.setPen(QPen(QColor(t['sun']), 2.45, Qt.SolidLine, Qt.FlatCap))
-            line(p, 0, -14.6, 0, -14.6 - 5.7 * amount)
-        p.rotate(360 / count)
-    p.setBrush(QColor(t['sun_disk']))
-    p.setPen(stroke(t['sun'], 1.1))
-    p.drawEllipse(P(), 13.6, 13.6)
-    f = QFont('Segoe UI')
-    f.setWeight(QFont.Bold)
-    f.setPixelSize(10 if len(text) >= 5 else 11)
-    width = QFontMetricsF(f).horizontalAdvance(text)
-    if width > 27:
-        f.setStretch(max(62, int(2700 / width)))
-    p.setFont(f)
-    p.setPen(QColor('#704007' if percent is not None else t['muted']))
+            fill = amount * min(1, max(0, count * rise - i))
+            if fill > 0:
+                p.setPen(active)
+                p.drawArc(bounds, round(16 * (start - (1 - amount) * sweep)), -round(16 * sweep * fill))
+    # The moon is an external index mark. Its position never displaces the label.
+    disk(p, 0, -radius - 1, 4.45, NAVY)
+    disk(p, -0.4, -radius - 0.8, 3.05, '#ffdf8d')
+    disk(p, 0.9, -radius - 1.8, 2.8, NAVY)
+    font = QFont('Segoe UI')
+    font.setWeight(QFont.DemiBold)
+    font.setPixelSize(11 if len(text) > 5 else 12)
+    width = QFontMetricsF(font).horizontalAdvance(text)
+    if width > 2 * inner - 3:
+        font.setStretch(max(65, int(100 * (2 * inner - 3) / width)))
+    p.setFont(font)
+    p.setPen(QColor(NAVY if percent is not None else t['muted']))
     p.drawText(QRectF(-18, -9, 36, 18), Qt.AlignCenter, text)
-    p.setPen(stroke(AQUA, 1.6))
-    horizon = 12 + ((percent or 0) / 100 * rise - 0.5) * 3
-    line(p, -8, horizon, 8, horizon)
-    line(p, -5, horizon + 2.6, 4, horizon + 2.6)
     p.restore()
 
 
@@ -888,6 +1056,7 @@ class Scene:
 
     def __init__(self):
         self.layer = None
+        self.backdrop = None
         self.jobs = []
         self.region = QRegion()
         self.enabled = False
@@ -916,12 +1085,22 @@ class Scene:
         for row in snap['quotas']:
             period = row['window_minutes']
             value = row['remaining_percent']
-            old = self.previous.get(period)
-            if value is None:
+            if value is None or row.get('pending'):
                 continue
-            if self.enabled and old is not None and value >= 90 and value - old >= 10:
-                self.reset_at[period] = self.last
-            self.previous[period] = value
+            old = self.previous.get(period)
+            # Follow actual snapshots only; elapsed wall time alone is not evidence of a refill.
+            remaining = row['time_left_percent']
+            if old and self.enabled:
+                old_value, old_time = old
+                new_period = (
+                    remaining is not None
+                    and old_time is not None
+                    and remaining >= 99
+                    and remaining > old_time + 1
+                )
+                if value > old_value and (value == 100 or new_period):
+                    self.reset_at[period] = self.last
+            self.previous[period] = (value, remaining)
         size = math.ceil(w * scale), math.ceil(h * scale)
         if self.layer is None or (self.layer.width(), self.layer.height()) != size:
             self.layer = QPixmap(*size)
@@ -948,6 +1127,24 @@ class Scene:
 
     def running(self):
         return self.enabled and any(end > self.last for _, end in self.jobs)
+
+    def scenery(self, p, w, h, t, pill, compact, layout):
+        stops = depth_stops(h, layout, compact)
+        scale = p.deviceTransform().m11()
+        key = (w, h, scale, pill, compact, stops)
+        if pill or w * h * scale * scale > 1250000:
+            self.backdrop = None
+            shell(p, w, h, t, pill, compact, stops)
+            return
+        if self.backdrop is None or self.backdrop[0] != key:
+            image = QPixmap(math.ceil(w * scale), math.ceil(h * scale))
+            image.setDevicePixelRatio(scale)
+            image.fill(Qt.transparent)
+            with QPainter(image) as painter:
+                painter.setRenderHint(QPainter.Antialiasing)
+                shell(painter, w, h, t, pill, compact, stops)
+            self.backdrop = key, image
+        p.drawPixmap(P(), self.backdrop[1])
 
     def margins(self, p, w, h, tool):
         if self.enabled and (self.generating or tool):
@@ -985,11 +1182,11 @@ class Scene:
             )
 
     def meter(self, p, box, t, row, count, fish):
-        start = self.reset_at.get(row['window_minutes'], 0)
+        start = self.reset_at.get(row['window_minutes'], -math.inf)
         reset = self.enabled and self.last - start < 0.5
 
         def clock(painter, now):
-            sun(
+            tide(
                 painter,
                 box,
                 row['time_left_percent'],

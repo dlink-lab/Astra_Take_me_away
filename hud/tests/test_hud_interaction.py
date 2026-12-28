@@ -191,6 +191,39 @@ class HUDInteractionTests(unittest.TestCase):
         w.set_skin('forest')
         self.assertIsNone(w._ocean)
 
+    def test_tide_and_quota_are_independent_and_refill_once(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('ocean')
+        w._toast_text = ''
+        w._toast_until = 0
+        now = time.time()
+        with patch('skin_ocean.motion_allowed',return_value=True):
+            w.windows = [dict(window_minutes=300,remaining_percent=23,resets_at=now+3600)]
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            tide = next(tip for _,k,tip in w._hit_regions if k=='clock-0')
+            self.assertIn('潮汐环每格 1 小时',tide)
+            self.assertAlmostEqual(w._paint_snapshot['quotas'][0]['time_left_percent'],20,delta=.2)
+            w.windows[0]['remaining_percent']=96
+            w.draw()
+            w.grab()
+            self.assertNotIn(300,w._ocean.reset_at)
+            w.windows[0].update(remaining_percent=99,resets_at=now+5*3600)
+            w.draw()
+            w.grab()
+            stamp = w._ocean.reset_at[300]
+            w.grab()
+            self.assertEqual(stamp,w._ocean.reset_at[300])
+            w._ocean.reset_at[300] = time.monotonic()-1
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            w.windows[0].update(remaining_percent=None,resets_at=None,pending=True)
+            w.draw()
+            self.assertFalse(w.grab().isNull())
+            self.assertIsNone(w._paint_snapshot['quotas'][0]['time_left_percent'])
+
     def test_aquarium_preserves_context_hits_and_accurate_readings(self):
         w = self.w
         w._init_demo_data()

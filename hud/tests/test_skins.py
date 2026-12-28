@@ -89,8 +89,8 @@ class SkinTests(unittest.TestCase):
                 self.assertTrue(saved['pin'])
                 self.assertEqual(saved['display']['trend_color'], '#9972ff')
 
-    def test_ocean_data_colors_sun_progress_and_digit_pitch(self):
-        from skin_ocean import advance, ray_fractions, SEALIFE_GLYPHS
+    def test_ocean_data_colors_tide_progress_and_digit_pitch(self):
+        from skin_ocean import advance, tide_fractions, SEALIFE_GLYPHS
         from transparent import contrast
         from hud_model import quota_alert_level
         t = hud_theme('ocean')
@@ -98,14 +98,33 @@ class SkinTests(unittest.TestCase):
         self.assertEqual(len({SEALIFE_GLYPHS[str(n)] for n in range(10)}),10)
         for n in (5,7):
             for percent in (0, 12.5, 50, 93, 100):
-                rays = ray_fractions(percent,n)
-                self.assertEqual(len(rays),n)
-                self.assertAlmostEqual(sum(rays),percent*n/100)
-            self.assertAlmostEqual(ray_fractions(100*(1-4/(24*7)),7)[0],5/6)
+                arcs = tide_fractions(percent,n)
+                self.assertEqual(len(arcs),n)
+                self.assertAlmostEqual(sum(arcs),percent*n/100)
+            self.assertAlmostEqual(tide_fractions(100*(1-4/(24*7)),7)[0],5/6)
         for gap,level in ((31,'abundant'), (30,'surplus'), (10,'normal'), (-11,'critical'), (-31,'severe')):
             self.assertEqual(quota_alert_level(gap),level)
             self.assertGreaterEqual(contrast(t['quota_text'][level], t['bg']),4.5)
             self.assertGreaterEqual(contrast(t['quota_bar'][level], t['track']),3)
+
+    def test_ocean_depth_tracks_visible_modules_and_keeps_quota_legible(self):
+        from hud_model import detail_layout
+        from skin_ocean import depth_stops
+        from transparent import contrast
+        theme = hud_theme('ocean')
+        self.assertGreaterEqual(contrast(theme['fg'],theme['tide_water']), 7)
+        self.assertGreaterEqual(contrast(theme['tide_ring'], '#d4ebf5'), 3)
+        for pair in theme['water_cards']:
+            for color in pair:
+                for token in ('fg', 'muted', 'accent'):
+                    self.assertGreaterEqual(contrast(color,theme[token]),4.5,(color,token))
+        for hidden in ((), ('context',), ('trend','timing'), ('cost',), ('quota',), ('quota','cost')):
+            layout = detail_layout(2,False,True,has_context=True,hidden=hidden)
+            middle, reef, sand = depth_stops(layout.height,layout,False)
+            self.assertLessEqual(39,middle)
+            self.assertLessEqual(middle,reef)
+            self.assertLessEqual(reef,sand)
+            self.assertEqual(sand,layout.cost_title.top-2 if layout.cost_title.height else layout.height-10)
 
     def test_sticker_contrast_on_every_card(self):
         from transparent import contrast
