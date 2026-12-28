@@ -46,21 +46,23 @@
 
 #### 精选主题
 
-右键浮窗选择 **外观主题**，或点击主题图标快速轮换。新装和首次从旧版升级时默认使用海洋世界，后续升级保留你的选择。下图使用演示数据，背景插画仅用于展示。
+右键浮窗选择 **外观主题**，或点击主题图标快速轮换。新装和首次从旧版升级时默认使用海洋世界，后续升级保留你的选择。下方动图使用演示数据，背景插画仅用于展示。
 
-**海洋世界**　冲浪手标记最新速率，生成加速时鲨鱼现身。水族箱显示上下文构成，小海龟沿潮汐环倒计时。
+**海洋世界**　气泡从浮窗两侧升起。读数为 **57.8 tok/s** 时，5 是小丑鱼，7 是鲨鱼，8 是章鱼。冲浪手标记最新速率，生成加速时鲨鱼现身。水族箱显示上下文构成，小海龟沿潮汐环倒计时。
 
-![海洋世界浮窗和速率曲线特写，鲨鱼出现在冲浪手身后](docs/images/astra-feature-ocean-zh.webp)
+![海洋世界动图，海洋动物组成速率数字，鲨鱼出现在冲浪手身后](docs/images/astra-feature-ocean-zh.webp)
 
-**星空典藏**　彗尾沿速率曲线渐隐。仙后座和北斗七星分别显示 5 小时和 7 天的剩余额度，亮起的连线越长，剩余额度越多。
+**星空典藏**　星星连成速率数字，流星划过面板，彗尾沿速率曲线渐隐。仙后座和北斗七星分别显示 5 小时和 7 天的剩余额度，亮起的连线越长，剩余额度越多。
 
-![星空典藏浮窗和两组星座额度特写，绿色计时环表示剩余时间](docs/images/astra-feature-cosmos-zh.webp)
+![星空典藏动图，星点连成速率数字，下方放大仙后座和北斗七星的额度连线](docs/images/astra-feature-cosmos-zh.webp)
 
-**森林像素**　小狐狸站在最新一轮的速率阶梯上。蘑菇显示指纹判定，瓢虫沿年轮倒计时，松鼠随额度使用节奏变化。
+**森林像素**　速率以像素数字显示。生成越快，树叶和花瓣飘落得越快。小狐狸站在最新一轮的速率阶梯上。蘑菇显示指纹判定，瓢虫沿年轮倒计时，松鼠随额度使用节奏变化。
 
-![森林像素浮窗和速率阶梯特写，狐狸位于曲线最右端](docs/images/astra-feature-forest-zh.webp)
+![森林像素动图，树叶和花瓣从像素数字旁飘落，狐狸站在速率阶梯最右端](docs/images/astra-feature-forest-zh.webp)
 
-**蒸汽时代**　黑铁滚轮显示速率，棉纸记录仪画出最近十轮的曲线。气泡液柱显示上下文构成和剩余额度，红色指针指示重置时间。
+**蒸汽时代**　等待首个 Token 时，黑铁滚轮持续转动，收到读数后停在当前速率。棉纸记录仪画出最近十轮的曲线。气泡液柱显示上下文构成和剩余额度，红色指针指示重置时间。
+
+![蒸汽时代动图，黑铁滚轮转动后显示速率，记录笔沿棉纸曲线移动](docs/images/astra-feature-industrial-zh.webp)
 
 <details>
 <summary>对比全部九款主题</summary>
@@ -152,21 +154,23 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 #### Featured themes
 
-Right-click the HUD and choose **Theme**, or click the theme icon to cycle through the options. New installs and the first update from an older build start in Ocean. Later updates keep your choice. The panels below use demo data. The illustrated backdrops are for the preview only.
+Right-click the HUD and choose **Theme**, or click the theme icon to cycle through the options. New installs and the first update from an older build start in Ocean. Later updates keep your choice. The animations below use demo data. The illustrated backdrops are for the preview only.
 
-**Ocean** — The surfer marks the latest speed reading. A shark appears as generation speeds up. The aquarium shows what fills your context window, and a turtle circles each reset timer.
+**Ocean** — Bubbles rise along the edges of the HUD. At **57.8 tok/s**, a clownfish forms the 5, a shark the 7, and an octopus the 8. A shark joins the surfer on the chart as generation speeds up. The aquarium shows what fills your context window, and a turtle circles each reset timer.
 
-![Ocean panel and a close-up of the shark behind the surfer on the speed chart](docs/images/astra-feature-ocean-en.webp)
+![Ocean animation showing sea creatures forming the speed digits and a shark following the surfer on the chart](docs/images/astra-feature-ocean-en.webp)
 
-**Deep Cosmos** — A comet traces your speed history. Cassiopeia shows your five-hour quota and the Big Dipper shows your weekly quota. Longer illuminated lines mean more quota left.
+**Deep Cosmos** — Stars connect to form each digit. Shooting stars cross the HUD as a comet traces your speed history. Cassiopeia shows your five-hour quota and the Big Dipper shows your weekly quota. Longer illuminated lines mean more quota left.
 
-![Deep Cosmos panel with both quota constellations enlarged and green rings showing time left](docs/images/astra-feature-cosmos-en.webp)
+![Deep Cosmos animation with stars forming the speed digits and close-ups of the two quota constellations](docs/images/astra-feature-cosmos-en.webp)
 
-**Forest Pixel** — A fox marks the latest turn on a staircase of grass. A mushroom shows the fingerprint verdict, ladybugs circle the reset timers, and squirrels reflect how quickly you use your quota.
+**Forest Pixel** — Leaves and petals fall faster around the pixel-art digits as generation speeds up. A fox marks the latest turn on a staircase of grass. A mushroom shows the fingerprint verdict, ladybugs circle the reset timers, and squirrels reflect how quickly you use your quota.
 
-![Forest Pixel panel and a close-up of the fox on the last step of the speed chart](docs/images/astra-feature-forest-en.webp)
+![Forest Pixel animation with falling leaves, pixel-art digits and a fox on the last step of the speed chart](docs/images/astra-feature-forest-en.webp)
 
-**Steam Age** — Cast-iron drums show the current speed. A paper recorder traces the last ten turns. Glass tubes show context and quota, and red pointers track time to reset.
+**Steam Age** — Cast-iron drums spin while you wait for the first token, then settle on the current speed. A pen traces the last ten turns on paper. Bubbles rise in glass tubes that show context usage and remaining quota. Red pointers track time to reset.
+
+![Steam Age animation with spinning speed drums and a recording pen tracing the last ten turns](docs/images/astra-feature-industrial-en.webp)
 
 <details>
 <summary>Compare all nine themes</summary>
