@@ -516,7 +516,8 @@ def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
     for run in runs:
         dots = [pt for _, pt in run]
         end = dots[-1]
-        newest = run[-1][0] == latest
+        # 中断轮次仍占横轴位置，彗星跟随最后一段有效曲线的末点。
+        newest = run is runs[-1]
         samples = []
         if len(dots) > 1:
             path, slope = spline(dots)

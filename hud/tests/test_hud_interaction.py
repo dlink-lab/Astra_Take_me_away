@@ -329,6 +329,20 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertNotEqual(gap.pixelColor(150,15),QColor(t['tile']))
         self.assertNotEqual(plot([[1]]).pixelColor(45,15),QColor(t['tile']))
 
+        # 末尾中断一轮或多轮，星头与亮尾都停在最后一段有效曲线上。
+        empty = plot([])
+        for last in (3, 2):
+            interrupted = plot([list(range(last + 1))])
+            x = 10 + 35 * last
+            self.assertEqual(interrupted.pixelColor(x, 15), full.pixelColor(150, 15))
+            self.assertGreater(interrupted.pixelColor(x - 18, 13).green(), empty.pixelColor(x - 18, 13).green() + 10)
+            self.assertEqual(interrupted.pixelColor(x + 35, 15), empty.pixelColor(x + 35, 15))
+
+        # 缺口之后只有一个有效点时仅显示星头，不跨过空白补线。
+        resumed = plot([[0, 1], [3]])
+        self.assertEqual(resumed.pixelColor(115, 15), full.pixelColor(150, 15))
+        self.assertEqual(resumed.pixelColor(80, 15), empty.pixelColor(80, 15))
+
     def test_cosmos_atlas_uses_real_usage_and_stable_engraving(self):
         import skin_cosmos as cosmos
         w = self.w
