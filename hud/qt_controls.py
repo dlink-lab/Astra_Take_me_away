@@ -6,10 +6,11 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayou
                                QPushButton, QSizePolicy, QToolButton, QToolTip)
 from transparent import contrast
 import skin_ocean as ocean
+import skin_cosmos as cosmos
 
 
 def control_radius(t, default=6):
-    return {'pebble': 12, 'step': 0, 'cut': 2, 'rect': 1, 'stamp': 1, 'sticker': 5}.get(t['chip_style'], default)
+    return {'star_pill': 6, 'pebble': 12, 'step': 0, 'cut': 2, 'rect': 1, 'stamp': 1, 'sticker': 5}.get(t['chip_style'], default)
 
 
 def button_ink(color):
@@ -47,7 +48,7 @@ class ThemeCheckBox(QCheckBox):
             color = t['accent'] if self.isChecked() or self.underMouse() else t['muted']
             p.setPen(QPen(QColor(color), 1))
             p.setBrush(QColor(color) if self.isChecked() else Qt.NoBrush)
-            radius = control_radius(t, 3)
+            radius = 4 if t['shell']=='cosmos' else control_radius(t, 3)
             if t['shell']=='ocean' and not self.isChecked():
                 ocean.bubble(p,9,cy,7)
             else:
@@ -105,6 +106,11 @@ class Summary(QLabel):
 class TabButton(QPushButton):
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.property('cosmos') and self.isChecked():
+            with QPainter(self) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                for x in (4,self.width()-4):
+                    cosmos.star(p,QPointF(x,self.height()-3),3,cosmos.ICE)
         if self.property('ocean') and self.isChecked():
             with QPainter(self) as p:
                 p.setRenderHint(QPainter.Antialiasing)
@@ -176,6 +182,13 @@ class Switch(QAbstractButton):
                 p.setPen(QPen(QColor(t['accent']), 1))
                 p.drawRoundedRect(QRectF(1, 3, 38, 22), radius+2, radius+2)
             p.setPen(Qt.NoPen)
+            if t['shell']=='cosmos':
+                p.setBrush(QColor(t['green'] if self.isChecked() else t['track']))
+                p.drawRoundedRect(QRectF(3,5,34,18),9,9)
+                center=QPointF(28 if self.isChecked() else 12,14)
+                cosmos.disk(p,center,7,t['bg'])
+                cosmos.star(p,center,5,t['fg'])
+                return
             p.setBrush(QColor(t['accent'] if self.isChecked() else t['track'] if t['shell']=='ocean' else t['dim']))
             p.drawRoundedRect(QRectF(3, 5, 34, 18), radius, radius)
             if t['shell']=='ocean':
@@ -200,6 +213,12 @@ def setting_row(title, control, help_text=''):
 def control_styles(t):
     radius = control_radius(t)
     extra = ''
+    if t['shell']=='cosmos':
+        extra = '''
+        QPushButton, QComboBox {border-color:rgba(157,184,219,0.30)}
+        QToolButton#help {border:1px solid #9db8db; color:#cfe2ff; border-radius:9px;}
+        QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {color:#070a12;}
+        '''
     if t['shell']=='ocean':
         extra = '''
         QDialog, QWidget#shell {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dcf4ff,stop:0.10 #f2fafd,stop:1 #f2fafd);}

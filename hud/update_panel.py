@@ -192,6 +192,7 @@ class Settings(QDialog):
         """ + control_styles(t))
         for control in self.findChildren(HelpDot):
             control.setProperty("ocean", t["shell"] == "ocean")
+            control.setProperty("cosmos", t["shell"] == "cosmos")
 
     def refresh_capture(self):
         diag = self.hud.capture_diagnostic

@@ -108,7 +108,7 @@ class SkinTests(unittest.TestCase):
                     for key in ('position','scale','language','view_mode','panel_open'):
                         self.assertEqual(prefs[key],data[key])
                     self.assertEqual(prefs['display']['full'],['trend'])
-                    for choice in ('forest','transparent','obsidian','ocean','cream'):
+                    for choice in ('forest','transparent','obsidian','ocean','cosmos','cream'):
                         write_preferences(path,choice,True,False,view_mode='floating')
                         self.assertTrue(json.loads(path.read_text())['ocean_default_applied'])
                         self.assertEqual(read_preferences(path)['skin'],choice)
@@ -143,6 +143,61 @@ class SkinTests(unittest.TestCase):
                 filled = sum(tide_fractions(left,count))
                 self.assertAlmostEqual((1+turtle_angle(left)/360)*count,filled)
 
+    def test_cosmos_true_aspect_and_arc_length_progress(self):
+        from PySide6.QtCore import QRectF,QLineF
+        from skin_cosmos import sky_points,lit_chain
+        def length(pts):
+            return sum(QLineF(a,b).length() for a,b in zip(pts,pts[1:]))
+        for box in (QRectF(67,25,265,54),QRectF(0,0,88,72),QRectF(0,0,410,54)):
+            for ticks,aspect in ((5,3.068),(7,3.219)):
+                points=sky_points(box,ticks)
+                self.assertEqual(len(points),ticks)
+                xs,ys=[p.x() for p in points],[p.y() for p in points]
+                self.assertAlmostEqual((max(xs)-min(xs))/(max(ys)-min(ys)),aspect)
+                self.assertTrue(all(box.contains(p) for p in points))
+                for pct in (None,0,25,50,75,94,99.5,100):
+                    path,n=lit_chain(points,pct)
+                    target=length(points)*(pct or 0)/100
+                    self.assertAlmostEqual(length(path),target)
+                    self.assertEqual(n,sum(length(points[:i])<=target+1e-8 for i in range(1,ticks+1)) if pct else 0)
+                if ticks==7:
+                    self.assertGreater(points[-2].x(),points[-1].x())
+                    self.assertLess(lit_chain(points,99)[0][-1].y(),lit_chain(points,94)[0][-1].y())
+
+    def test_cosmos_spline_flat_extrema_and_monotone_segments(self):
+        from PySide6.QtCore import QPointF
+        from skin_cosmos import slopes,spline
+        for values in ((0,0,0,0), (0,1,99,100), (90,89,5,5,4,110,0),(10,), (2,2,80,82,83)):
+            points=[QPointF(i*10,y) for i,y in enumerate(values)]
+            path,last=spline(points)
+            m=slopes(points)
+            self.assertEqual(last,m[-1])
+            for i,(a,b) in enumerate(zip(values,values[1:])):
+                if a==b:
+                    self.assertEqual(m[i:i+2],[0,0])
+                for j in range(101):
+                    f=j/100
+                    y=(1-f)**3*a+3*(1-f)**2*f*(a+m[i]*10/3)+3*(1-f)*f*f*(b-m[i+1]*10/3)+f**3*b
+                    self.assertLessEqual(min(a,b)-1e-8,y)
+                    self.assertLessEqual(y,max(a,b)+1e-8)
+
+    def test_cosmos_digit_pitch_time_and_band_contrast(self):
+        from skin_cosmos import advance,dial_arcs,CONSTELLATION_SEGMENTS
+        from transparent import contrast
+        t=hud_theme('cosmos')
+        self.assertTrue(set('0123456789~')<=set(CONSTELLATION_SEGMENTS))
+        self.assertEqual({advance(i) for i in '0123456789'},{.62})
+        self.assertEqual(advance('.'),.26)
+        for n in (5,7):
+            for pct in (0,25,50,94,100):
+                arcs=list(dial_arcs(pct,n))
+                self.assertEqual(len(arcs),n)
+                self.assertAlmostEqual(sum(1-a[2] for a in arcs),pct*n/100)
+        self.assertAlmostEqual(next(dial_arcs(100*(1-4/168),7))[2],1/6)
+        for level,color in t['quota_text'].items():
+            self.assertGreaterEqual(contrast(color,t['surface']),4.5)
+            self.assertGreaterEqual(contrast(t['quota_bar'][level],t['track']),3)
+
     def test_ocean_depth_tracks_visible_modules_and_keeps_quota_legible(self):
         from hud_model import detail_layout
         from skin_ocean import COST_INSET, depth_stops
@@ -176,7 +231,7 @@ class SkinTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(fill,t[key]),4.5, (fill,key))
 
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
-        self.assertEqual(set(SKINS), {'ocean','transparent','obsidian','frosted',
+        self.assertEqual(set(SKINS), {'ocean','cosmos','transparent','obsidian','frosted',
                                       'cream','forest','cyber','industrial','pop'})
         for key in SKINS:
             self.assertIn(key, SKINS)

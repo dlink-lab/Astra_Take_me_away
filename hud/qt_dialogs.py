@@ -45,11 +45,12 @@ from skin_art import dialog_edge
 from qt_controls import TabButton, HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
-                       display_options, quota_color, short_duration, trend_color)
+                       display_options, quota_alert_level, quota_color, short_duration, trend_color)
 from native_window import configure_hwnd
 from durable import read_snapshot
 from skins import SKINS, SKIN_GROUPS
 import skin_ocean as ocean
+import skin_cosmos as cosmos
 from ui_language import LANGUAGES
 import release
 
@@ -590,6 +591,7 @@ class QuotaGuardDialog(_ScrollableSettings):
         """ + control_styles(t))
         for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
             control.setProperty("ocean", t["shell"] == "ocean")
+            control.setProperty("cosmos", t["shell"] == "cosmos")
 
     def apply(self):
         modes = {p: m for (p, m), button in self.buttons.items() if button.isChecked()}
@@ -787,14 +789,21 @@ class DisplayDialog(_ScrollableSettings):
         dragon_row.addSpacing(10)
         dragon_row.addWidget(self.ink_label)
         dragon_row.addWidget(self.dragon_ink)
-        self.ocean_controls = []
-        first = body.count()
-        self.ocean_motion = Switch(hud, '海洋动效', lambda on: self.choose_chart('ocean_motion', on))
-        body.addLayout(setting_row('海洋动效', self.ocean_motion))
-        self.sealife_buttons = choice_row('数字样式', 'sealife_digits', [(True,'海洋生物'), (False,'简洁')])
-        for i in range(first, body.count()):
-            line = body.itemAt(i).layout()
-            self.ocean_controls.extend(line.itemAt(j).widget() for j in range(line.count()) if line.itemAt(j).widget())
+        def skin_options(motion, title, digits, digit_title):
+            first = body.count()
+            toggle = Switch(hud, title, lambda on: self.choose_chart(motion, on))
+            body.addLayout(setting_row(title, toggle))
+            buttons = choice_row('数字样式', digits, [(True,digit_title),(False,'简洁')])
+            controls = []
+            for i in range(first, body.count()):
+                line = body.itemAt(i).layout()
+                controls.extend(line.itemAt(j).widget() for j in range(line.count()) if line.itemAt(j).widget())
+            return controls, toggle, buttons
+
+        self.ocean_controls, self.ocean_motion, self.sealife_buttons = skin_options(
+            'ocean_motion','海洋动效','sealife_digits','海洋生物')
+        self.cosmos_controls, self.cosmos_motion, self.constellation_buttons = skin_options(
+            'cosmos_motion','宇宙动效','constellation_digits','星座连线')
         body = sections[2]
         body.addSpacing(4)
         heading('额度提示词', f'每档最多 {PHRASE_LIMIT} 字，留空恢复默认\n差值 = 剩余额度占比 − 剩余时间占比（百分点）')
@@ -850,11 +859,16 @@ class DisplayDialog(_ScrollableSettings):
         """ + control_styles(t))
         for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
             control.setProperty("ocean", t["shell"] == "ocean")
+            control.setProperty("cosmos", t["shell"] == "cosmos")
         self.sync_colors(t)
         for control in self.ocean_controls:
             control.setVisible(self.hud.skin == 'ocean')
+        for control in self.cosmos_controls:
+            control.setVisible(self.hud.skin == 'cosmos')
         for dot, gap in self.dots:
-            dot.setStyleSheet(f"background:{quota_color(gap, t['dark'], t.get('quota'))};border-radius:5px")
+            color = (t['quota_bar'][quota_alert_level(gap)] if self.hud.skin == 'cosmos'
+                     else quota_color(gap, t['dark'], t.get('quota')))
+            dot.setStyleSheet(f"background:{color};border-radius:5px")
         for tone, dot, _ in self.compaction_ranges:
             dot.setStyleSheet(f"background:{t[tone]};border-radius:3px")
 
@@ -956,6 +970,9 @@ class DisplayDialog(_ScrollableSettings):
             control.setVisible(style == 'dragon')
         self.dragon_motion.setEnabled(style=='dragon' and not self.hud._demo_mode)
         self.dragon_motion.setChecked(options.get('dragon_motion',True))
+        self.cosmos_motion.setChecked(options.get('cosmos_motion', True))
+        for value, button in self.constellation_buttons.items():
+            button.setChecked(options.get('constellation_digits', True) == value)
         self.ocean_motion.setChecked(options.get('ocean_motion', True))
         for value, button in self.sealife_buttons.items():
             button.setChecked(options.get('sealife_digits', True) == value)
@@ -1065,6 +1082,9 @@ class DialogActions:
         if rect is None:
             return
         theme = self._active_theme()
+        if self.skin=='cosmos' and self._scene.enabled:
+            self._scene.walk_start = time.monotonic()
+            self.update()
         menu = QMenu(self)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         menu.setStyleSheet(
@@ -1185,6 +1205,9 @@ class DialogActions:
                 action.triggered.connect(lambda checked=False, skin=key: self.set_skin(skin))
         lock = menu.addAction('解锁位置' if self.pin else '锁定位置')
         lock.triggered.connect(self.toggle_pin)
+        if theme['shell']=='cosmos':
+            lock.setIcon(cosmos.lock_icon())
+            menu.setStyleSheet(menu.styleSheet() + 'QMenu::item:selected {background:#141d30; border-left:3px solid #66c4ff;}')
         if theme['shell']=='ocean':
             lock.setIcon(ocean.anchor_icon())
             menu.setStyleSheet(menu.styleSheet() + 'QMenu::item:selected {background:#d4ebf5; border-left:3px solid #07699e;}')

@@ -1,6 +1,8 @@
 """Theme-specific painting inside the HUD's existing logical rectangles."""
 from functools import lru_cache
 import skin_ocean as ocean
+import skin_cosmos as cosmos
+from skin_scene import tint
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -9,17 +11,12 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainte
 
 def dialog_edge(theme, default=''):
     return {
+        'cosmos': 'border:1px solid rgba(157,184,219,0.32);border-radius:12px;',
         'ocean': 'border:1px solid rgba(11,111,168,0.35);border-radius:14px;',
         'pop': 'border:2px solid #161822;border-radius:10px;',
         'chamfer': 'border:1px solid #24738a;border-radius:4px;',
         'industrial': 'border:1px solid #222730;border-radius:4px;',
     }.get(theme.get('shell'), default)
-
-
-def tint(ink, alpha):
-    color = QColor(ink)
-    color.setAlpha(alpha)
-    return color
 
 
 def cut_box(rect, cut):
@@ -101,6 +98,8 @@ def shell(p, w, h, radius, t):
 def chip(p, box, t, color, *, badge=False, radius=9):
     # Fingerprint badges retain the original five solid semantic colours.
     style = t['chip_style']
+    if style == 'star_pill':
+        return cosmos.chip(p,box,color,badge=badge)
     if style == 'pebble':
         return ocean.chip(p, box, color, badge)
     fill = QColor(color) if badge else tint(color, 34)
@@ -169,6 +168,10 @@ def pixel_icon(p, kind, center, width, ink):
 def tile(p, box, t, fill, edge=None, *, slot=0):
     p.save()
     style = t['tile_style']
+    if style == 'star_glass':
+        cosmos.tile(p,box,t,fill,edge)
+        p.restore()
+        return
     if style == 'bubble_glass':
         ocean.tile(p, box, t, fill, edge, slot)
         p.restore()

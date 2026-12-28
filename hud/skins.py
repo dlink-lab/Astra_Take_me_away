@@ -10,7 +10,7 @@ from transparent import mix
 
 SKIN_GROUPS = (
     ('自动模式', ('transparent',)),
-    ('深色主题', ('obsidian', 'forest', 'cyber')),
+    ('深色主题', ('obsidian', 'forest', 'cyber', 'cosmos')),
     ('浅色主题', ('frosted', 'cream', 'industrial', 'pop', 'ocean')),
 )
 
@@ -197,6 +197,21 @@ HUD_THEMES = {
         hover_bg='#14181f', hover_alpha=16, tooltip_bg='#181c24', pixel_digits=False,
         quota=dict(abundant=('#0f5e36', '#0b4d2b'), surplus=('#246e46', '#1e633e'),
                    critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
+    ),
+    'cosmos': dict(
+        name='星图典藏', dark=True, acrylic=False, acrylic_abgr=0,
+        shell='cosmos', tile_style='star_glass', digit_style='constellation', chart_style='comet',
+        gauge_style='cosmos', chip_style='star_pill', icon_style='cosmos', numeric='sans',
+        bg='#070a12', surface='#0a0e19', surface_alpha=248, tile='#141d30', tile_alpha=232,
+        border='#9db8db', border_alpha=46, fg='#eef4ff', muted='#9bb0cc', faint='#859bb8',
+        dim='#1f2c44', accent='#66c4ff', live='#32df9c', ok='#32df9c', warn='#f2b84b',
+        danger='#ff7b89', hover_bg='#66c4ff', hover_alpha=24, tooltip_bg='#060911',
+        green='#2ed89a', series2='#f0a94b', series3='#b992ff', track='#27354f',
+        star_gold='#f5d47a', moon_ground='#242e42', moon_rim='#6b7f9e', pixel_digits=False,
+        quota_bar=dict(abundant='#22e092', surplus='#6ae0ae', normal='#8da3bf',
+                       critical='#f58291', severe='#ff5468', unknown='#7e93ad'),
+        quota_text=dict(abundant='#42eba4', surplus='#82e8bd', normal='#a8bcd6',
+                        critical='#ff99a6', severe='#ff7585', unknown='#96abc4'),
     ),
     'ocean': dict(
         name='海洋世界', dark=False, acrylic=False, acrylic_abgr=0,

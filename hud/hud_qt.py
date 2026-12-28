@@ -42,7 +42,9 @@ from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
 from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
-from skin_ocean import COST_INSET, Scene
+import skin_ocean
+import skin_cosmos
+from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
 from qt_dialogs import DialogActions, _TooltipBubble
@@ -626,7 +628,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         cost = snap['cost']
         col_width = (width - 32) / 2 - 3
         amounts = cost_buttons(cost, self.cost_scope)
-        inline_cost = self.skin == 'ocean' and self._cost_fits_row(width-32, amounts)
+        inline_cost = self.skin in ('ocean','cosmos') and self._cost_fits_row(width-32, amounts)
         if breakdown is None:
             breakdown = self._cost_detail(cost, width)
         timing = bool(snap['turn']['timing'])
@@ -641,7 +643,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._ready_sections = timing, trend, context, note_height
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
-            inline_cost=inline_cost, cost_inset=COST_INSET if self.skin == 'ocean' else 0,
+            inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
+                                                 else skin_ocean.COST_INSET if self.skin=='ocean' else 0),
+            quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
             amount_height=max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22) for _, value in amounts),
             note_height=note_height,
             breakdown_height=breakdown.height,
@@ -736,7 +740,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     # --- Theme & transparent desktop sampling ---
     def _apply_skin_palette(self):
         self._paper_shell = None
-        self._ocean = Scene() if self.skin == "ocean" else None
+        self._scene = (skin_cosmos.Scene() if self.skin == 'cosmos' else
+                       skin_ocean.Scene() if self.skin == 'ocean' else None)
+        self._expanded_cache = None
         self.transparent_body = self.skin == 'transparent'
         if self.skin != 'transparent':
             t = hud_theme(self.skin)
@@ -905,15 +911,15 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self._toast_text and time.monotonic() >= self._toast_until:
             self._toast_text = ''
             snap = self._paint_snapshot
-            if self._ocean or not (self.visible and self.app_active and snap['header']['pulse']):
+            if self._scene or not (self.visible and self.app_active and snap['header']['pulse']):
                 self._sync_pulse_timer(False)
             self.update()
-        elif not self._ocean:
+        elif not self._scene:
             # Only the status dot animates. Keep the rest of the toolbar and card still.
             self.update(self._pulse_rect())
 
     def _on_activity_tick(self):
-        scene = self._ocean
+        scene = self._scene
         if scene and not (self.composer_strip and self._display_state == 'pill'):
             if not (self.visible and self.app_active and scene.running()):
                 self._activity_timer.stop()
@@ -966,7 +972,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         else:
             self._idle_frame = None
         self._paint_snapshot = snap
-        if not self._ocean and not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')):
+        if not self._scene and not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')):
             self._activity_timer.stop()
         if self._morph_anim.state() == QVariantAnimation.Stopped and self._press_pos is None and not self._menu_open and self.selector is None:
             if target != self._display_state:
@@ -998,7 +1004,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._strip_paint_key = None
         self.update_composer_dots(False)
         toast_alive = bool(self._toast_text and time.monotonic() < self._toast_until)
-        self._sync_pulse_timer(bool(self.visible and self.app_active and ((not self._ocean and snap['header']['pulse']) or toast_alive)))
+        self._sync_pulse_timer(bool(self.visible and self.app_active and ((not self._scene and snap['header']['pulse']) or toast_alive)))
         self.update()
 
     # --- Mouse interaction ---
@@ -1353,8 +1359,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._morph_to_state('pill')
 
     def reset_account(self):
-        if self._ocean:
-            self._ocean = Scene()
+        if self._scene:
+            self._scene = type(self._scene)()
         self._idle_frame = None
         self._ready_sections = (False, False, False, 0)
         self.context_open = False
@@ -1433,8 +1439,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         with QPainter(self) as p:
             self._paint_frame(p, event)
 
-    def _paint_ocean(self, p, event, w, h, snap, theme):
-        scene = self._ocean
+    def _paint_scene(self, p, event, w, h, snap, theme):
+        scene = self._scene
         # Tick repaints only the previous overlay bounds. Never replace hit regions on a tick.
         if scene.layer is not None and event.region().subtracted(scene.region).isEmpty():
             scene.paint(p)
@@ -1469,9 +1475,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         snap = self._paint_snapshot
         theme = self._active_theme()
 
-        if self._ocean:
+        if self._scene:
             if not (self.composer_strip and self._display_state == 'pill'):
-                self._paint_ocean(p, event, w, h, snap, theme)
+                self._paint_scene(p, event, w, h, snap, theme)
                 return
             theme = hud_theme('obsidian')
 

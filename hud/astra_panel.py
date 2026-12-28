@@ -1788,3 +1788,4 @@ class ModelPanel(QDialog):
         """ + control_styles(t))
         for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
             control.setProperty("ocean", t["shell"] == "ocean")
+            control.setProperty("cosmos", t["shell"] == "cosmos")

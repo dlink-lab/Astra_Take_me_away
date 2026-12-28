@@ -1,9 +1,7 @@
 """Ocean HUD artwork. Coordinates are logical pixels; the host owns all hit regions."""
 
-import ctypes
 from functools import lru_cache
 import math
-import os
 import time
 
 from PySide6.QtCore import Qt, QRectF, QPointF as P
@@ -19,10 +17,10 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QPolygonF,
-    QRegion,
     QRadialGradient,
+    QRegion,
 )
-from skin_art import tint
+from skin_scene import LayerScene, tint
 
 TAU = math.tau
 COST_INSET = 4
@@ -1141,15 +1139,6 @@ def salted_fish(p, center, pose, phase=None, flip=1, scale=1):
     p.restore()
 
 
-def motion_allowed():
-    if os.name != 'nt':
-        return True
-    enabled = ctypes.c_int(1)
-    # SPI_GETCLIENTAREAANIMATION
-    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0)
-    return bool(enabled.value)
-
-
 def bubbles(p, w, h, distance, sway):
     p.save()
     for side in (0, 1):
@@ -1176,100 +1165,24 @@ def waiting(p, rect, ink, phase):
     p.restore()
 
 
-class Scene:
-    """One backing layer for this window, with small animated overlays on the existing timer."""
+class Scene(LayerScene):
+    motion_key = 'ocean_motion'
 
     def __init__(self):
-        self.layer = None
-        self.backdrop = None
-        self.jobs = []
-        self.region = QRegion()
-        self.enabled = False
-        self.moving = False
-        self.generating = False
+        super().__init__()
+        self.fin = self.sink = None
         self.distance = 0
-        self.last = time.monotonic()
-        self.previous = {}
-        self.reset_at = {}
-        self.fin = None
-        self.sink = None
 
-    def begin(self, options, snap, w, h, scale):
-        self.jobs.clear()
-        self.region = QRegion()
-        self.scale = scale
-        turn = snap['turn']
-        self.enabled = options.get('ocean_motion', True) and motion_allowed()
+    def scenery(self, p, w, h, t, pill, compact, layout):
         if not self.enabled:
-            self.reset_at.clear()
             self.fin = None
-        self.generating = bool(turn['active'] and not turn['first_wait'] and not turn['tool_active'])
-        self.moving = self.enabled and self.generating
-        self.speed = max(0, turn.get('speed_numeric') or 0)
-        self.advance()
-        for row in snap['quotas']:
-            period = row['window_minutes']
-            value = row['remaining_percent']
-            if value is None or row.get('pending'):
-                continue
-            old = self.previous.get(period)
-            # Follow actual snapshots only; elapsed wall time alone is not evidence of a refill.
-            remaining = row['time_left_percent']
-            if old and self.enabled:
-                old_value, old_time = old
-                new_period = (
-                    remaining is not None
-                    and old_time is not None
-                    and remaining >= 99
-                    and remaining > old_time + 1
-                )
-                if value > old_value and (value == 100 or new_period):
-                    self.reset_at[period] = self.last
-            self.previous[period] = (value, remaining)
-        size = math.ceil(w * scale), math.ceil(h * scale)
-        if self.layer is None or (self.layer.width(), self.layer.height()) != size:
-            self.layer = QPixmap(*size)
-        self.layer.setDevicePixelRatio(scale)
-        self.layer.fill(Qt.transparent)
+        self.draw_backdrop(p,w,h,t,pill,compact,depth_stops(h, layout, compact),shell)
 
     def advance(self):
         now = time.monotonic()
         if self.moving:
             self.distance += min(0.15, now - self.last) * min(40, 9 + max(10, self.speed) * 0.31)
         self.last = now
-
-    def add(self, rect, draw, until=math.inf):
-        self.jobs.append((draw, until))
-        s = self.scale
-        self.region |= QRegion(
-            QRectF(rect.x() * s, rect.y() * s, rect.width() * s, rect.height() * s).toAlignedRect()
-        )
-
-    def paint(self, p):
-        p.drawPixmap(P(), self.layer)
-        for draw, until in self.jobs:
-            draw(p, min(self.last, until))
-
-    def running(self):
-        return self.enabled and any(end > self.last for _, end in self.jobs)
-
-    def scenery(self, p, w, h, t, pill, compact, layout):
-        stops = depth_stops(h, layout, compact)
-        scale = p.deviceTransform().m11()
-        key = (w, h, scale, pill, compact, stops)
-        if pill or w * h * scale * scale > 1250000:
-            self.backdrop = None
-            shell(p, w, h, t, pill, compact, stops)
-            return
-        if self.backdrop is None or self.backdrop[0] != key:
-            image = QPixmap(math.ceil(w * scale), math.ceil(h * scale))
-            image.setDevicePixelRatio(scale)
-            image.fill(Qt.transparent)
-            with QPainter(image) as painter:
-                painter.setRenderHint(QPainter.Antialiasing)
-                shell(painter, w, h, t, pill, compact, stops)
-            self.backdrop = key, image
-        p.drawPixmap(P(), self.backdrop[1])
 
     def margins(self, p, w, h, tool):
         if self.enabled and (self.generating or tool):

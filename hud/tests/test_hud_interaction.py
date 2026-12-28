@@ -124,11 +124,94 @@ class HUDInteractionTests(unittest.TestCase):
                     self.assertEqual(len(targets), 5)
                     if reference is None:
                         reference = targets
-                    self.assertEqual(targets, reference)
+                    expected = reference.copy()
+                    if skin=='cosmos':
+                        expected['clock-0'] = reference['clock-0'].translated(0,19)
+                        expected['quota-0'] = reference['quota-0'].adjusted(0,0,0,44)
+                    self.assertEqual(targets, expected)
                 if mode != 'auto' and skin != 'transparent':
                     images.add(hash(bytes(image.constBits())))
             if mode != 'auto':
-                self.assertEqual(len(images), 8)
+                self.assertEqual(len(images), 9)
+
+    def test_cosmos_display_options_are_independent_and_reduce_motion(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('cosmos')
+        w._toast_text = ''
+        w._toast_until = 0
+        self.finish_animation()
+        with patch('skin_scene.motion_allowed',return_value=True):
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertFalse(w._scene.region.contains(w.rect().center()))
+            w.repaint()  # Flush the full draw queued by the change of state.
+            targets = list(w._hit_regions)
+            with patch.object(w,'_paint_expanded',wraps=w._paint_expanded) as paint:
+                w.repaint(w._scene.region)
+                paint.assert_not_called()
+            self.assertEqual(w._hit_regions,targets)
+            w.show_display_options()
+            d = w.display_dialog
+            QTest.mouseClick(d.tabs.button(1),Qt.LeftButton)
+            self.assertTrue(d.cosmos_motion.isVisible())
+            self.assertFalse(d.ocean_motion.isVisible())
+            self.assertTrue(d.constellation_buttons[True].isChecked())
+            QTest.mouseClick(d.constellation_buttons[False],Qt.LeftButton)
+            QTest.mouseClick(d.cosmos_motion,Qt.LeftButton)
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            prefs=read_preferences(w.preferences_path)
+            self.assertEqual(prefs['skin'],'cosmos')
+            for key in ('cosmos_motion','constellation_digits'):
+                self.assertFalse(prefs['display'][key])
+            w.set_skin('ocean')
+            self.assertTrue(d.ocean_motion.isVisible())
+            self.assertTrue(d.ocean_motion.isChecked())
+            self.assertFalse(d.cosmos_motion.isVisible())
+            w.set_skin('cosmos')
+            QTest.mouseClick(d.cosmos_motion,Qt.LeftButton)
+            d.accept()
+        with patch('skin_scene.motion_allowed',return_value=False):
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+
+    def test_cosmos_dials_hits_spectrum_and_lunar_prices(self):
+        w=self.w
+        w._init_demo_data()
+        w.cost.update(turn='$10.67',session='$1,755.37')
+        w.performance['context_window'].update(used=250648,free=7752,percent=97)
+        for lang in ('zh','en'):
+            w.set_language(lang)
+            w.set_skin('ocean')
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            baseline = w.logical_height
+            bars = {k:rect.width() for rect,k,_ in w._hit_regions if k.startswith('context-bar-')}
+            self.assertIn('context-bar-free',bars)
+            w.set_skin('cosmos')
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            self.assertEqual(w.logical_height,baseline+70)
+            self.assertEqual(bars,{k:rect.width() for rect,k,_ in w._hit_regions if k.startswith('context-bar-')})
+            rects = {key:rect for rect,key,_ in w._hit_regions}
+            self.assertEqual(rects['clock-1'].y()-rects['clock-0'].y(),82)
+            self.assertLess(rects['quota-0'].bottom(),rects['quota-1'].top())
+            self.assertEqual(rects['cost-turn'].top(),rects['anttrail'].top())
+            self.assertLess(rects['cost-session'].right(),rects['anttrail'].left())
+            for key in ('clock-0','quota-0','clock-1','quota-1','cost-turn','cost-session','anttrail'):
+                self.assertEqual(w._hit_test(rects[key].center())[0],key)
+            w.display_options['full']=['quota']
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            self.assertNotIn('quota-1',{k for _,k,_ in w._hit_regions})
+            w.display_options['full']=[]
 
     def test_ocean_controls_persist_and_keep_other_themes_unchanged(self):
         w = self.w
@@ -159,7 +242,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._toast_text = ''
         w._toast_until = 0
         snap = w.hud_snapshot()
-        with patch('skin_ocean.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
+        with patch('skin_scene.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
             for mode in ('expanded','compact','floating'):
                 w.set_view_mode(mode)
                 w.panel_open = False
@@ -173,7 +256,7 @@ class HUDInteractionTests(unittest.TestCase):
                     self.assertTrue(w._activity_timer.isActive(), (mode,first,tool))
                     regions = list(w._hit_regions)
                     with patch.object(w, '_paint_expanded', wraps=w._paint_expanded) as full:
-                        w.repaint(w._ocean.region)
+                        w.repaint(w._scene.region)
                         full.assert_not_called()
                     self.assertEqual(w._hit_regions, regions)
             w.display_options['ocean_motion'] = False
@@ -205,38 +288,38 @@ class HUDInteractionTests(unittest.TestCase):
         w._toast_text = ''
         w._toast_until = 0
         self.finish_animation()
-        with patch('skin_ocean.motion_allowed', return_value=True):
+        with patch('skin_scene.motion_allowed', return_value=True):
             w._apply_demo_state('calibrated')
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
             w._apply_demo_state('running')
             w.grab()
             self.assertTrue(w._activity_timer.isActive())
-            self.assertFalse(w._ocean.region.contains(w.rect().center()))
+            self.assertFalse(w._scene.region.contains(w.rect().center()))
             before = list(w._hit_regions)
             with patch.object(w,'update') as update:
                 w._on_activity_tick()
-                update.assert_called_once_with(w._ocean.region)
+                update.assert_called_once_with(w._scene.region)
             self.assertEqual(before,w._hit_regions)
             w._apply_demo_state('low_quota')
             w.grab()
             w.windows[0]['remaining_percent'] = 100
             w.draw()
             w.grab()
-            start = w._ocean.reset_at[300]
+            start = w._scene.reset_at[300]
             self.assertTrue(w._activity_timer.isActive())
             w.grab()
-            self.assertEqual(w._ocean.reset_at[300],start)
+            self.assertEqual(w._scene.reset_at[300],start)
             w.display_options['ocean_motion'] = False
             w._apply_demo_state('running')
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
         w.display_options['ocean_motion'] = True
-        with patch('skin_ocean.motion_allowed', return_value=False):
+        with patch('skin_scene.motion_allowed', return_value=False):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
         w.set_skin('forest')
-        self.assertIsNone(w._ocean)
+        self.assertIsNone(w._scene)
 
     def test_tide_and_quota_are_independent_and_refill_once(self):
         w = self.w
@@ -245,7 +328,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._toast_text = ''
         w._toast_until = 0
         now = time.time()
-        with patch('skin_ocean.motion_allowed',return_value=True):
+        with patch('skin_scene.motion_allowed',return_value=True):
             w.windows = [dict(window_minutes=300,remaining_percent=23,resets_at=now+3600)]
             w.draw()
             self.finish_animation()
@@ -256,14 +339,14 @@ class HUDInteractionTests(unittest.TestCase):
             w.windows[0]['remaining_percent']=96
             w.draw()
             w.grab()
-            self.assertNotIn(300,w._ocean.reset_at)
+            self.assertNotIn(300,w._scene.reset_at)
             w.windows[0].update(remaining_percent=99,resets_at=now+5*3600)
             w.draw()
             w.grab()
-            stamp = w._ocean.reset_at[300]
+            stamp = w._scene.reset_at[300]
             w.grab()
-            self.assertEqual(stamp,w._ocean.reset_at[300])
-            w._ocean.reset_at[300] = time.monotonic()-1
+            self.assertEqual(stamp,w._scene.reset_at[300])
+            w._scene.reset_at[300] = time.monotonic()-1
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
             w.windows[0].update(remaining_percent=None,resets_at=None,pending=True)

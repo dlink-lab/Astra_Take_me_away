@@ -323,7 +323,7 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits'):
+    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits'):
         if raw.get(key) is False:
             options[key] = False
     if isinstance(raw.get('dragon_ink'), str) and re.fullmatch('#[0-9a-fA-F]{6}', raw['dragon_ink']):
@@ -945,7 +945,8 @@ class DetailLayout:
 
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
                   amount_height=18, inline_cost=False, cost_inset=0, note_height=0, breakdown_height=0, context_open=False, has_context=False,
-                  metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0):
+                  metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0,
+                  quota_row_height=QUOTA_ROW_HEIGHT):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
     selected = [k for k in DISPLAY_GROUPS['full'] if k not in hidden and available.get(k, True)]
@@ -969,7 +970,7 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     extra = CONTEXT_EXTRA + context_rows * CONTEXT_ROW if context_open else 0
     context = section('context', CONTEXT_HEIGHT + extra, 11)
     quota_title = section('quota', 22, 18 if context.height else 21)
-    quotas = section('quota', QUOTA_ROW_HEIGHT * quota_count if quota_count else 22)
+    quotas = section('quota', quota_row_height * quota_count if quota_count else 22)
     # Transfer space from the footer to the top of the entire cost block, including hit targets.
     inset = cost_inset if 'cost' in shown else 0
     cost_title = section('cost', amount_height if inline_cost else 19, inset + (0 if quotas.height else 10))
