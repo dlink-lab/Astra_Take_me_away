@@ -5,10 +5,11 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayout, QLabel,
                                QPushButton, QSizePolicy, QToolButton, QToolTip)
 from transparent import contrast
+import skin_ocean as ocean
 
 
 def control_radius(t, default=6):
-    return {'step': 0, 'cut': 2, 'rect': 1, 'stamp': 1, 'sticker': 5}.get(t['chip_style'], default)
+    return {'pebble': 12, 'step': 0, 'cut': 2, 'rect': 1, 'stamp': 1, 'sticker': 5}.get(t['chip_style'], default)
 
 
 def button_ink(color):
@@ -47,7 +48,10 @@ class ThemeCheckBox(QCheckBox):
             p.setPen(QPen(QColor(color), 1))
             p.setBrush(QColor(color) if self.isChecked() else Qt.NoBrush)
             radius = control_radius(t, 3)
-            p.drawRoundedRect(QRectF(2, cy-7, 14, 14), radius, radius)
+            if t['shell']=='ocean' and not self.isChecked():
+                ocean.bubble(p,9,cy,7)
+            else:
+                p.drawRoundedRect(QRectF(2, cy-7, 14, 14), radius, radius)
             if self.isChecked():
                 p.setPen(QPen(QColor(button_ink(color)), 1.8, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(QPointF(5, cy), QPointF(8, cy+3))
@@ -98,6 +102,16 @@ class Summary(QLabel):
             p.drawText(self.rect(), Qt.AlignVCenter, text)
 
 
+class TabButton(QPushButton):
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.property('ocean') and self.isChecked():
+            with QPainter(self) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                p.strokePath(ocean.wave(self.width(), 1.1, 21).translated(0,self.height()-2.4),
+                             ocean.stroke(ocean.BLUE,1.8))
+
+
 class HelpDot(QToolButton):
     def __init__(self, text, title='说明'):
         super().__init__()
@@ -109,6 +123,14 @@ class HelpDot(QToolButton):
         self.setCursor(Qt.WhatsThisCursor)
         self.setFixedSize(18, 18)
         self.clicked.connect(self.show_help)
+
+    def paintEvent(self,event):
+        if self.property('ocean'):
+            with QPainter(self) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                ocean.drop(p,QPointF(9,9),18,ocean.BLUE,'?')
+            return
+        super().paintEvent(event)
 
     def explain(self, ui, text):
         self.setProperty('uiToolTip', text)
@@ -154,8 +176,11 @@ class Switch(QAbstractButton):
                 p.setPen(QPen(QColor(t['accent']), 1))
                 p.drawRoundedRect(QRectF(1, 3, 38, 22), radius+2, radius+2)
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(t['accent'] if self.isChecked() else t['dim']))
+            p.setBrush(QColor(t['accent'] if self.isChecked() else t['track'] if t['shell']=='ocean' else t['dim']))
             p.drawRoundedRect(QRectF(3, 5, 34, 18), radius, radius)
+            if t['shell']=='ocean':
+                ocean.lifebuoy(p,QPointF(28 if self.isChecked() else 12,14),15)
+                return
             p.setPen(QPen(QColor(0, 0, 0, 46), 1))
             p.setBrush(QColor(button_ink(t['accent']) if self.isChecked() else '#ffffff'))
             p.drawRoundedRect(QRectF(21 if self.isChecked() else 5, 7, 14, 14), radius, radius)
@@ -174,6 +199,16 @@ def setting_row(title, control, help_text=''):
 
 def control_styles(t):
     radius = control_radius(t)
+    extra = ''
+    if t['shell']=='ocean':
+        extra = '''
+        QDialog, QWidget#shell {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dcf4ff,stop:0.10 #f2fafd,stop:1 #f2fafd);}
+        QPushButton {border-color:rgba(11,111,168,0.35);}
+        QPushButton#segment:checked {background:#d4ebf5;}
+        QPushButton#tab:checked {border-bottom-color:transparent;}
+        QPushButton#bubbleStep {border-radius:14px;background:#def3fc;border:1px solid #88bed4;}
+        QPushButton#primary:pressed, QPushButton#done:pressed, QPushButton#save:pressed {background:#064c79;}
+        '''
     c = QColor(t['accent'])
     ink = button_ink(t['accent'])
     tint = f'rgba({c.red()},{c.green()},{c.blue()},0.14)'
@@ -210,4 +245,4 @@ def control_styles(t):
         QPushButton#link:disabled, QPushButton#segment:disabled, QPushButton#limit:disabled {{
             color:{t['faint']};border-color:{t['dim']};background:transparent;}}
         QPushButton#segment:checked:disabled {{color:{t['muted']};background:{tint};border-color:{t['muted']};}}
-    """
+    """ + extra

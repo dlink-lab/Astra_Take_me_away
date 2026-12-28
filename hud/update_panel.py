@@ -190,6 +190,8 @@ class Settings(QDialog):
             QProgressBar {{border:0;background:{t['dim']};border-radius:3px}}
             QProgressBar::chunk {{background:{t['accent']};border-radius:3px}}
         """ + control_styles(t))
+        for control in self.findChildren(HelpDot):
+            control.setProperty("ocean", t["shell"] == "ocean")
 
     def refresh_capture(self):
         diag = self.hud.capture_diagnostic

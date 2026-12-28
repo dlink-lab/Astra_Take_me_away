@@ -323,8 +323,9 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    if raw.get('dragon_motion') is False:
-        options['dragon_motion'] = False
+    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits'):
+        if raw.get(key) is False:
+            options[key] = False
     if isinstance(raw.get('dragon_ink'), str) and re.fullmatch('#[0-9a-fA-F]{6}', raw['dragon_ink']):
         options['dragon_ink'] = raw['dragon_ink'].lower()
     phrases = raw.get('phrases')

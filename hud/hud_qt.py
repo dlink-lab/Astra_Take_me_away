@@ -42,6 +42,7 @@ from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
 from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import SKINS, hud_theme
+from skin_ocean import Scene
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
 from qt_dialogs import DialogActions, _TooltipBubble
@@ -318,7 +319,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._expanded_cache = None
         self._idle_frame = None
         self._ready_sections = (False, False, False, 0)
-        QApplication.styleHints().colorSchemeChanged.connect(self._system_scheme_changed)
         self._apply_skin_palette()
         self._sync_size_immediate()
         self.hide()
@@ -732,20 +732,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._morph_to_state('pill')
 
     # --- Theme & transparent desktop sampling ---
-    def _system_scheme_changed(self, scheme):
-        if self.skin == 'system' and not self.closed:
-            self._apply_skin_palette(scheme)
-            self._refresh_acrylic()
-            self.update()
-
-    def _apply_skin_palette(self, scheme=None):
+    def _apply_skin_palette(self):
         self._paper_shell = None
+        self._ocean = Scene() if self.skin == "ocean" else None
         self.transparent_body = self.skin == 'transparent'
         if self.skin != 'transparent':
-            if scheme is None:
-                scheme = QApplication.styleHints().colorScheme()
-            dark = None if scheme == Qt.ColorScheme.Unknown else scheme == Qt.ColorScheme.Dark
-            t = hud_theme(self.skin, dark=dark)
+            t = hud_theme(self.skin)
             self.themes = {name: dict(t) for name in ('header', 'speed', 'usage', 'quota')}
             self.sample_valid = False
             self.sample_count = 0
@@ -763,8 +755,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.guard_dialog.apply_theme()
 
     def _active_theme(self):
-        if self.skin == 'system':
-            return self.themes['header']
         base = hud_theme(self.skin)
         if self.skin == 'transparent':
             inline = self.composer_strip and self._display_state == 'pill'
@@ -913,14 +903,22 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self._toast_text and time.monotonic() >= self._toast_until:
             self._toast_text = ''
             snap = self._paint_snapshot
-            if not (self.visible and self.app_active and snap['header']['pulse']):
+            if self._ocean or not (self.visible and self.app_active and snap['header']['pulse']):
                 self._sync_pulse_timer(False)
             self.update()
-        else:
+        elif not self._ocean:
             # Only the status dot animates. Keep the rest of the toolbar and card still.
             self.update(self._pulse_rect())
 
     def _on_activity_tick(self):
+        scene = self._ocean
+        if scene and not (self.composer_strip and self._display_state == 'pill'):
+            if not (self.visible and self.app_active and scene.running()):
+                self._activity_timer.stop()
+                return
+            scene.advance()
+            self.update(scene.region)
+            return
         turn = self._paint_snapshot['turn']
         if not (self.visible and self.app_active and self._activity_box and (turn.get('tool_active') or turn.get('first_wait') or turn.get('output_state'))):
             self._activity_timer.stop()
@@ -966,7 +964,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         else:
             self._idle_frame = None
         self._paint_snapshot = snap
-        if not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')):
+        if not self._ocean and not (snap['turn'].get('tool_active') or snap['turn'].get('first_wait') or snap['turn'].get('output_state')):
             self._activity_timer.stop()
         if self._morph_anim.state() == QVariantAnimation.Stopped and self._press_pos is None and not self._menu_open and self.selector is None:
             if target != self._display_state:
@@ -998,7 +996,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._strip_paint_key = None
         self.update_composer_dots(False)
         toast_alive = bool(self._toast_text and time.monotonic() < self._toast_until)
-        self._sync_pulse_timer(bool(self.visible and self.app_active and (snap['header']['pulse'] or toast_alive)))
+        self._sync_pulse_timer(bool(self.visible and self.app_active and ((not self._ocean and snap['header']['pulse']) or toast_alive)))
         self.update()
 
     # --- Mouse interaction ---
@@ -1353,6 +1351,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._morph_to_state('pill')
 
     def reset_account(self):
+        if self._ocean:
+            self._ocean = Scene()
         self._idle_frame = None
         self._ready_sections = (False, False, False, 0)
         self.context_open = False
@@ -1431,6 +1431,32 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         with QPainter(self) as p:
             self._paint_frame(p, event)
 
+    def _paint_ocean(self, p, event, w, h, snap, theme):
+        scene = self._ocean
+        # Tick repaints only the previous overlay bounds. Never replace hit regions on a tick.
+        if scene.layer is not None and event.region().subtracted(scene.region).isEmpty():
+            scene.paint(p)
+            return
+        scene.begin(self.display_options, snap, w, h, p.deviceTransform().m11())
+        self._hit_regions.clear()
+        self._compaction_rect = self._activity_box = None
+        with QPainter(scene.layer) as layer:
+            layer.setRenderHints(p.renderHints())
+            if self._display_state == 'pill' or h < 72:
+                self._paint_pill(layer, w, h, snap, theme)
+            elif self._display_state == 'compact':
+                self._paint_compact(layer, w, h, snap, theme)
+            else:
+                self._paint_expanded(layer, w, h, snap, theme)
+        scene.paint(p)
+        if scene.running() and self.visible and self.app_active:
+            if self._activity_timer.interval() != 66:
+                self._activity_timer.setInterval(66)
+            if not self._activity_timer.isActive():
+                self._activity_timer.start()
+        else:
+            self._activity_timer.stop()
+
     def _paint_frame(self, p, event):
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.TextAntialiasing, True)
@@ -1440,6 +1466,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         h = QWidget.height(self) / scale
         snap = self._paint_snapshot
         theme = self._active_theme()
+
+        if self._ocean:
+            if not (self.composer_strip and self._display_state == 'pill'):
+                self._paint_ocean(p, event, w, h, snap, theme)
+                return
+            theme = hud_theme('obsidian')
 
         # A clipped pulse must preserve all existing interaction regions.
         if (self._hit_regions and not self._toast_text and not (self.composer_strip and self._display_state == 'pill')

@@ -1,5 +1,6 @@
 """Theme-specific painting inside the HUD's existing logical rectangles."""
 from functools import lru_cache
+import skin_ocean as ocean
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -8,6 +9,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainte
 
 def dialog_edge(theme, default=''):
     return {
+        'ocean': 'border:1px solid rgba(11,111,168,0.35);border-radius:14px;',
         'pop': 'border:2px solid #161822;border-radius:10px;',
         'chamfer': 'border:1px solid #24738a;border-radius:4px;',
         'industrial': 'border:1px solid #222730;border-radius:4px;',
@@ -99,6 +101,8 @@ def shell(p, w, h, radius, t):
 def chip(p, box, t, color, *, badge=False, radius=9):
     # Fingerprint badges retain the original five solid semantic colours.
     style = t['chip_style']
+    if style == 'pebble':
+        return ocean.chip(p, box, color, badge)
     fill = QColor(color) if badge else tint(color, 34)
     rect = QRectF(box)
     p.save()
@@ -165,6 +169,10 @@ def pixel_icon(p, kind, center, width, ink):
 def tile(p, box, t, fill, edge=None, *, slot=0):
     p.save()
     style = t['tile_style']
+    if style == 'bubble_glass':
+        ocean.tile(p, box, t, fill, edge)
+        p.restore()
+        return
     r = {'frost':7, 'keycap':4, 'sticker':7, 'pixel_well':3}.get(style,9)
     rect = QRectF(box)
     p.setBrush(fill)
@@ -212,6 +220,7 @@ def tile(p, box, t, fill, edge=None, *, slot=0):
 FAMILIES = {
     'serif_lining': ['Cambria','Georgia'], 'serif': ['Georgia','Cambria'], 'heavy': ['Segoe UI Black','Arial Black'],
     'din': ['Bahnschrift','Consolas'],
+    'rounded': ['Segoe UI Variable Display'],
     'pixel': ['Consolas'], 'seven_seg': ['Consolas'],
 }
 

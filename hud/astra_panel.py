@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
 from skin_art import dialog_edge
-from qt_controls import ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
+from qt_controls import TabButton, ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
 from routing import DURABLE, AMBIGUOUS_HOST
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
@@ -36,7 +36,7 @@ def label(text='', name='note', wrap=False):
 
 
 def button(text, action, name=''):
-    item = QPushButton(text)
+    item = TabButton(text) if name == "tab" else QPushButton(text)
     item.setObjectName(name)
     item.setCursor(Qt.PointingHandCursor)
     item.setAutoDefault(False)
@@ -1786,3 +1786,5 @@ class ModelPanel(QDialog):
             QProgressBar {{background:{edge}; border:none; border-radius:3px;}}
             QProgressBar::chunk {{background:{accent}; border-radius:3px;}}
         """ + control_styles(t))
+        for control in (*self.findChildren(HelpDot), *self.findChildren(TabButton)):
+            control.setProperty("ocean", t["shell"] == "ocean")

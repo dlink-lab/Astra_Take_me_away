@@ -44,14 +44,14 @@
 
 ### 界面预览
 
-右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换，或右键 → **外观主题** 选择 7 款主题与 2 种自动模式。以下均为演示数据。
+右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换，或右键 → **外观主题** 选择 8 款主题或自适应反色。以下均为演示数据。
 
 ![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
 
 <details>
-<summary>查看七款主题对比</summary>
+<summary>查看八款主题对比 · 新增海洋世界</summary>
 
-![曜石琉璃、森林像素、霓虹战术、凝霜浅雾、奶油暖纸、精密工业、波普贴纸](docs/images/astra-themes-zh.png)
+![曜石琉璃、森林像素、霓虹战术、凝霜浅雾、奶油暖纸、精密工业、波普贴纸、海洋世界](docs/images/astra-themes-zh.png)
 
 </details>
 
@@ -128,14 +128,14 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 ### UI Preview
 
-Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or right-click → **Theme** for seven themes and two automatic modes. All screenshots below display demo data.
+Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or right-click → **Theme** for eight themes or adaptive contrast. All screenshots below display demo data.
 
 ![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
 
 <details>
-<summary>Compare all seven themes</summary>
+<summary>Compare all eight themes, including Ocean</summary>
 
-![Obsidian, Forest Pixel, Cyber HUD, Frost, Cream Paper, Industrial and Pop Sticker](docs/images/astra-themes-en.png)
+![Obsidian, Forest Pixel, Cyber HUD, Frost, Cream Paper, Industrial, Pop Sticker and Ocean](docs/images/astra-themes-en.png)
 
 </details>
 

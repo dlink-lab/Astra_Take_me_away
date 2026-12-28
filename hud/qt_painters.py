@@ -29,8 +29,9 @@ from hud_model import short_duration, speed_label, trend_bounds
 from hud_model import CONTEXT_ROW, TOP_COLORS, context_rows, context_segments, context_tooltip, trend_color
 from hud_model import HUD_NAME, cost_buttons
 from pixel import GLYPHS, digit_cells
-from skins import SKINS
+from skins import SKINS, hud_theme
 import skin_art
+import skin_ocean as ocean
 import release
 
 WRAPPED_TEXT = Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWrapAnywhere
@@ -106,6 +107,18 @@ class HUDPainting:
         p.setPen(QColor(theme['fg'] if industrial else theme['accent']))
 
     def _draw_status_dot(self, p: QPainter, cx: float, cy: float, color_hex: str, pulse: bool):
+        if self.skin == 'ocean':
+            def dot(painter, now):
+                painter.save()
+                y = cy + (1.5*math.sin(now*3) if pulse and self._ocean.enabled else 0)
+                ocean.disk(painter, cx, y, 4.1, color_hex)
+                ocean.disk(painter, cx-1.2, y-1.3, 1.45, 'white')
+                painter.restore()
+            if pulse and self._ocean.moving:
+                self._ocean.add(QRectF(cx-6,cy-7,12,14), dot)
+            else:
+                dot(p, 0)
+            return
         base = QColor(color_hex)
         if pulse:
             wave = 0.5 + 0.5 * math.sin(self._pulse_phase)
@@ -158,6 +171,8 @@ class HUDPainting:
         return cur_x
 
     def _draw_icon(self, p: QPainter, kind: str, rect: QRectF, color: QColor, theme):
+        if theme['icon_style'] == 'ocean':
+            return ocean.icon(p, kind, rect.center(), 17, theme['accent'])
         cx, cy = rect.center().x(), rect.center().y()
         p.save()
         if theme['icon_style'] == 'pixel':
@@ -189,6 +204,12 @@ class HUDPainting:
         p.restore()
 
     def _draw_card_shell(self, p: QPainter, w: float, h: float, radius: float, theme: dict):
+        if theme['shell'] == 'ocean':
+            pill = radius == h/2
+            ocean.shell(p, w, h, theme, pill, self._display_state=='compact')
+            if not pill:
+                self._ocean.margins(p, w, h, self._paint_snapshot['turn']['tool_active'])
+            return
         if theme['shell'] != 'paper' or radius != 16:
             skin_art.shell(p, w, h, radius, theme)
             return
@@ -231,7 +252,10 @@ class HUDPainting:
         return start_x
 
     def _draw_resize_grips(self, p: QPainter, w: float, h: float, theme: dict):
+        sea = theme['shell']=='ocean'
         if self.pin:
+            if sea:
+                ocean.icon(p,'anchor',QPointF(w-10,h-11),14)
             return
         if self._display_state == 'expanded':
             for edge, y in (('top', 0), ('bottom', h-10)):
@@ -240,7 +264,10 @@ class HUDPainting:
                 self._hit_regions.append((rect, tag, '上下拖动调整显示模块 · 双击显示全部已选模块'))
                 active = self._hover_target == tag
                 ink = _qcolor(theme['accent'] if active else theme['muted'], 230 if active else 95)
-                self._draw_rounded_box(p, QRectF(w/2-17, y+4, 34, 2.5), 1.25, ink)
+                if sea:
+                    p.strokePath(ocean.wave(34,1.4,17).translated(w/2-17,y+5),ocean.stroke(theme['accent'],1.45))
+                else:
+                    self._draw_rounded_box(p, QRectF(w/2-17, y+4, 34, 2.5), 1.25, ink)
         # 热区从第一帧就覆盖可见圆角，角标仍向内缩，避免首个鼠标事件落空。
         for corner, rect in (('nw', QRectF(0, 0, 24, 22)), ('se', QRectF(w-24, h-22, 24, 22))):
             tag = 'resize-' + corner
@@ -256,7 +283,10 @@ class HUDPainting:
                 p.translate(w, h)
                 p.scale(-1, -1)
             for end in (10.5, 14.5):
-                p.drawLine(QPointF(end, 9), QPointF(9, end))
+                if sea:
+                    p.drawArc(QRectF(3,3,2*end-9,2*end-9),-70*16,50*16)
+                else:
+                    p.drawLine(QPointF(end, 9), QPointF(9, end))
             p.restore()
 
     def _draw_feedback_banner(self, p: QPainter, w: float, y: float, snap: dict, theme: dict):
@@ -309,19 +339,31 @@ class HUDPainting:
         widest = max(fm.horizontalAdvance(self.ui(t)) for t in ('模型不一致', '疑似不一致', '模型存疑'))
         return math.ceil(widest) + (4 if narrow else 5)
 
-    def _paint_small_probe(self, p, badge, left, cy, narrow=False):
+    def _paint_small_probe(self, p, badge, left, cy, narrow=False, *, inline=False):
         text, color, dark = badge
         p.save()
         p.setFont(self._font(9 if narrow else 11, bold=True))
         width = self._badge_width(narrow)
         rect = QRectF(left, cy-8.5, width, 17)
-        skin_art.chip(p, rect, self._active_theme(), color, badge=True, radius=5)
+        theme = self._active_theme()
+        if inline and theme['shell']=='ocean':
+            theme = hud_theme('obsidian')
+        skin_art.chip(p, rect, theme, color, badge=True, radius=5)
         p.setPen(QColor('#ffffff' if dark else '#15191e'))
         p.drawText(rect, Qt.AlignCenter, text)
         p.restore()
         return rect.right()
 
     def _paint_update_notice(self, p, rect):
+        if self.skin == 'ocean' and not (self.composer_strip and self._display_state=='pill'):
+            def bottle(painter,now):
+                ocean.icon(painter,'bottle',rect.center(),19,phase=now)
+            if self._ocean.moving:
+                self._ocean.add(rect.adjusted(-2,-2,2,2),bottle)
+            else:
+                bottle(p,0)
+            self._hit_regions.append((rect,'update-notice',f"发现新版本 v{self.update_available['version']} · 点击查看"))
+            return
         # 图标与点击区域分开，保留易点的热区，不增加浮窗尺寸。
         p.save()
         p.translate(rect.center())
@@ -372,13 +414,17 @@ class HUDPainting:
 
     def _paint_speed_marker(self, p, x, y, size, theme, turn, ink):
         # 字号和数字坐标只取决于数值。波浪号、扳手共用左侧的固定方格。
-        if turn.get('tool_active'):
+        if theme['shell']=='ocean' and (turn.get('tool_active') or turn.get('output_state')):
+            self._paint_activity(p,x,y,size,theme,turn)
+        elif turn.get('tool_active'):
             self._paint_wrench(p, x, y, size, theme)
         elif turn.get('output_state'):
             self._paint_output(p, x, y, size, theme, turn['output_state'])
         elif turn.get('dragon') and self.display_options.get('wait_style','dragon') == 'dragon':
             self._paint_dragon(p, QRectF(x,y-size/2,size,size),theme,turn['dragon'])
         elif turn['speed_value'].startswith('~'):
+            if theme['shell']=='ocean':
+                return ocean.icon(p,'crest',QPointF(x+size/2,y),size,ink)
             if theme['icon_style'] == 'pixel':
                 skin_art.pixel_icon(p, 'tilde', QPointF(x+size/2, y), size, ink)
                 return
@@ -395,7 +441,8 @@ class HUDPainting:
     def _paint_dragon(self, p, box, theme, mood):
         """绘制同一张圆脸，只切换眼口、手势和头顶符号。小图保留轮廓和眼神。"""
         tiny = box.width() < 30
-        animate = self.display_options.get('dragon_motion', True) and mood not in ('cheer', 'surprise')
+        animate = (self.display_options.get('dragon_motion', True) and mood not in ('cheer', 'surprise')
+                   and (theme['shell']!='ocean' or self._ocean.enabled))
         t = time.monotonic() if animate else 0
         ink = QColor(self.display_options.get('dragon_ink', '#28243d'))
         mark = QColor(trend_color(self.display_options, theme, 'ring_color'))
@@ -510,6 +557,26 @@ class HUDPainting:
         p.restore()
 
     def _paint_activity(self, p, x, y, size, theme, turn):
+        if theme['shell']=='ocean':
+            scene = self._ocean
+            box = QRectF(x,y-size/2,size,size)
+            style = self.display_options.get('wait_style','dragon')
+            if turn.get('first_wait') and style == 'timer':
+                return
+            def paint(painter,now):
+                if turn.get('tool_active'):
+                    ocean.icon(painter,'crab',box.center(),size,trend_color(self.display_options,theme,'wrench_color'),now)
+                elif turn.get('output_state'):
+                    self._paint_output(painter,x,y,size,theme,turn['output_state'])
+                elif style=='ring':
+                    ocean.waiting(painter,box,trend_color(self.display_options, theme, 'ring_color'),now)
+                else:
+                    self._paint_dragon(painter,box,theme,turn.get('dragon') or 'think')
+            if scene.enabled and not (turn.get('first_wait') and style=='dragon' and not self.display_options.get('dragon_motion',True)):
+                scene.add(box.adjusted(-2,-2,2,2),paint)
+            else:
+                paint(p,0)
+            return
         if turn.get('output_state'):
             self._paint_output(p, x, y, size, theme, turn['output_state'])
             return
@@ -551,7 +618,7 @@ class HUDPainting:
         p.translate(x, y-size/2)
         p.scale(size/18, size/18)
         color = trend_color(self.display_options, theme, 'render_color')
-        phase = time.monotonic() % 1.2 / 1.2
+        phase = 0 if theme["shell"]=="ocean" and not self._ocean.enabled else time.monotonic() % 1.2 / 1.2
         if state == 'render':
             p.setPen(QPen(QColor(color), 1.8, Qt.SolidLine, Qt.RoundCap))
             p.drawLine(QPointF(2, 4), QPointF(15, 4))
@@ -656,13 +723,14 @@ class HUDPainting:
         speed_width = metrics.horizontalAdvance(speed)
         x = left
         if badge:
-            self._paint_small_probe(p, badge, 1, h/2, narrow)
+            self._paint_small_probe(p, badge, 1, h/2, narrow, inline=True)
         if speed:
             if icon:
+                inline_theme = hud_theme('obsidian') if self.skin=='ocean' else self._active_theme()
                 if turn.get('first_wait'):
-                    self._paint_activity(p, x-icon, h/2, icon, self._active_theme(), turn)
+                    self._paint_activity(p, x-icon, h/2, icon, inline_theme, turn)
                 else:
-                    self._paint_speed_marker(p,x-icon,h/2,icon-1,self._active_theme(),turn,primary)
+                    self._paint_speed_marker(p,x-icon,h/2,icon-1,inline_theme,turn,primary)
             if turn:
                 self._hit_regions.append((QRectF(x-icon,0,speed_width+icon,h),'expand-pill',self._rate_tip(turn)))
             p.drawText(QPointF(x, (h+metrics.ascent()-metrics.descent())/2), speed)
@@ -816,7 +884,9 @@ class HUDPainting:
             ink = theme['muted'] if active else theme['fg']
             left, sx = 37, 118
             self._paint_speed_marker(p, 14, 55, 20, theme, snap['turn'], ink)
-            if skin_art.use_segments(theme, speed):
+            if theme['shell']=='ocean' and self.display_options.get('sealife_digits', True):
+                ocean.draw_number(p,QRectF(left,41,sx-left-4,27),speed,ink,right=True)
+            elif skin_art.use_segments(theme, speed):
                 skin_art.seven_segment(p, QRectF(left, 42, sx-left-4, 26), speed, ink, right=True)
             elif theme.get('pixel_digits'):
                 step = min(4.2, (sx-left-4) / max(1, digit_cells(speed)))
@@ -866,6 +936,9 @@ class HUDPainting:
             p.setFont(self._font(12, medium=urgent, mono=True, family=theme['numeric']))
             qw = QFontMetricsF(p.font()).horizontalAdvance(qtxt) + (12.0 if urgent else 2.0)
             qrect = QRectF(w - 16.0 - qw, bottom_y, qw, 20.0)
+            if theme['shell']=='ocean':
+                qcol = theme['quota_text'][lq['alert_level']]
+                ocean.salted_fish(p,QPointF(qrect.left()-10,qrect.center().y()),lq['alert_level'],scale=.64)
             if urgent:
                 self._draw_rounded_box(p, qrect, 6.0, _qcolor(qcol, 34))
             p.setPen(QColor(qcol))
@@ -917,7 +990,9 @@ class HUDPainting:
                 target = QRectF(x+title_width+2, y+4.5, 18, 18)
                 self._compaction_rect = target
                 # 常态不画点，警示出现时保持百分比原位。
-                if level != 'muted':
+                if theme['shell']=='ocean':
+                    ocean.drop(p,target.center(),18,theme[level],str(min(compactions,99)) if compactions<100 else '+')
+                elif level != 'muted':
                     self._draw_compaction_dot(p, target.center(), theme[level])
                 self._hit_regions.append((target, 'context-compaction', tip))
             pct = ctx['percent']
@@ -951,7 +1026,9 @@ class HUDPainting:
                 if key == 'rest':
                     active |= any(self._hover_target == 'context-part-'+r[0] for r in rows[len(TOP_COLORS):-1])
                 bar = QRectF(cursor, y+26, stop-cursor, 10)
-                p.fillRect(bar, QColor(tint))
+                if theme['shell']=='ocean' and key=='rest':
+                    tint='#9fd0e6'
+                p.fillRect(bar, _qcolor(tint,120) if key=="free" and theme["shell"]=="ocean" else QColor(tint))
                 if active:
                     p.fillRect(bar, _qcolor('#ffffff', 43))
                     p.setPen(QPen(QColor(theme['fg']), 1.2))
@@ -960,6 +1037,8 @@ class HUDPainting:
                 cursor = stop
             p.restore()
             p.setPen(QColor(theme['muted']))
+            if theme['shell']=='ocean':
+                ocean.aquarium(p,QRectF(x,y+23,width,14),pct/100,theme['accent'])
             record = f'压缩 {compactions} 次' if status else '压缩记录待更新'
             text = f"剩余 {compact_tokens(ctx['free'])}  ·  {record}"
             text = self.ui(text)
@@ -970,8 +1049,13 @@ class HUDPainting:
                 end = x + QFontMetricsF(p.font()).horizontalAdvance(text)
                 self._hit_regions.append((QRectF(end-length, y+40, length, 18), 'context-count', status[1]))
             self._link(p, theme, self._font(12))
-            p.drawText(QRectF(x+width-72, y+40, 72, 18), Qt.AlignRight | Qt.AlignVCenter,
-                       self.ui('收起  ▴' if expanded else '查看构成  ▾'))
+            caption = self.ui('收起  ▴' if expanded else '查看构成  ▾')
+            link_box = QRectF(x+width-72, y+40, 72, 18)
+            if theme['shell']=='ocean':
+                caption=caption.rstrip(' ▴▾')
+                ocean.minnow(p,link_box.right()-5,link_box.center().y(),9,theme['accent'],-90 if expanded else 90)
+                link_box.adjust(0,0,-12,0)
+            p.drawText(link_box,Qt.AlignRight | Qt.AlignVCenter,caption)
             if expanded:
                 p.setPen(QPen(border, 1))
                 p.drawLine(QPointF(x, y+62), QPointF(x+width, y+62))
@@ -995,7 +1079,10 @@ class HUDPainting:
                     group = 'rest' if idx >= len(TOP_COLORS) and key != 'free' else key
                     if self._hover_target in (action, 'context-bar-'+group):
                         self._draw_rounded_box(p, region, 4, _qcolor(tint, 46))
-                    self._draw_rounded_box(p, QRectF(x, pos+5, 8, 8), 2, QColor(tint))
+                    if theme['shell']=='ocean':
+                        ocean.drop(p,QPointF(x+4,pos+9),10,tint)
+                    else:
+                        self._draw_rounded_box(p, QRectF(x, pos+5, 8, 8), 2, QColor(tint))
                     p.setFont(self._font(12))
                     p.setPen(QColor(theme['fg']))
                     p.drawText(QRectF(x+15, pos, 120, CONTEXT_ROW), Qt.AlignVCenter, self.ui(title))
@@ -1101,7 +1188,7 @@ class HUDPainting:
             floor, ceiling = min(floor, rates[-1]), max(ceiling, rates[-1])
         left = box.left() + 11
         right = box.right() - 11
-        top, bottom = box.top() + 25, box.bottom() - 8
+        top, bottom = box.top() + (36 if theme['shell']=='ocean' else 25), box.bottom() - 8
         step = (right - left) / max(1, len(samples) - 1)
         first_x = left if len(samples) > 1 else (left + right)/2
         # 常驻仅显示轮数和峰值。悬停时显示所选轮的完整信息，纵轴与坐标不变。
@@ -1153,7 +1240,11 @@ class HUDPainting:
             fraction = (item['rate'] - floor) / (ceiling - floor)
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
-        skin_art.plot(p, runs, selected, top, bottom, line_color, theme)
+        if theme['shell']=='ocean':
+            result=ocean.wave_chart(p,runs,top,bottom,line_color,theme,selected,hovering,len(samples)-1)
+            self._ocean.track_fin(p,result)
+        else:
+            skin_art.plot(p, runs, selected, top, bottom, line_color, theme)
         p.restore()
 
     # --- State 3: Expanded Frosted-Glass Detail HUD ---
@@ -1260,7 +1351,15 @@ class HUDPainting:
         else:
             p.setPen(QColor(theme['fg'] if signal in ('match', 'likely_match') else ink))
         p.drawText(badge, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(title, Qt.ElideRight, label_w-4))
-        self._paint_match_lamp(p, QPointF(lamp_x, bar.center().y()+1), signal, theme)
+        center = QPointF(lamp_x, bar.center().y()+1)
+        if theme['shell']=='ocean':
+            if same_target and self._ocean.enabled:
+                self._ocean.add(QRectF(lamp_x-16,center.y()-17,32,32),
+                                lambda painter,now:ocean.angler(painter,center,signal,ink,now))
+            else:
+                ocean.angler(p,center,signal,ink)
+        else:
+            self._paint_match_lamp(p, center, signal, theme)
         signal_tip = '当前对话暂无新版三组抽检结果。旧版记录只在历史中显示。'
         if testing:
             signal_tip = f'{running.reason}中 · 并发 {PROBE_COUNT} 组，可在抽检设置中停止本次。'
@@ -1299,6 +1398,10 @@ class HUDPainting:
                    QFontMetricsF(p.font()).elidedText(info, Qt.ElideRight, caption_rect.width()))
         link = self.ui('数字指纹 ›')
         self._link(p, theme, self._fit_font(link, probe_box.width(), 12, medium=True))
+        if theme['shell']=='ocean':
+            link=link.rstrip(' ›')
+            ocean.minnow(p,probe_box.center().x()+QFontMetricsF(p.font()).horizontalAdvance(link)/2+5,probe_box.center().y(),9,theme['accent'])
+            probe_box=probe_box.translated(-4,0)
         p.drawText(probe_box, Qt.AlignCenter, link)
 
     def _paint_speed(self, p, w, snap, theme, layout, pad):
@@ -1359,6 +1462,9 @@ class HUDPainting:
             p.setPen(QColor(theme['fg']))
             p.setFont(self._fit_font(turn['wait_text'],pad+128-wait_left,38 if timer else 30,bold=True,mono=True, family=theme['numeric']))
             p.drawText(QRectF(wait_left,y,pad+128-wait_left,45),Qt.AlignVCenter | Qt.AlignLeft,turn['wait_text'])
+        elif theme['shell']=='ocean' and self.display_options.get('sealife_digits', True):
+            box = QRectF(digits_left,y,digits_width,37)
+            ocean.draw_number(p,box,speed,ink,scene=self._ocean)
         elif skin_art.use_segments(theme, speed):
             skin_art.seven_segment(p, QRectF(digits_left, y, digits_width, 36), speed, ink)
         elif theme.get('pixel_digits'):
@@ -1452,7 +1558,9 @@ class HUDPainting:
         hover = self._hover_target == 'quota-guard'
         if hover:
             self._draw_rounded_box(p, rect, 6, _qcolor(color, 40))
-        if theme['icon_style'] == 'pixel':
+        if theme['shell']=='ocean':
+            ocean.lifebuoy(p,QPointF(rect.left()+13,rect.center().y()),16)
+        elif theme['icon_style'] == 'pixel':
             skin_art.pixel_icon(p, 'shield', QPointF(rect.left()+13, rect.top()+10), 16, color)
         else:
             p.save()
@@ -1505,9 +1613,12 @@ class HUDPainting:
                 y = layout.quotas.top + QUOTA_ROW_HEIGHT * i
                 box = QRectF(pad+3, y+3, 38, 38)
                 segments = 5 if q.get('window_minutes') == 300 else 7
-                self._paint_reset_clock(p, box, q.get('time_left_percent'), q.get('clock_text', '—'), theme, segments)
+                sea = theme['shell']=='ocean'
+                if not sea:
+                    self._paint_reset_clock(p, box, q.get('time_left_percent'), q.get('clock_text', '—'), theme, segments)
                 unit = {300: '1 小时', 10080: '1 天'}.get(q.get('window_minutes'), '周期的 1/7')
-                clock_tip = f"{q['label']} · 圆环每格 {unit}"
+                label = '每束阳光' if sea else '圆环每格'
+                clock_tip = f"{q['label']} · {label} {unit}"
                 if q['time_left_percent'] is not None:
                     period_seconds = q['window_minutes'] * 60
                     elapsed_seconds = round(period_seconds * (100 - q['time_left_percent']) / 100)
@@ -1517,7 +1628,7 @@ class HUDPainting:
                 self._hit_regions.append((box, f'clock-{i}', clock_tip))
                 left = pad + 51
                 gap = q['pace_gap']
-                qcolor = quota_color(gap, theme['dark'], theme.get('quota'))
+                qcolor = theme['quota_text'][q['alert_level']] if sea else quota_color(gap, theme['dark'], theme.get('quota'))
                 tip = f"额度{q['remaining_text']} · 每格为总额度的 1/{segments}"
                 if q['pending']:
                     tip = '等待 Codex 写入该周期的新额度。刷新只重读本机日志，不会请求服务器。'
@@ -1574,7 +1685,13 @@ class HUDPainting:
                 track_y = y + 24
                 track_w = w - pad - left
                 p.save()
-                skin_art.quota_bar(p, left, track_y, track_w, q['remaining_percent'], qcolor, segments, theme)
+                if sea:
+                    remaining = q['remaining_percent']
+                    ocean.channel(p,left,track_y,track_w,remaining,theme['quota_bar'][q['alert_level']],segments,theme)
+                    fish = None if remaining is None else QPointF(left+max(6,min(track_w-13,track_w*remaining/100)),track_y+3.5)
+                    self._ocean.meter(p,box,theme,q,segments,fish)
+                else:
+                    skin_art.quota_bar(p, left, track_y, track_w, q['remaining_percent'], qcolor, segments, theme)
                 self._hit_regions.append((QRectF(left, y+1, track_w, 33), f'quota-{i}', tip))
                 p.restore()
 
@@ -1591,6 +1708,11 @@ class HUDPainting:
             p.restore()
             return
         p.translate(rect.center())
+        if theme['shell']=='ocean':
+            p.setPen(ocean.stroke('#267f67',1))
+            p.setBrush(QColor('#a4dca8'))
+            p.drawEllipse(QRectF(-15,-4,30,11))
+            p.scale(.72,.72)
         p.setPen(QPen(ink, 2 if theme['icon_style']=='bold' else 1.25, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         # 俯视小蚂蚁，六足与触角沿身体两侧镜像。
         for side in (-1, 1):
@@ -1621,7 +1743,14 @@ class HUDPainting:
                 self._draw_rounded_box(p, rect, 4, _qcolor(theme['accent'], 24))
             p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
             p.setPen(QColor(theme['accent'] if selected or self._hover_target == action else theme['fg']))
-            p.drawText(rect.adjusted(4, 0, -4, 0), WRAPPED_TEXT, label)
+            if theme['shell']=='ocean':
+                ocean.icon(p,'coin',QPointF(rect.left()+8,rect.top()+9),10)
+                label=label.lstrip('▸▾▴▶▼ ')
+                p.setFont(self._fit_font(label,rect.width()-20,13,medium=True,family=theme['numeric']))
+                rect_text=rect.adjusted(16,0,-4,0)
+            else:
+                rect_text=rect.adjusted(4,0,-4,0)
+            p.drawText(rect_text, WRAPPED_TEXT, label)
             self._hit_regions.append((rect, action, '收起费用明细' if selected else '展开费用明细'))
         if breakdown.height:
             line_y = layout.detail_top + 3

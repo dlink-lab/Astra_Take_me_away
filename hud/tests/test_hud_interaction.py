@@ -125,10 +125,87 @@ class HUDInteractionTests(unittest.TestCase):
                     if reference is None:
                         reference = targets
                     self.assertEqual(targets, reference)
-                if mode != 'auto' and skin not in ('system', 'transparent'):
+                if mode != 'auto' and skin != 'transparent':
                     images.add(hash(bytes(image.constBits())))
             if mode != 'auto':
-                self.assertEqual(len(images), 7)
+                self.assertEqual(len(images), 8)
+
+    def test_ocean_controls_persist_and_keep_other_themes_unchanged(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('ocean')
+        w.show_display_options()
+        dlg = w.display_dialog
+        QTest.mouseClick(dlg.tabs.button(1),Qt.LeftButton)
+        self.assertTrue(dlg.ocean_motion.isVisible())
+        self.assertTrue(dlg.sealife_buttons[True].isChecked())
+        QTest.mouseClick(dlg.sealife_buttons[False],Qt.LeftButton)
+        QTest.mouseClick(dlg.ocean_motion,Qt.LeftButton)
+        prefs = read_preferences(w.preferences_path)
+        self.assertFalse(prefs['display']['sealife_digits'])
+        self.assertFalse(prefs['display']['ocean_motion'])
+        w.set_skin('obsidian')
+        self.assertFalse(dlg.ocean_motion.isVisible())
+        w.set_skin('ocean')
+        self.assertFalse(dlg.ocean_motion.isChecked())
+        self.assertTrue(dlg.sealife_buttons[False].isChecked())
+        dlg.accept()
+
+    def test_ocean_animation_is_local_and_respects_motion_and_quota_reset(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('ocean')
+        w._toast_text = ''
+        w._toast_until = 0
+        self.finish_animation()
+        with patch('skin_ocean.motion_allowed', return_value=True):
+            w._apply_demo_state('calibrated')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertTrue(w._activity_timer.isActive())
+            self.assertFalse(w._ocean.region.contains(w.rect().center()))
+            before = list(w._hit_regions)
+            with patch.object(w,'update') as update:
+                w._on_activity_tick()
+                update.assert_called_once_with(w._ocean.region)
+            self.assertEqual(before,w._hit_regions)
+            w._apply_demo_state('low_quota')
+            w.grab()
+            w.windows[0]['remaining_percent'] = 100
+            w.draw()
+            w.grab()
+            start = w._ocean.reset_at[300]
+            self.assertTrue(w._activity_timer.isActive())
+            w.grab()
+            self.assertEqual(w._ocean.reset_at[300],start)
+            w.display_options['ocean_motion'] = False
+            w._apply_demo_state('running')
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+        w.display_options['ocean_motion'] = True
+        with patch('skin_ocean.motion_allowed', return_value=False):
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+        w.set_skin('forest')
+        self.assertIsNone(w._ocean)
+
+    def test_aquarium_preserves_context_hits_and_accurate_readings(self):
+        w = self.w
+        w._init_demo_data()
+        expected = None
+        for theme in ('obsidian','ocean'):
+            w.set_skin(theme)
+            w.context_open=True
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            hits={key:(rect.width(),tip) for rect,key,tip in w._hit_regions if key.startswith('context-bar-')}
+            self.assertIn('context-bar-free',hits)
+            if expected is not None:
+                self.assertEqual(expected,hits)
+            expected=hits
 
     def test_grouped_theme_picker_and_native_inline_type(self):
         from skins import SKINS, SKIN_GROUPS
@@ -1614,32 +1691,30 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertIn('系统提示', w._tooltip._text)
                 self.assertIn('66.00%', w._tooltip._text)
 
-    def test_fresh_expanded_panel_follows_system_until_manually_overridden(self):
+    def test_fresh_expanded_panel_uses_fixed_skin_and_live_theme_changes(self):
         w = self.w
-        self.assertEqual((w.view_mode, w._display_state, w.skin), ('expanded','expanded','system'))
+        self.assertEqual((w.view_mode, w._display_state, w.skin), ('expanded','expanded','obsidian'))
         w._set_hover(False, force=True)
         w._commit_hover_collapse()
         self.finish_animation()
         self.assertEqual(w._display_state, 'expanded')
         self.assertTrue(any(key == 'collapse' and tip == '收起到小浮窗' for _,key,tip in w._hit_regions))
         w.show_settings()
-        self.assertEqual(w.settings_dialog.theme.currentData(), 'system')
+        self.assertEqual(w.settings_dialog.theme.currentData(), 'obsidian')
         w.show_model_watch()
         from skins import hud_theme
-        for scheme, name in ((Qt.ColorScheme.Light,'frosted'),(Qt.ColorScheme.Dark,'obsidian')):
+        for name in ('frosted','obsidian','ocean'):
             theme = hud_theme(name)
-            w._system_scheme_changed(scheme)
+            w.set_skin(name)
             self.assertEqual(w._active_theme()['bg'], theme['bg'])
             self.assertEqual(w._watch_dialog.palette_data['surface'], theme['surface'])
             self.assertIn(theme['surface'], w.settings_dialog.styleSheet())
         w.set_skin('forest')
-        w._system_scheme_changed(Qt.ColorScheme.Light)
         self.assertEqual(w._active_theme()['bg'], '#1b3128')
         self.assertEqual(read_preferences(w.preferences_path)['skin'], 'forest')
         self.assertEqual(w.settings_dialog.theme.currentData(), 'forest')
         w.set_skin('system')
-        w._system_scheme_changed(Qt.ColorScheme.Dark)
-        self.assertEqual(read_preferences(w.preferences_path)['skin'], 'system')
+        self.assertEqual(read_preferences(w.preferences_path)['skin'], 'forest')
         w._trigger_action('collapse')
         self.finish_animation()
         self.assertEqual(w._display_state, 'pill')

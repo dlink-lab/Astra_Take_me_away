@@ -1,7 +1,6 @@
 """Local appearance preferences, modern HUD glass themes, and speed motion."""
 import json
 import math
-import os
 from pathlib import Path
 
 from local_io import write_json_atomic
@@ -10,12 +9,12 @@ from sizing import normalize_scale
 from transparent import mix
 
 SKIN_GROUPS = (
-    ('自动模式', ('system', 'transparent')),
+    ('自动模式', ('transparent',)),
     ('深色主题', ('obsidian', 'forest', 'cyber')),
-    ('浅色主题', ('frosted', 'cream', 'industrial', 'pop')),
+    ('浅色主题', ('frosted', 'cream', 'industrial', 'pop', 'ocean')),
 )
 
-DEFAULT_SKIN = 'system'
+DEFAULT_SKIN = 'obsidian'
 DEFAULT_VIEW_MODE = 'expanded'
 
 VIEW_MODE_KEYS = ('auto', 'floating', 'compact', 'expanded')
@@ -197,6 +196,21 @@ HUD_THEMES = {
         quota=dict(abundant=('#0f5e36', '#0b4d2b'), surplus=('#246e46', '#1e633e'),
                    critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
     ),
+    'ocean': dict(
+        name='海洋世界', dark=False, acrylic=False, acrylic_abgr=0,
+        shell='ocean', tile_style='bubble_glass', digit_style='sealife', chart_style='wave',
+        gauge_style='ocean', chip_style='pebble', icon_style='ocean', numeric='rounded',
+        bg='#e3f2f9', surface='#f2fafd', surface_alpha=255, tile='#d4ebf5', tile_alpha=235,
+        border='#0d2a3f', border_alpha=45, fg='#0d2a3f', muted='#36576d', faint='#476377', dim='#b5d7e7',
+        accent='#07699e', live='#0c714a', ok='#0c714a', warn='#825100', danger='#b8312f',
+        green='#14825b', series2='#ce5023', series3='#7d4fc0', track='#cfe6f0',
+        hover_bg='#0b6fa8', hover_alpha=18, tooltip_bg='#0d2a3f', pixel_digits=False,
+        sun='#b66a02', sun_disk='#fff1bf', bubble='#57b7de', sand='#f2deb5',
+        quota_bar=dict(abundant='#08764a', surplus='#328763', normal='#617c90',
+                       critical='#c45160', severe='#c91723', unknown='#647889'),
+        quota_text=dict(abundant='#0c6844', surplus='#226f55', normal='#4a6678',
+                        critical='#ab3e49', severe='#b91420', unknown='#526b7c'),
+    ),
     'pop': dict(
         chip_style='sticker', icon_style='bold', numeric='sans',
         name='波普贴纸', dark=False, acrylic=False, acrylic_abgr=0,
@@ -213,33 +227,11 @@ HUD_THEMES = {
     ),
 }
 
-SKINS = {key: '跟随系统' if key == 'system' else HUD_THEMES[key]['name']
-         for _, keys in SKIN_GROUPS for key in keys}
+SKINS = {key: HUD_THEMES[key]['name'] for _, keys in SKIN_GROUPS for key in keys}
 
 
-def system_dark_mode():
-    """Tk 和无法识别配色的 Qt 使用 Windows 应用主题。"""
-    if os.name == 'nt':
-        import winreg
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                                r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as key:
-                return winreg.QueryValueEx(key, 'AppsUseLightTheme')[0] == 0
-        except OSError:
-            pass
-    return True
-
-
-def hud_theme(skin, *, dark=None):
-    """Return full theme token dictionary for the requested skin."""
-    if skin in HUD_THEMES:
-        return dict(HUD_THEMES[skin])
-    if dark is None:
-        dark = system_dark_mode()
-    # 系统仅决定明暗，不强制纯黑白，也不启用亚克力。
-    theme = dict(HUD_THEMES['obsidian' if dark else 'frosted'])
-    theme.update(name=SKINS['system'], surface_alpha=255, acrylic=False)
-    return theme
+def hud_theme(skin):
+    return dict(HUD_THEMES.get(skin, HUD_THEMES[DEFAULT_SKIN]))
 
 
 def fixed_palette(skin):
@@ -273,7 +265,7 @@ def read_preferences(path):
         # Respect the old light/dark choice independently of Windows. Persist on next save.
         skin = value.get('skin')
         if isinstance(skin, str):
-            skin = {'sumi': 'obsidian', 'celadon': 'frosted'}.get(skin, skin)
+            skin = {'system': DEFAULT_SKIN, 'sumi': 'obsidian', 'celadon': 'frosted'}.get(skin, skin)
             if skin in SKINS:
                 result['skin'] = skin
         result['scale'] = normalize_scale(value.get('scale', 1.0))

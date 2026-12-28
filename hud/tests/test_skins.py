@@ -55,7 +55,7 @@ class SkinTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'ui-settings.json'
             prefs = read_preferences(path)
-            self.assertEqual((prefs['view_mode'], prefs['skin']), ('expanded','system'))
+            self.assertEqual((prefs['view_mode'], prefs['skin']), ('expanded','obsidian'))
             self.assertFalse(prefs['minimal'] or prefs['compact'] or prefs['pin'])
             for mode in ('auto','compact','expanded','floating'):
                 write_preferences(path, 'transparent', mode in ('auto','floating'), mode=='compact', view_mode=mode)
@@ -64,22 +64,20 @@ class SkinTests(unittest.TestCase):
             path.write_text('{"minimal":true}')
             self.assertEqual(read_preferences(path)['view_mode'], 'auto')
 
-    def test_system_palettes_are_opaque_and_do_not_change_manual_themes(self):
-        for dark, source in ((True,'obsidian'),(False,'frosted')):
-            with patch('skins.system_dark_mode', return_value=dark):
-                theme = hud_theme('system')
-                base = hud_theme(source)
-                for key in ('bg','surface','fg','tile','green','accent','track'):
-                    self.assertEqual(theme[key], base[key])
-                self.assertTrue(theme['surface_alpha']==255 and not theme['acrylic'])
-                self.assertEqual(hud_theme('obsidian')['bg'], '#15171b')
-                self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
+    def test_removed_system_skin_never_changes_the_language_selection(self):
+        self.assertNotIn('system', SKINS)
+        self.assertEqual(hud_theme('system'),hud_theme('obsidian'))
+        self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
+        with tempfile.TemporaryDirectory() as folder:
+            f=Path(folder)/'settings.json'
+            f.write_text('{"skin":"system","language":"en"}')
+            self.assertEqual(read_preferences(f)['language'],'en')
 
     def test_retired_skins_migrate_without_losing_layout_or_custom_colors(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder)/'ui-settings.json'
             for old, expected in [('sumi','obsidian'), ('celadon','frosted'),
-                                  ('system','system'), ('transparent','transparent')]:
+                                  ('system','obsidian'), ('transparent','transparent')]:
                 data = dict(skin=old, view_mode='floating', panel_open=False, scale=1.25,
                             position=[25,50], position_locked=True, language='en',
                             display=dict(trend_color='#9972ff'))
@@ -91,6 +89,24 @@ class SkinTests(unittest.TestCase):
                 self.assertTrue(saved['pin'])
                 self.assertEqual(saved['display']['trend_color'], '#9972ff')
 
+    def test_ocean_data_colors_sun_progress_and_digit_pitch(self):
+        from skin_ocean import advance, ray_fractions, SEALIFE_GLYPHS
+        from transparent import contrast
+        from hud_model import quota_alert_level
+        t = hud_theme('ocean')
+        self.assertEqual(len({advance(str(n)) for n in range(10)}),1)
+        self.assertEqual(len({SEALIFE_GLYPHS[str(n)] for n in range(10)}),10)
+        for n in (5,7):
+            for percent in (0, 12.5, 50, 93, 100):
+                rays = ray_fractions(percent,n)
+                self.assertEqual(len(rays),n)
+                self.assertAlmostEqual(sum(rays),percent*n/100)
+            self.assertAlmostEqual(ray_fractions(100*(1-4/(24*7)),7)[0],5/6)
+        for gap,level in ((31,'abundant'), (30,'surplus'), (10,'normal'), (-11,'critical'), (-31,'severe')):
+            self.assertEqual(quota_alert_level(gap),level)
+            self.assertGreaterEqual(contrast(t['quota_text'][level], t['bg']),4.5)
+            self.assertGreaterEqual(contrast(t['quota_bar'][level], t['track']),3)
+
     def test_sticker_contrast_on_every_card(self):
         from transparent import contrast
         t = hud_theme('pop')
@@ -101,7 +117,7 @@ class SkinTests(unittest.TestCase):
                 self.assertGreaterEqual(contrast(fill,t[key]),4.5, (fill,key))
 
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
-        self.assertEqual(set(SKINS), {'system','transparent','obsidian','frosted',
+        self.assertEqual(set(SKINS), {'ocean','transparent','obsidian','frosted',
                                       'cream','forest','cyber','industrial','pop'})
         for key in SKINS:
             self.assertIn(key, SKINS)

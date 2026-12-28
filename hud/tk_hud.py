@@ -311,8 +311,6 @@ class Widget(RuntimeEngine):
     def tick(self):
         if self.closed:
             return
-        if self.skin == 'system' and hud_theme(self.skin)['bg'] != self.themes['header']['bg']:
-            self.apply_skin()
         self.tick_update(self.root.geometry())
         self.root.after(1000, self.tick)
 
