@@ -1,7 +1,7 @@
 """Deep Cosmos — star atlas artwork in Qt logical coordinates."""
 
 from functools import lru_cache
-from math import atan2, cos, degrees, hypot, pi, radians, sin, tau
+from math import cos, hypot, pi, radians, sin, tau
 from random import Random
 import math
 
@@ -23,9 +23,9 @@ from skin_scene import LayerScene, tint
 
 ROW_HEIGHT = 82
 COST_INSET = 4
-SILVER = '#cfe2ff'
-ICE = '#66c4ff'
-GOLD = '#f5d47a'
+SILVER = '#9cb0cc'
+ICE = '#7a99bd'
+GOLD = '#b9a681'
 SKY = '#070b15'
 
 
@@ -84,50 +84,84 @@ def tile(p, box, t, fill, edge):
     p.setPen(stroke(edge or tint(t['border'], 46), 1))
     p.drawRoundedRect(box, 10, 10)
     for pt in (box.topRight() + P(-4, 4), box.bottomLeft() + P(4, -4)):
-        star(p, pt, 3, tint(SILVER, 186))
+        star(p, pt, 3, tint(SILVER, 115))
+
+
+def crater(p, x, y, r):
+    # A raised lip catches the light on the far edge, with a recessed shadow below.
+    p.save()
+    p.translate(x, y)
+    p.scale(r, r * 0.31)
+    p.setPen(Qt.NoPen)
+    for center, rx, ry, color in (
+        (P(0.03, 0.06), 1.19, 1.05, '#202b40'),
+        (P(-0.04, -0.08), 1.04, 1.0, '#50607a'),
+        (P(0, -0.03), 0.88, 0.78, '#131c2e'),
+        (P(0.09, 0.16), 0.73, 0.54, '#233049'),
+    ):
+        p.setBrush(QColor(color))
+        p.drawEllipse(center, rx, ry)
+    p.restore()
 
 
 def lunar_surface(p, w, h, top, t, compact):
     path = QPainterPath(P(0, top))
-    path.quadTo(w * 0.49, top - (9 if compact else 15), w, top)
-    p.strokePath(path, stroke(tint('#bad6f5', 95), 1.4))
+    path.quadTo(w * 0.49, top - (9 if compact else 21), w, top)
+    p.strokePath(path, stroke(tint('#a3bddf', 94), 2))
     path.lineTo(w, h)
     path.lineTo(0, h)
     path.closeSubpath()
-    g = QLinearGradient(0, top - 10, 0, h)
-    g.setColorAt(0, QColor('#334158'))
-    g.setColorAt(0.46, QColor(t['moon_ground']))
-    g.setColorAt(1, QColor('#161d2b'))
+    g = QLinearGradient(0, top - 12, 0, top + 33)
+    g.setColorAt(0, QColor('#35445d'))
+    g.setColorAt(0.52, QColor(t['moon_ground']))
+    g.setColorAt(1, QColor('#151e30'))
     p.fillPath(path, g)
     if compact:
         return
+
     p.save()
     p.setClipPath(path, Qt.IntersectClip)
-    for x, y, r in ((0.15, h - 6, 14), (0.72, h - 9, 10), (0.92, h - 4, 7)):
-        p.setPen(stroke(tint(t['moon_rim'], 100), 0.9))
-        p.setBrush(QColor('#141d2e'))
-        p.drawEllipse(P(x * w, y), r, r * 0.29)
-        p.setPen(Qt.NoPen)
-        p.setBrush(tint(SILVER, 26))
-        p.drawEllipse(P(x * w + 1, y + 1), r * 0.76, r * 0.17)
-    for i in range(5):
-        p.setBrush(tint('#060d20', 136))
-        p.drawEllipse(P(w - 17 - i * 5, h - 12 + (i % 2) * 2), 1.55, 0.88)
+    p.setPen(Qt.NoPen)
+    # Tones stay behind the prices. Terrain sits in the strip below the price row.
+    for left, dy, rx in ((0, -1, 66), (w * 0.67, 4, 79), (w, -4, 40)):
+        p.setBrush(tint('#0c1225', 76))
+        p.drawEllipse(P(left, h + dy), rx, 8)
+    for x, dy, r in ((0.089, 9, 5), (0.25, 6, 17), (0.72, 7, 6), (0.95, 10, 4)):
+        crater(p, w * x, h - dy, r)
     p.restore()
-    # Keep flags and crystal in the unoccupied strip below both click targets.
-    for x, d in ((0.30, -1), (0.82, 1)):
+    if h - top > 36:
+        return  # Expanded cost details need a clean background.
+    crater(p, w * 0.71, top - 7, 13)
+    for x, y, tilt in ((w * 0.30, top - 5, -10), (w - 20, top + 1, 12)):
         p.save()
-        p.translate(w * x, h - 2)
-        p.rotate(d * 10)
-        p.setPen(stroke(t['moon_rim'], 0.95))
-        line(p, 0, 0, 0, -10)
-        p.setBrush(QColor('#667894'))
-        p.drawPolygon(QPolygonF([P(0, -10), P(7, -9), P(6.5, -5), P(0, -6)]))
+        p.translate(x, y)
+        p.rotate(tilt)
+        p.setPen(stroke('#111b2b', 1.4))
+        line(p, 0, 1, 0, -17)
+        p.setPen(stroke('#637899', 0.65))
+        line(p, -0.45, 0, -0.45, -17)
+        flag = QPainterPath(P(0, -16))
+        flag.cubicTo(3, -15, 5, -18, 10, -16.5)
+        flag.lineTo(10, -11)
+        flag.cubicTo(5, -12.5, 3, -9, 0, -10.5)
+        p.fillPath(flag, QColor('#63748d'))
         p.restore()
-    p.setPen(stroke(SILVER, 0.65))
-    p.setBrush(QColor('#818cf8'))
-    x = w * 0.60
-    p.drawPolygon(QPolygonF([P(x, h - 11), P(x + 3, h - 6), P(x, h - 4), P(x - 3, h - 6)]))
+    p.save()
+    p.setPen(Qt.NoPen)
+    for i in range(5):
+        x = w - 66 - 8 * i
+        y = h - 12 + 0.9 * i + 1.4 * (i % 2)
+        for dx, dy in ((-1.25, 0), (0, -0.7), (1.25, 0)):
+            p.setBrush(tint('#10192b', 185))
+            p.drawEllipse(P(x + dx, y + dy), 0.65, 0.87)
+    p.translate(w - 81, top + 6)
+    p.setBrush(QColor('#46547b'))
+    p.drawEllipse(P(0, 4), 5.5, 1.3)
+    p.setBrush(QColor('#6d76a4'))
+    p.drawPolygon(QPolygonF([P(-4, 2), P(-2, -2), P(1, -4), P(4, 1), P(2, 4), P(-2, 4)]))
+    p.setBrush(QColor('#a3acd3'))
+    p.drawPolygon(QPolygonF([P(-2, -2), P(1, -4), P(0, 1), P(-3, 2)]))
+    p.restore()
 
 
 def shell(p, w, h, t, pill, compact, stops):
@@ -161,7 +195,7 @@ def shell(p, w, h, t, pill, compact, stops):
             disk(p, P(x, y), rng.uniform(0.6, 1.15), tint(color, alpha))
         if not compact:
             for i, k in enumerate((0.12, 0.36, 0.60, 0.86)):
-                star(p, P(8 if i % 2 else w - 8, 38 + (stars_bottom - 38) * k), 3, tint(SILVER, 183))
+                star(p, P(8 if i % 2 else w - 8, 38 + (stars_bottom - 38) * k), 3, tint(SILVER, 135))
         lunar_surface(p, w, h, cost_top, t, compact or h - cost_top < 16)
     p.strokePath(path, stroke(tint(ICE if pill else t['border'], 85 if pill else 55), 1))
     p.restore()
@@ -253,8 +287,8 @@ def draw_number(p, rect, text, ink, right=False):
     p.translate(origin, rect.center().y() - h / 2)
     for ch in text:
         lines, stars = glyph(ch, h)
-        p.strokePath(lines, stroke(SILVER if ink == '#eef4ff' else ink, max(1.5, h * 0.032)))
-        p.fillPath(stars, QColor('#ffffff' if ink == '#eef4ff' else ink))
+        p.strokePath(lines, stroke(tint(ink, 210), max(1.5, h * 0.032)))
+        p.fillPath(stars, QColor(ink))
         p.translate(advance(ch) * h, 0)
     p.restore()
 
@@ -264,15 +298,9 @@ def slopes(points):
     if len(points) < 2:
         return [0.0] * len(points)
     sec = [(b.y() - a.y()) / (b.x() - a.x()) for a, b in zip(points, points[1:])]
-    m = [sec[0]] + [0.0 if a * b <= 0 else (a + b) / 2 for a, b in zip(sec, sec[1:])] + [sec[-1]]
-    for i, d in enumerate(sec):
-        if d == 0:
-            m[i] = m[i + 1] = 0
-            continue
-        length = hypot(m[i] / d, m[i + 1] / d)
-        if length > 3:
-            m[i] *= 3 / length
-            m[i + 1] *= 3 / length
+    # Each turn has the same x spacing. The harmonic mean eases into plateaus
+    # without overshooting or pulling the slow side of a corner towards a steep neighbour.
+    m = [sec[0]] + [0.0 if a * b <= 0 else 2 * a * b / (a + b) for a, b in zip(sec, sec[1:])] + [sec[-1]]
     return m
 
 
@@ -299,56 +327,34 @@ def reticle(p, center, r, color):
 
 def comet_plot(p, runs, box, ink, t, selected, hovering, latest):
     p.save()
-    p.setPen(stroke(tint('#94a3b8', 24), 0.8))
-    x, y, w, h = box.getRect()
-    for i in range(9):
-        line(p, x + i * w / 8, y, x + i * w / 8, y + h)
-    for i in range(5):
-        line(p, x, y + i * h / 4, x + w, y + i * h / 4)
-    peak = min((pair for run in runs for pair in run), key=lambda pair: pair[1].y(), default=None)
-    fill = QLinearGradient(0, y, 0, y + h)
-    fill.setColorAt(0, tint(ink, 68))
-    fill.setColorAt(1, tint(ink, 0))
+    mid = box.center().y()
+    p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
+    line(p, box.left(), mid, box.right(), mid)
     for run in runs:
         dots = [pt for _, pt in run]
-        path, slope = spline(dots)
+        end = dots[-1]
+        newest = run[-1][0] == latest
         if len(dots) > 1:
-            area = QPainterPath(path)
-            area.lineTo(dots[-1].x(), y + h)
-            area.lineTo(dots[0].x(), y + h)
-            area.closeSubpath()
-            p.fillPath(area, fill)
-            p.strokePath(path, stroke(ink, 2.2))
-        for idx, pt in run:
-            disk(p, pt, 2.4, ink)
-            if hovering and idx == selected:
-                reticle(p, pt, 5.6, t['fg'])
-        if run[-1][0] == latest:
-            end = dots[-1]
-            if len(dots) > 1:
-                p.save()
-                p.setClipRect(box.adjusted(-3, -4, 4, 4), Qt.IntersectClip)
-                p.translate(end)
-                p.rotate(degrees(atan2(slope, 1.0)))
-                length = 48 if slope < 0 else 16 if slope > 0 else 28
-                length = min(length, hypot(end.x() - dots[0].x(), end.y() - dots[0].y()))
-                tail = QLinearGradient(0, 0, -length, 0)
-                tail.setColorAt(0, tint('#dbfff8', 215))
+            path, slope = spline(dots)
+            p.strokePath(path, stroke(tint(ink, 40), 5.2))
+            p.strokePath(path, stroke(ink, 2.05))
+            if newest:
+                # Fade along the measured path, including through the last turn of a sharp dip.
+                length = 46 if slope < -0.03 else 16 if slope > 0.03 else 27
+                tail = QLinearGradient(end, end - P(min(length, end.x() - dots[0].x()), 0))
+                tail.setColorAt(0, tint('#c3efe8', 175))
                 tail.setColorAt(1, tint(ink, 0))
-                p.setBrush(tail)
-                p.setPen(Qt.NoPen)
-                p.drawPolygon(QPolygonF([P(0, 0), P(-length, -5), P(-length, 5)]))
-                p.setPen(QPen(tail, 1))
-                for dy in (-3, 0, 3):
-                    line(p, 0, 0, -length, dy)
-                if slope < 0:
-                    for at, dy in ((0.55, -3), (0.74, 2), (0.86, -1)):
-                        disk(p, P(-length * at, dy), 0.83, tint(SILVER, 175))
-                p.restore()
-            glow(p, end, 11, ink, 155)
-            disk(p, end, 3.8, 'white')
-    if peak:
-        star(p, peak[1] - P(0, 9), 4.2, t['fg'])
+                p.strokePath(path, QPen(tail, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        elif not newest:
+            # A single reading between gaps has no neighbours to connect.
+            disk(p, end, 1.7, ink)
+        if newest:
+            glow(p, end, 11, ink, 145)
+            disk(p, end, 3.55, '#e4f5f4')
+        if hovering:
+            for idx, pt in run:
+                if idx == selected:
+                    reticle(p, pt, 5.6, t['fg'])
     p.restore()
 
 
@@ -435,14 +441,14 @@ def constellation_bar(p, box, percent, ticks, band, t):
             p.drawEllipse(pt, 2.2, 2.2)
         elif i in (0, 2, ticks - 1):
             star(p, pt, 4.8, color)
-            disk(p, pt, 1.35, 'white')
+            disk(p, pt, 1.35, t['fg'])
         else:
-            p.setPen(stroke('white', 0.8))
+            p.setPen(stroke(t['fg'], 0.8))
             p.setBrush(QColor(color))
             p.drawEllipse(pt, 2.6, 2.6)
     if lit and percent < 100:
         p.setPen(stroke(color, 1.15))
-        p.setBrush(Qt.white)
+        p.setBrush(QColor(t['fg']))
         p.drawEllipse(lit[-1], 2.3, 2.3)
         if band == 'severe':
             p.setBrush(Qt.NoBrush)
@@ -493,7 +499,7 @@ def polar_dial(p, box, percent, ticks, text, t, rise=1):
         if visible > 0:
             p.setPen(QPen(QColor(t['green']), 3, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(ring, round(16 * start), -round(16 * visible))
-    star(p, P(0, -21.6), 3.8, '#f4f8ff')
+    star(p, P(0, -21.6), 3.8, t['fg'])
     if front is not None and percent and percent < 100 and rise == 1:
         angle = radians(front)
         # Place the bead on the inner edge of the arc, independent of text length.
@@ -522,7 +528,7 @@ def black_hole(p, center, color):
 
 def spectrum_bar(p, box, percent, t):
     p.save()
-    p.setPen(stroke(tint('white', 98), 0.8))
+    p.setPen(stroke(tint(SILVER, 98), 0.8))
     for i in range(1, 64):
         x = box.x() + box.width() * i / 64
         line(p, x, box.bottom() - 1, x, box.bottom() - (5 if i % 4 == 0 else 3))
@@ -530,7 +536,7 @@ def spectrum_bar(p, box, percent, t):
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(box, 4, 4)
     if percent >= 95:
-        black_hole(p, P(box.right() - 7, box.center().y()), '#ff8862')
+        black_hole(p, P(box.right() - 7, box.center().y()), t['danger'])
     p.restore()
 
 
@@ -550,7 +556,7 @@ def binary_star(p, center, state, color, now=None):
     disk(p, P(13.4 * cos(ang), 5.8 * sin(ang)), 2.45, color if lit or now is not None else '#647894')
     p.rotate(24)
     if lit:
-        glow(p, P(), 13, color, 100)
+        glow(p, P(), 13, color, 66)
         star(p, P(), 10, color)
         disk(p, P(), 2.1, '#f8fffd')
         if state in ('uncertain', 'retry'):
@@ -570,32 +576,86 @@ def binary_star(p, center, state, color, now=None):
     p.restore()
 
 
+def price_cells(width):
+    # Leave the last part of the lunar horizon clear for the crystal and astronaut.
+    available = width - 103
+    split = round(available * 0.43)
+    return ((0, split - 2), (split, available - split))
+
+
 def moon_ant(p, box, phase=0):
+    # Side view. The helmet and the body move together, the feet swing in opposition.
     p.save()
-    p.translate(box.center() + P(-2 * phase, 0))
-    p.scale(0.94, 0.94)
-    step = sin(phase * 4 * pi) * 1.65
-    p.setPen(stroke('#acbdd5', 1.25))
-    for i, x in enumerate((-5, -1, 5, 9)):
-        line(p, x, 4, x + (-3 if i < 2 else 3) + step * (-1) ** i, 9)
-    p.setBrush(QColor('#475569'))
-    for x, y, rx, ry in ((7, 1.9, 5.9, 4.7), (1, 1, 3.7, 3.4), (-5, -2, 5.3, 5)):
-        p.drawEllipse(P(x, y), rx, ry)
-    p.setBrush(tint('#bae6fd', 55))
-    p.setPen(stroke('#cbd5e1', 1.35))
-    p.drawEllipse(P(-5, -2), 8.8, 8.8)
-    p.setPen(stroke('#fbfdff', 1.3))
-    p.drawArc(QRectF(-12, -9, 14, 14), 110 * 16, 55 * 16)
-    p.setPen(stroke('#101d33', 1.1))
-    line(p, -7, -6, -9, -9)
-    line(p, -4, -6, -3, -9)
+    p.translate(box.center())
+    p.setPen(Qt.NoPen)
+    p.setBrush(tint('#070e20', 135))
+    p.drawEllipse(P(2, 17.8), 13.5, 2.2)
+    step = sin(phase * 4 * pi)
+    p.translate(-2 * phase, -abs(step) * 1.3)
+    outline = '#0a1221'
+    suit = QLinearGradient(0, 0, 0, 12)
+    suit.setColorAt(0, QColor('#98adc6'))
+    suit.setColorAt(0.53, QColor('#556b89'))
+    suit.setColorAt(1, QColor('#24354f'))
     p.setBrush(Qt.NoBrush)
-    smile = QPainterPath(P(-8, 0))
-    smile.quadTo(-6, 2.7, -4, 0)
-    p.drawPath(smile)
-    for x in (-8, -4):
-        disk(p, P(x, -2.6), 1.38, '#070b15')
-        disk(p, P(x - 0.36, -3), 0.54, 'white')
+    for side in (-1, 1):
+        foot = P(2 + side * (7 + 2.6 * step), 16.8 - max(0, step * side) * 2)
+        knee = P(2 + side * 4 - 1.5, 12 - step * side)
+        p.setPen(stroke(outline, 1.65))
+        p.drawPolyline(QPolygonF([P(2, 7), knee, foot]))
+        p.setPen(stroke('#6b7d97', 0.5))
+        p.drawLine(knee + P(-0.6, 0), foot + P(-0.6, -1))
+        p.setPen(stroke(outline, 2.7))
+        p.drawLine(foot, foot + P(-2.4, 0))
+    p.setPen(stroke(outline, 1.15))
+    p.setBrush(suit)
+    p.drawEllipse(P(10, 5), 7.7, 5.3)
+    p.setBrush(Qt.NoBrush)
+    for x in (7, 11):
+        stripe = QPainterPath(P(x, 0.4))
+        stripe.cubicTo(x + 4, 2, x + 4, 8, x + 1, 9.8)
+        p.strokePath(stripe, stroke('#233248', 1.25))
+    p.setBrush(suit)
+    p.drawEllipse(P(2, 5.1), 4.6, 5.3)
+    for x, y, u, v in ((-5, 6, -12, 5 - step), (-1, 10, -5, 11 + step)):
+        p.setPen(stroke(outline, 1.5))
+        p.drawPolyline(QPolygonF([P(1, 5), P(x, y), P(u, v)]))
+        disk(p, P(u, v), 1.35, outline)
+
+    # The face and antennae sit behind the glass and its reflected crescent.
+    p.translate(-6, -8)
+    glass = QRadialGradient(P(-4, -5), 17)
+    for pos, color in ((0, '#6a87a4'), (0.68, '#31465f'), (1, '#122036')):
+        glass.setColorAt(pos, QColor(color))
+    p.setPen(stroke(outline, 2.3))
+    p.setBrush(glass)
+    p.drawEllipse(P(), 11, 11)
+    p.setPen(stroke(outline, 0.95))
+    for x, u, v in ((-4, -7, -4), (0, -1.8, -7)):
+        antenna = QPainterPath(P(x, -0.4))
+        antenna.quadTo(x + 1, v, u, v)
+        p.strokePath(antenna, stroke(outline, 0.95))
+        disk(p, P(u, v), 1, outline)
+    face = QRadialGradient(P(-4, 0), 10)
+    face.setColorAt(0, QColor('#a0b2cb'))
+    face.setColorAt(1, QColor('#536580'))
+    p.setPen(stroke('#19273f', 0.95))
+    p.setBrush(face)
+    p.drawEllipse(P(-2, 3.1), 7.3, 5.9)
+    for x in (-6.2, 1.5):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(outline))
+        p.drawEllipse(P(x, 2.4), 0.93, 1.45)
+    smile = QPainterPath(P(-4.8, 4.8))
+    smile.quadTo(-2.6, 7.3, -0.25, 4.6)
+    p.strokePath(smile, stroke(outline, 1))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke('#9fbdd0', 1.05))
+    p.drawEllipse(P(), 11, 11)
+    p.setPen(stroke(tint('#d1e4ed', 185), 1.5))
+    p.drawArc(QRectF(-9, -9, 18, 18), 119 * 16, 41 * 16)
+    p.setPen(stroke(tint('#a1c4da', 140), 0.85))
+    p.drawArc(QRectF(-9, -9, 18, 18), -58 * 16, 43 * 16)
     p.restore()
 
 
@@ -643,8 +703,10 @@ def icon(p, kind, center, size, ink, now=0):
         reticle(p, P(), 6.1, ink)
         disk(p, P(), 1.9, '#2ed89a')
     elif kind == 'coin':
-        disk(p, P(), 8, '#f59e0b')
-        star(p, P(), 6.8, '#fff5b0')
+        p.setBrush(QColor('#203049'))
+        p.setPen(stroke('#8095b0', 1.65))
+        p.drawEllipse(P(), 8.4, 8.4)
+        star(p, P(), 6, '#b1c5db')
     elif kind == 'dish':
         line(p, -5, 8, 0, 1)
         line(p, 5, 8, 0, 1)
@@ -678,8 +740,7 @@ class Scene(LayerScene):
 
     def scenery(self, p, w, h, t, pill, compact, layout):
         top = layout.cost_title.top if layout and layout.cost_title.height else h
-        # Keep the lunar horizon above the single-line prices, including four-digit amounts.
-        self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 2), top), shell)
+        self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 25), top), shell)
         if self.moving and not pill and top > 80:
             for i, x in enumerate((0, w - 16)):
                 band = QRectF(x, 38, 16, top - 38)

@@ -1036,7 +1036,7 @@ class HUDPainting:
                     self._draw_compaction_dot(p, target.center(), theme[level])
                 self._hit_regions.append((target, 'context-compaction', tip))
             pct = ctx['percent']
-            color = theme['green']
+            color = theme.get('series1', theme['green'])
             p.setPen(QColor(theme['danger'] if pct >= 95 else theme['fg']))
             p.setFont(pct_font)
             p.drawText(QRectF(pct_x, y+4, pct_width, 19), Qt.AlignVCenter, f'{pct:.1f}%')
@@ -1168,6 +1168,10 @@ class HUDPainting:
         colors = {'match': ('#37ff9e', '#00875b'), 'mismatch': ('#ff3148', '#d21432'),
                   'likely_match': ('#acf2bf', '#378356'), 'likely_mismatch': ('#ffadb4', '#b74e60'),
                   'retry': ('#ffda37', '#966900')}
+        if theme['shell'] == 'cosmos':
+            return {'match': theme['ok'], 'likely_match': theme['quota_text']['surplus'],
+                    'mismatch': theme['danger'], 'likely_mismatch': theme['quota_text']['critical'],
+                    'uncertain': theme['warn'], 'retry': theme['warn']}.get(state, theme['muted'])
         if state == 'uncertain':
             state = 'retry'
         return colors[state][0 if theme['dark'] else 1] if state in colors else theme['muted']
@@ -1835,7 +1839,13 @@ class HUDPainting:
         p.setFont(self._section_font(theme['shell']=='paper'))
         p.setPen(QColor(theme['fg']))
         p.drawText(QRectF(pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
-        self._paint_anttrail(p, QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19), theme)
+        if theme['shell'] == 'cosmos':
+            # Keep both prices on the same line below the heading, clear of the astronaut.
+            ant = QRectF(w-70, y, 42, 41)
+            cells = cosmos.price_cells(w)
+        else:
+            ant = QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19)
+        self._paint_anttrail(p, ant, theme)
         for i, (scope, label) in enumerate(amounts):
             label = self.ui(label)
             col = (w-2*pad)/2
@@ -1856,7 +1866,7 @@ class HUDPainting:
             else:
                 p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
                 rect_text=rect.adjusted(4,0,-4,0)
-            flags = Qt.AlignVCenter | Qt.TextSingleLine if cells else WRAPPED_TEXT
+            flags = Qt.AlignVCenter | Qt.TextSingleLine if cells and rect.height() <= 22 else WRAPPED_TEXT
             p.drawText(rect_text, flags, label)
             self._hit_regions.append((rect, action, '收起费用明细' if selected else '展开费用明细'))
         if breakdown.height:

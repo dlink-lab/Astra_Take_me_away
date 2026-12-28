@@ -95,7 +95,7 @@ def context_rows(snapshot, dark=True, theme=None):
     colors = TOP_COLORS if dark else (GREEN_LIGHT, '#e88100', '#a13fcd')
     track = '#484e59' if dark else '#d6dce6'
     if theme:
-        colors = (theme['green'], theme['series2'], theme['series3'])
+        colors = (theme.get('series1', theme['green']), theme['series2'], theme['series3'])
         track = theme['track']
     small = SMALL_COLOR if dark else '#728197'
     rows = [(key, name, colors[i] if i < len(colors) else small, note, counts[key])

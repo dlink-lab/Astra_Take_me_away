@@ -179,6 +179,29 @@ class HUDInteractionTests(unittest.TestCase):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_cosmos_comet_has_no_sample_dots_and_preserves_gaps(self):
+        from PySide6.QtGui import QColor
+        from PySide6.QtCore import QRectF
+        from skin_cosmos import comet_plot
+        from skins import hud_theme
+        t = hud_theme('cosmos')
+        def plot(groups, hover=False):
+            image = QImage(160, 50, QImage.Format_RGB32)
+            image.fill(QColor(t['tile']))
+            with QPainter(image) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                runs = [[(i, QPointF(10+35*i,15)) for i in group] for group in groups]
+                comet_plot(p,runs,QRectF(10,5,140,40),t['green'],t,1,hover,4)
+            return image
+        full = plot([[0,1,2,3,4]])
+        # A flat line has a uniform profile between and on measurements.
+        self.assertEqual(full.copy(42,6,6,17),full.copy(25,6,6,17))
+        self.assertNotEqual(full,plot([[0,1,2,3,4]],True))
+        gap = plot([[0,1],[3,4]])
+        self.assertEqual(gap.pixelColor(80,15),QColor(t['tile']))
+        self.assertNotEqual(gap.pixelColor(150,15),QColor(t['tile']))
+        self.assertNotEqual(plot([[1]]).pixelColor(45,15),QColor(t['tile']))
+
     def test_cosmos_dials_hits_spectrum_and_lunar_prices(self):
         w=self.w
         w._init_demo_data()
@@ -197,12 +220,15 @@ class HUDInteractionTests(unittest.TestCase):
             w.draw()
             self.finish_animation()
             w.grab()
-            self.assertEqual(w.logical_height,baseline+70)
+            self.assertEqual(w.logical_height,baseline+70+19)  # Two taller star charts and a separate price heading.
             self.assertEqual(bars,{k:rect.width() for rect,k,_ in w._hit_regions if k.startswith('context-bar-')})
             rects = {key:rect for rect,key,_ in w._hit_regions}
             self.assertEqual(rects['clock-1'].y()-rects['clock-0'].y(),82)
             self.assertLess(rects['quota-0'].bottom(),rects['quota-1'].top())
-            self.assertEqual(rects['cost-turn'].top(),rects['anttrail'].top())
+            self.assertEqual(rects['cost-turn'].top(),rects['anttrail'].top()+19)
+            self.assertEqual(rects['cost-turn'].top(),rects['cost-session'].top())
+            self.assertEqual(rects['cost-session'].height(),22)
+            self.assertLess(rects['cost-turn'].right(),rects['cost-session'].left())
             self.assertLess(rects['cost-session'].right(),rects['anttrail'].left())
             for key in ('clock-0','quota-0','clock-1','quota-1','cost-turn','cost-session','anttrail'):
                 self.assertEqual(w._hit_test(rects[key].center())[0],key)

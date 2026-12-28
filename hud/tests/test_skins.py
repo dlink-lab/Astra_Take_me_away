@@ -172,6 +172,10 @@ class SkinTests(unittest.TestCase):
             path,last=spline(points)
             m=slopes(points)
             self.assertEqual(last,m[-1])
+            self.assertEqual(path.currentPosition(),points[-1])
+            for i,point in enumerate(points):
+                node = path.elementAt(i*3)
+                self.assertEqual((node.x,node.y),(point.x(),point.y()))
             for i,(a,b) in enumerate(zip(values,values[1:])):
                 if a==b:
                     self.assertEqual(m[i:i+2],[0,0])
@@ -185,6 +189,8 @@ class SkinTests(unittest.TestCase):
         from skin_cosmos import advance,dial_arcs,CONSTELLATION_SEGMENTS
         from transparent import contrast
         t=hud_theme('cosmos')
+        self.assertGreaterEqual(contrast(t['series1'],t['track']),3)
+        self.assertLess(contrast(t['series1'],t['bg']),contrast(t['green'],t['bg']))
         self.assertTrue(set('0123456789~')<=set(CONSTELLATION_SEGMENTS))
         self.assertEqual({advance(i) for i in '0123456789'},{.62})
         self.assertEqual(advance('.'),.26)

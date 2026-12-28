@@ -628,7 +628,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         cost = snap['cost']
         col_width = (width - 32) / 2 - 3
         amounts = cost_buttons(cost, self.cost_scope)
-        inline_cost = self.skin in ('ocean','cosmos') and self._cost_fits_row(width-32, amounts)
+        inline_cost = self.skin == 'ocean' and self._cost_fits_row(width-32, amounts)
+        if self.skin == 'cosmos':
+            font = self._font(9, medium=True, family='sans')
+            amount_height = max(text_height(font, self.ui(label).lstrip('▸▾▴▶▼ '), cell-15, 22)
+                                for (_, label), (_, cell) in zip(amounts, skin_cosmos.price_cells(width)))
+        else:
+            amount_height = max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22)
+                                for _, value in amounts)
         if breakdown is None:
             breakdown = self._cost_detail(cost, width)
         timing = bool(snap['turn']['timing'])
@@ -646,7 +653,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
                                                  else skin_ocean.COST_INSET if self.skin=='ocean' else 0),
             quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
-            amount_height=max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22) for _, value in amounts),
+            amount_height=amount_height,
             note_height=note_height,
             breakdown_height=breakdown.height,
             context_open=self.context_open and bool(snap.get('context_window')),
