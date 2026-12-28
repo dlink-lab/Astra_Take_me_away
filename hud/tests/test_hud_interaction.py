@@ -1047,7 +1047,7 @@ class HUDInteractionTests(unittest.TestCase):
                             skin_ocean.tide(p,box,75,'',theme,ticks)
                         else:
                             skin_art.dial(p,box,75,ticks,theme)
-                    green = QColor(theme.get('tide_ring', theme['green']))
+                    green = QColor(theme.get('quota_ring', theme.get('tide_ring', theme['green'])))
                     def green_pixels(start):
                         return sum(image.pixelColor(x,y)==green for x in range(start,start+55)
                                    for y in range(33,89))

@@ -713,7 +713,7 @@ def polar_dial(p, box, percent, ticks, text, t, rise=1):
             front = start
         visible = length * (1 - used) * min(1, max(0, rise * ticks - i))
         if visible > 0:
-            p.setPen(QPen(QColor(t['green']), 3, Qt.SolidLine, Qt.FlatCap))
+            p.setPen(QPen(QColor(t['quota_ring']), 3, Qt.SolidLine, Qt.FlatCap))
             p.drawArc(ring, round(16 * start), round(16 * visible))
     star(p, P(0, -21.6), 3.8, t['fg'])
     if front is not None and percent and percent < 100 and rise == 1:

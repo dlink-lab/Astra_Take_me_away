@@ -210,6 +210,8 @@ class SkinTests(unittest.TestCase):
         from skin_cosmos import advance,dial_arcs,CONSTELLATION_SEGMENTS
         from transparent import contrast
         t=hud_theme('cosmos')
+        self.assertGreaterEqual(contrast(t['quota_ring'],t['track']),3)
+        self.assertLess(contrast(t['quota_ring'],t['bg']),contrast(t['green'],t['bg']))
         self.assertGreaterEqual(contrast(t['series1'],t['track']),3)
         self.assertLess(contrast(t['series1'],t['bg']),contrast(t['green'],t['bg']))
         self.assertTrue(set('0123456789~')<=set(CONSTELLATION_SEGMENTS))
