@@ -8,3 +8,29 @@
 - Python and third-party Python library notices are included here. The o200k_base vocabulary is used for local estimates via tiktoken.
 - The application is packaged with PyInstaller and NSIS. The installer and application do not include the publisher's private signing key.
 - Compressed Codex logs are read with backports.zstd and Zstandard. See the bundled LICENSE.txt and LICENSE_zstd.txt notices for backports.zstd.
+
+## GitHub Octicons
+
+[mark-github-16](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg) is bundled as light and dark PNGs in the AntTrail introduction.
+
+MIT License
+
+Copyright (c) 2026 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QActionGroup,
     QColor,
     QDesktopServices,
+    QCursor,
     QFont,
     QFontMetricsF,
     QPainter,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QScrollArea,
+    QToolTip,
     QSpinBox,
     QStackedWidget,
     QStyledItemDelegate,
@@ -42,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from skin_art import dialog_edge
-from qt_controls import apply_skin_controls, TabButton, HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
+from qt_controls import GITHUB_LIGHT, GITHUB_DARK, apply_skin_controls, TabButton, HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
                        display_options, quota_alert_level, quota_color, short_duration, trend_color)
@@ -421,7 +423,8 @@ class _ScrollableSettings(QDialog):
 
     def scroll_style(self, t):
         return f"""
-            QScrollArea, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{background:{t['surface']}}}
+            QScrollArea,
+    QToolTip, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{background:{t['surface']}}}
             QScrollBar:vertical {{width:10px;background:{t['tile']};border:none}}
             QScrollBar::handle:vertical {{background:{t['muted']};min-height:24px;border-radius:5px}}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0}}
@@ -1099,20 +1102,22 @@ class DialogActions:
             f"QMenu{{background:{theme['surface']};border:1px solid {theme['dim']};padding:5px;}}"
             f"QMenu::item{{color:{theme['accent']};font:12px 'Segoe UI';padding:7px 10px;}}"
             f"QMenu::item:selected{{background:{theme['tile']};}}")
+        title = self.ui('AntTrail · 蚁径')
+        message = self.ui('让智能体在工作中积累经验，让经验跨越对话、模型与智能体，成为项目持续演化的知识。')
+        mark = GITHUB_LIGHT if theme['dark'] else GITHUB_DARK
         intro = QLabel(
-            f"<b>AntTrail · 蚁径</b>　<span style='color:{theme['accent']}'>一蚁探路，群蚁成径。</span>"
-            "<p>第一次跑通测试，Agent 把步骤写成 Skill。<br>"
-            "换个对话或客户端，再说一句「跑测试」，<br>"
-            "下一位 Agent 就能按需自动加载这份经验。</p>"
-            f"<span style='color:{theme['muted']}'>点开引用可查看原文，流程变了就更新原 Skill。</span>")
-        intro.setText(self.ui(intro.text()))
+            f"<b style='color:{theme['accent']}'>{title}</b><p>{message}&nbsp;"
+            f"<a href='anttrail'><img src='data:image/png;base64,{mark}' width='16' height='16' "
+            "alt='GitHub' style='vertical-align:middle'></a></p>")
+        intro.setTextInteractionFlags(Qt.LinksAccessibleByMouse | Qt.LinksAccessibleByKeyboard)
+        intro.setOpenExternalLinks(False)
+        intro.setAccessibleName(f"{title} · GitHub")
         intro.setFixedWidth(300)
         intro.setWordWrap(True)
         intro.setStyleSheet(f"color:{theme['fg']};font:12px 'Microsoft YaHei UI';padding:8px 10px;")
         description = QWidgetAction(menu)
         description.setDefaultWidget(intro)
         menu.addAction(description)
-        link = menu.addAction(ANTTRAIL_URL + '  ↗')
         self._tooltip.hide()
         self._collapse_timer.stop()
         self._menu_open = True
@@ -1122,12 +1127,23 @@ class DialogActions:
             if not self.closed:
                 self._hover_after_input()
 
-        def open_project():
+        def show_url(target):
+            if target:
+                QToolTip.showText(QCursor.pos(), ANTTRAIL_URL, intro)
+            else:
+                QToolTip.hideText()
+
+        def open_project(target):
+            if target != 'anttrail':
+                return
+            menu.close()
             if not QDesktopServices.openUrl(QUrl(ANTTRAIL_URL)):
                 self._show_toast('无法打开浏览器，请从使用说明访问 AntTrail')
 
         menu.aboutToHide.connect(done)
-        link.triggered.connect(open_project)
+        menu.aboutToHide.connect(QToolTip.hideText)
+        intro.linkHovered.connect(show_url)
+        intro.linkActivated.connect(open_project)
         anchor = self.mapToGlobal((rect.topRight() * self.render_scale).toPoint())
         size = menu.sizeHint()
         menu.popup(anchor - QPoint(size.width(), size.height()+4))

@@ -1862,7 +1862,7 @@ class HUDPainting:
                 p.restore()
 
     def _paint_anttrail(self, p, rect, theme):
-        self._hit_regions.append((rect, 'anttrail', 'AntTrail · 蚁径  —  查看 Skill 自加载介绍'))
+        self._hit_regions.append((rect, 'anttrail', 'AntTrail · 蚁径  —  点击查看简介'))
         # 彩蛋平时用次要色，避免在数据区抢眼。
         hovered = self._hover_target == 'anttrail'
         ink = QColor(theme['accent'] if hovered else theme['faint'])

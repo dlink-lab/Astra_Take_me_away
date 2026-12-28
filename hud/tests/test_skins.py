@@ -144,8 +144,9 @@ class SkinTests(unittest.TestCase):
                 self.assertAlmostEqual((1+turtle_angle(left)/360)*count,filled)
 
     def test_cosmos_true_aspect_and_arc_length_progress(self):
-        from PySide6.QtCore import QRectF,QLineF
-        from skin_cosmos import sky_points,lit_chain
+        from PySide6.QtCore import QRectF,QLineF,QPointF
+        from skin_cosmos import sky_points,lit_chain,BIG_DIPPER_7
+        import math
         def length(pts):
             return sum(QLineF(a,b).length() for a,b in zip(pts,pts[1:]))
         for box in (QRectF(67,25,265,54),QRectF(0,0,88,72),QRectF(0,0,410,54)):
@@ -153,6 +154,17 @@ class SkinTests(unittest.TestCase):
                 points=sky_points(box,ticks)
                 self.assertEqual(len(points),ticks)
                 xs,ys=[p.x() for p in points],[p.y() for p in points]
+                if ticks==7:
+                    # Undo the rotation and check every relative coordinate, including the bowl.
+                    c,s=math.cos(math.radians(10)),math.sin(math.radians(10))
+                    xs,ys=zip(*[(x*c+y*s,y*c-x*s) for x,y in zip(xs,ys)])
+                    if box.width()==265:
+                        old_length=42*length([QPointF(x*aspect,y) for x,y in BIG_DIPPER_7])
+                        self.assertGreater(length(points),1.19*old_length)
+                        self.assertGreater(points[0].x()-box.left(),58)
+                    for (x,y),(sx,sy) in zip(zip(xs,ys),BIG_DIPPER_7):
+                        self.assertAlmostEqual((x-min(xs))/(max(xs)-min(xs)),sx)
+                        self.assertAlmostEqual((y-min(ys))/(max(ys)-min(ys)),sy)
                 self.assertAlmostEqual((max(xs)-min(xs))/(max(ys)-min(ys)),aspect)
                 self.assertTrue(all(box.contains(p) for p in points))
                 for pct in (None,0,25,50,75,94,99.5,100):
@@ -161,8 +173,27 @@ class SkinTests(unittest.TestCase):
                     self.assertAlmostEqual(length(path),target)
                     self.assertEqual(n,sum(length(points[:i])<=target+1e-8 for i in range(1,ticks+1)) if pct else 0)
                 if ticks==7:
-                    self.assertGreater(points[-2].x(),points[-1].x())
+                    self.assertGreater(xs[-2],xs[-1])
                     self.assertLess(lit_chain(points,99)[0][-1].y(),lit_chain(points,94)[0][-1].y())
+
+    def test_meteors_vary_between_flights_but_not_between_frames(self):
+        from random import Random
+        from PySide6.QtCore import QRectF
+        from skin_cosmos import new_meteor
+        rng=Random(47)
+        band=QRectF(75,25,250,36)
+        flights=[new_meteor(rng,band,0) for _ in range(100)]
+        for field in ('size','duration','opacity','trail'):
+            self.assertGreater(len({getattr(f,field) for f in flights}),90)
+        self.assertTrue(any(f.origin.x()<f.destination.x() for f in flights))
+        self.assertTrue(any(f.origin.x()>f.destination.x() for f in flights))
+        for f in flights:
+            self.assertTrue(.67<=f.size<=1.32)
+            self.assertTrue(68<=f.opacity<=120)
+            self.assertTrue(.75<=f.duration<=1.45)
+            self.assertEqual(f.point(0),f.origin)
+            self.assertEqual(f.point(1),f.destination)
+            self.assertTrue(all(band.contains(f.point(j/20)) for j in range(21)))
 
     def test_cosmos_spline_flat_extrema_and_monotone_segments(self):
         from PySide6.QtCore import QPointF

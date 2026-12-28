@@ -180,28 +180,46 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertFalse(w._activity_timer.isActive())
 
     def test_cosmos_meteor_crosses_sky_during_wait_tools_and_generation(self):
-        from skin_cosmos import meteor
+        from random import Random
         w = self.w
         w.set_skin('cosmos')
         w._init_demo_data()
         w._apply_demo_state('running')
         snap = w.hud_snapshot()
-        with patch.object(w, 'hud_snapshot', return_value=snap), patch('skin_scene.motion_allowed',return_value=True):
-            for first, tool in ((True,False),(False,True),(False,False)):
+        w._scene.rng=Random(23)
+        with patch.object(w,'hud_snapshot',return_value=snap), patch('skin_scene.motion_allowed',return_value=True):
+            w.draw()
+            self.finish_animation()
+            w._scene.next_meteor=None
+            with patch('skin_scene.time.monotonic',return_value=100):
+                w.grab()
+            self.assertIsNone(w._scene.flight)
+            self.assertTrue(106<=w._scene.next_meteor<=114)
+            gaps=[]
+            for first,tool in ((True,False),(False,True),(False,False)):
                 snap['turn'].update(first_wait=first,tool_active=tool,wait_text='1.2s')
                 snap['turn']['timing'].update(tool_names=['exec'] if tool else [],tool_count=int(tool),
                                               tool_elapsed_ms=500 if tool else 0)
-                with patch('skin_cosmos.meteor', wraps=meteor) as paint:
+                due=w._scene.next_meteor
+                with patch('skin_scene.time.monotonic',return_value=due):
                     w.draw()
-                    self.finish_animation()
                     w.grab()
-                    self.assertTrue(paint.called)
-                    self.assertGreater(paint.call_args.args[1].width(), 90)
+                flight=w._scene.flight
+                self.assertGreater(flight.band.width(),90)
+                gaps.append(w._scene.next_meteor-flight.end)
+                with patch('skin_scene.time.monotonic',return_value=due+flight.duration/2):
+                    w.grab()
+                    self.assertIs(w._scene.flight,flight)
+                with patch('skin_scene.time.monotonic',return_value=w._scene.next_meteor-.01):
+                    w.grab()
+                    self.assertIsNone(w._scene.flight)
+            self.assertTrue(all(12<=gap<=30 for gap in gaps))
+            self.assertEqual(len(set(gaps)),3)
             w.display_options['cosmos_motion']=False
-            with patch('skin_cosmos.meteor') as paint:
-                w.grab()
-                paint.assert_not_called()
-                self.assertFalse(w._activity_timer.isActive())
+            w.grab()
+            self.assertIsNone(w._scene.flight)
+            self.assertIsNone(w._scene.next_meteor)
+            self.assertFalse(w._activity_timer.isActive())
 
     def test_cosmos_comet_has_no_sample_dots_and_preserves_gaps(self):
         from PySide6.QtGui import QColor
@@ -2192,24 +2210,44 @@ class HUDInteractionTests(unittest.TestCase):
         self.mouse(QEvent.MouseMove, self.hit('anttrail'))
         self.assertIn('AntTrail · 蚁径', w._tooltip._text)
         with patch('qt_dialogs.QDesktopServices.openUrl', return_value=True) as browser:
-            for dismiss in (True, False):
+            from PySide6.QtWidgets import QToolTip
+            for action in ('dismiss','body','github'):
                 point = self.hit('anttrail')
                 self.mouse(QEvent.MouseButtonPress, point)
                 self.mouse(QEvent.MouseButtonRelease, point)
                 self.app.processEvents()
                 menu = self.app.activePopupWidget()
                 self.assertIsInstance(menu, QMenu)
-                intro = menu.actions()[0].defaultWidget().text()
+                self.assertEqual(len(menu.actions()),1)
+                label = menu.actions()[0].defaultWidget()
+                intro = label.text()
                 self.assertIn('AntTrail', intro)
-                self.assertIn('Skill', intro)
-                self.assertIn('自动加载', intro)
+                self.assertIn('让智能体在工作中积累经验，让经验跨越对话、模型与智能体，成为项目持续演化的知识。', intro)
+                self.assertNotIn('https://',intro)
+                self.assertIn("alt='GitHub'",intro)
                 browser.assert_not_called()
-                if dismiss:
+                if action == 'dismiss':
                     QTest.keyClick(menu, Qt.Key_Escape)
                     browser.assert_not_called()
+                elif action == 'body':
+                    QTest.mouseClick(label,Qt.LeftButton,pos=QPoint(24,label.height()-14))
+                    browser.assert_not_called()
+                    if w._menu_open:
+                        QTest.keyClick(menu,Qt.Key_Escape)
                 else:
-                    link = menu.actions()[-1]
-                    QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(link).center())
+                    # Locate the actual inline image after wrapping, independent of system font metrics.
+                    targets=[]
+                    label.linkHovered.connect(targets.append)
+                    for x in range(10,label.width()-8,4):
+                        pt=QPoint(x,label.height()-14)
+                        self.app.sendEvent(label,QMouseEvent(QEvent.MouseMove,QPointF(pt),
+                            QPointF(label.mapToGlobal(pt)),Qt.NoButton,Qt.NoButton,Qt.NoModifier))
+                        if targets and targets[-1]:
+                            break
+                    self.assertEqual(targets,['anttrail'])
+                    self.assertEqual(QToolTip.text(),'https://github.com/zhaotingding/anttrail')
+                    browser.assert_not_called()
+                    QTest.mouseClick(label,Qt.LeftButton,pos=pt)
                     browser.assert_called_once_with(QUrl('https://github.com/zhaotingding/anttrail'))
                 self.app.processEvents()
                 self.assertFalse(w._menu_open)

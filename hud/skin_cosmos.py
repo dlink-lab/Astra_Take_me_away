@@ -1,5 +1,6 @@
 """Deep Cosmos — star atlas artwork in Qt logical coordinates."""
 
+from dataclasses import dataclass
 from functools import lru_cache
 from math import cos, hypot, pi, radians, sin, tau
 from random import Random
@@ -591,6 +592,21 @@ BIG_DIPPER_7 = (
 )
 
 
+def rotate_dipper():
+    # Rotate in physical coordinates before normalizing. At 10° the two
+    # upper stars nearly align, so a taller scale fits the same chart.
+    angle = radians(10)
+    c, s = cos(angle), sin(angle)
+    points = [(3.219 * x * c - y * s, 3.219 * x * s + y * c) for x, y in BIG_DIPPER_7]
+    xs, ys = zip(*points)
+    left, top = min(xs), min(ys)
+    width, height = max(xs) - left, max(ys) - top
+    return width / height, tuple(((x - left) / width, (y - top) / height) for x, y in points)
+
+
+DIPPER_VIEW = rotate_dipper()
+
+
 def fit_true_aspect(rect, aspect):
     h = min(rect.height(), rect.width() / aspect)
     box = QRectF(0, 0, h * aspect, h)
@@ -602,11 +618,13 @@ def sky_points(box, ticks):
     if ticks == 5:
         aspect, stars = 3.068, CASSIOPEIA_5
     elif ticks == 7:
-        aspect, stars = 3.219, BIG_DIPPER_7
+        aspect, stars = DIPPER_VIEW
     else:
         aspect = 3.2
         stars = tuple((i / max(1, ticks - 1), 0.25 + 0.5 * (i % 2)) for i in range(ticks))
     area = fit_true_aspect(box.adjusted(6, 6, -6, -6), aspect)
+    if ticks == 7 and area.width() + 65 <= box.width():
+        area.moveLeft(max(area.left(), box.left() + 59))  # preserve space for Ursa Major
     return [P(area.x() + area.width() * x, area.y() + area.height() * y) for x, y in stars]
 
 
@@ -954,20 +972,34 @@ def lock_icon():
 class Scene(LayerScene):
     motion_key = 'cosmos_motion'
 
+    def __init__(self):
+        super().__init__()
+        self.rng = Random()
+        self.next_meteor = None
+        self.flight = None
+
     def scenery(self, p, w, h, t, pill, compact, layout):
         top = layout.cost_title.top if layout and layout.cost_title.height else h
         self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 25), top), shell)
-        if self.active_motion and not pill and top > 70:
-            # Use two open stretches of sky, away from the numbers and the toolbar.
-            if layout and layout.speed.height:
-                speed = layout.speed
-                sky = QRectF(115, speed.top - 5, 102, speed.height + 1)
-            else:
-                sky = QRectF(w * 0.44, 32, w * 0.52, min(56, top - 36))
-            self.add(sky, lambda painter, now: meteor(painter, sky, now, 0))
-            if layout and layout.quotas.height > ROW_HEIGHT - 1:
-                lower = QRectF(81, layout.quotas.top + 21, w - 104, 58)
-                self.add(lower, lambda painter, now: meteor(painter, lower, now, 1))
+        if not self.active_motion or pill or h < 80:
+            self.flight = None
+            if not self.enabled or (self.next_meteor is not None and self.last >= self.next_meteor):
+                self.next_meteor = None
+            return
+
+        # One schedule per panel. Waiting requires no meteor timer or repaint.
+        if self.next_meteor is None:
+            self.next_meteor = self.last + self.rng.uniform(6, 14)
+        if self.flight is None and self.last < self.next_meteor:
+            return
+        bands = meteor_bands(w, h, layout)
+        if self.flight and (self.last >= self.flight.end or self.flight.band not in bands):
+            self.flight = None
+        if bands and self.last >= self.next_meteor:
+            self.flight = new_meteor(self.rng, self.rng.choice(bands), self.last)
+            self.next_meteor = self.flight.end + self.rng.uniform(12, 30)
+        if self.flight:
+            self.add(self.flight.band, self.flight.paint, self.flight.end)
 
     def ant(self, p, box):
         start = getattr(self, 'walk_start', -math.inf)
@@ -1010,29 +1042,81 @@ class Scene(LayerScene):
             paint(p, self.last)
 
 
-def meteor(p, band, now, index):
-    # A drifting trail spans the dark space above the counters. Keep the tip out of the text columns.
-    period = 3.2
-    cycle = now / period + index * 0.5
-    f = (cycle % 1) * period / 1.15
-    if f >= 1:
-        return
-    p.save()
-    p.setClipRect(band, Qt.IntersectClip)
-    fade = sin(pi * f)
-    shift = (int(cycle) * 0.618 + index * 0.35) % 1
-    x = band.left() + band.width() * (0.76 + 0.19 * shift - 0.70 * f)
-    y = band.top() + 5 + (band.height() - 10) * f
-    tip = P(x, y)
-    tail = tip + P(band.width() * 0.33, -(band.height() - 10) * 0.47)
-    for width, alpha in ((4.5, 52), (1.35, 225)):
-        g = QLinearGradient(tail, tip)
-        g.setColorAt(0, tint('#7eb3eb', 0))
-        g.setColorAt(0.76, tint('#a3cef5', alpha * fade * 0.64))
-        g.setColorAt(1, tint('#ffedcc', alpha * fade))
-        p.setPen(QPen(g, width, Qt.SolidLine, Qt.RoundCap))
-        p.drawLine(tail, tip)
-    glow(p, tip, 7, '#8cbdff', 130 * fade)
-    star(p, tip, 4.4, tint('#fff7db', 248 * fade))
-    disk(p, tip, 1.18, tint('white', 255 * fade))
-    p.restore()
+def meteor_bands(w, h, layout):
+    # Stay clear of the rate, cache, turn count, reset clock and chart captions.
+    if layout is None:
+        return [QRectF(19, 31, w - 38, 10), QRectF(22, 70, w - 44, 13)] if h >= 100 else []
+    bands = []
+    if layout.speed.height:
+        bands.append(QRectF(18, layout.turn_heading.top - 16, w - 36, 14))
+        bands.append(QRectF(148, layout.speed.top + 44, w - 170, 14))
+    for row in range(int(layout.quotas.height // ROW_HEIGHT)):
+        bands.append(QRectF(75, layout.quotas.top + 25 + row * ROW_HEIGHT, w - 98, 36))
+    return bands
+
+
+@dataclass(frozen=True)
+class Meteor:
+    band: QRectF
+    start: float
+    duration: float
+    origin: P
+    control: P
+    destination: P
+    size: float
+    opacity: float
+    trail: float
+
+    @property
+    def end(self):
+        return self.start + self.duration
+
+    def point(self, u):
+        return self.origin * (1 - u) ** 2 + self.control * (2 * u * (1 - u)) + self.destination * u**2
+
+    def paint(self, p, now):
+        if not self.start < now < self.end:
+            return
+        u = (now - self.start) / self.duration
+        head = self.point(u)
+        a = max(0, u - self.trail)
+        tail = self.point(a)
+        # Restrict the same quadratic to the visible tail, tangent to the head.
+        tangent = (self.control - self.origin) * (1 - u) + (self.destination - self.control) * u
+        path = QPainterPath(tail)
+        path.quadTo(head - tangent * (u - a), head)
+        alpha = self.opacity * sin(pi * u) ** 1.5
+        p.save()
+        p.setClipRect(self.band, Qt.IntersectClip)
+        gradient = QLinearGradient(tail, head)
+        gradient.setColorAt(0, tint(ICE, 0))
+        gradient.setColorAt(0.75, tint(SILVER, alpha * 0.48))
+        gradient.setColorAt(1, tint('#c3dbfa', alpha * 0.82))
+        p.strokePath(path, QPen(gradient, self.size * 0.85, Qt.SolidLine, Qt.RoundCap))
+        glow(p, head, 3.4 * self.size, ICE, alpha * 0.24)
+        disk(p, head, self.size, tint('#d9e8ff', alpha))
+        p.restore()
+
+
+def new_meteor(rng, band, now):
+    # Draw parameters once per flight, never per paint or per telemetry sample.
+    width, height = band.width(), band.height()
+    distance = rng.uniform(0.30, 0.64) * width
+    left = band.left() + rng.uniform(4, width - distance - 4)
+    x1, x2 = left, left + distance
+    if rng.random() < 0.65:
+        x1, x2 = x2, x1
+    start = P(x1, band.top() + height * rng.uniform(0.12, 0.42))
+    end = P(x2, band.top() + height * rng.uniform(0.66, 0.88))
+    control = P(x1 + (x2 - x1) * rng.uniform(0.38, 0.62), band.top() + height * rng.uniform(0.1, 0.9))
+    return Meteor(
+        band,
+        now,
+        rng.uniform(0.75, 1.45),
+        start,
+        control,
+        end,
+        rng.uniform(0.67, 1.32),
+        rng.uniform(68, 120),
+        rng.uniform(0.17, 0.36),
+    )
