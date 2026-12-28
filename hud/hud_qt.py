@@ -887,12 +887,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._morph_to_state(self._target_display_state())
         self._show_toast(f'视图：{VIEW_MODES[self.view_mode].split("（")[0]}')
 
-    def toggle_pin_view(self):
-        if self.view_mode == 'expanded':
-            self.set_view_mode('auto')
-        else:
-            self.set_view_mode('expanded')
-
     def _ui_scale_changed(self):
         self._sync_size_immediate()
         self._refresh_acrylic()

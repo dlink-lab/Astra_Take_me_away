@@ -1593,7 +1593,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._commit_hover_collapse()
         self.finish_animation()
         self.assertEqual(w._display_state, 'expanded')
-        self.assertTrue(any(key == 'collapse' and '取消固定' in tip for _,key,tip in w._hit_regions))
+        self.assertTrue(any(key == 'collapse' and tip == '收起到小浮窗' for _,key,tip in w._hit_regions))
         w.show_settings()
         self.assertEqual(w.settings_dialog.theme.currentData(), 'system')
         w.show_model_watch()
@@ -1612,10 +1612,10 @@ class HUDInteractionTests(unittest.TestCase):
         w.set_skin('system')
         w._system_scheme_changed(Qt.ColorScheme.Dark)
         self.assertEqual(read_preferences(w.preferences_path)['skin'], 'system')
-        w.toggle_pin_view()
+        w._trigger_action('collapse')
         self.finish_animation()
         self.assertEqual(w._display_state, 'pill')
-        w.toggle_pin_view()
+        w.set_view_mode('expanded')
         self.finish_animation()
         self.assertEqual(read_preferences(w.preferences_path)['view_mode'], 'expanded')
 
@@ -2051,9 +2051,10 @@ class HUDInteractionTests(unittest.TestCase):
             choose.assert_called_once()
         run_menu('锁定位置')
         self.assertEqual(menus[0], menus[1])
-        self.assertEqual(len([x for x in menus[0] if x]), 12)
+        self.assertEqual(len([x for x in menus[0] if x]), 11)
+        self.assertNotIn('固定完整面板', menus[0])
         self.assertIn('外观主题', menus[0])
-        self.assertTrue({'固定完整面板', '退出 Astra', '视图', '显示设置…', '刷新额度', '重新读取对话'} <= set(menus[0]))
+        self.assertTrue({'退出 Astra', '视图', '显示设置…', '刷新额度', '重新读取对话'} <= set(menus[0]))
         self.assertTrue(w.pin)
         run_menu('解锁位置', gear=True)
         self.assertFalse(read_preferences(w.preferences_path)['pin'])
@@ -2064,11 +2065,11 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertIn('检查失败', w.settings_dialog.status.text())
             self.assertTrue(w.settings_dialog.refresh.isEnabled())
 
-    def test_unpin_does_not_reopen_under_stationary_pointer(self):
+    def test_collapse_does_not_reopen_under_stationary_pointer(self):
         w = self.w
         w.set_hover_opens_panel(True)
         w._set_hover(True, force=True)
-        w.toggle_pin_view()
+        w._trigger_action('collapse')
         self.finish_animation()
         w._set_hover(True, force=True)
         w._commit_hover_expand()
@@ -2111,7 +2112,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertEqual(w._display_state, 'expanded')
             opened = w._active_theme()
             self.assertEqual(opened['surface'], '#181818')
-            w.toggle_pin_view()
+            w.set_view_mode('expanded')
             self.finish_animation()
             self.assertEqual(w._active_theme(), opened)
 
@@ -2150,7 +2151,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.finish_animation()
             self.assertEqual(w.geometry(), moved)
 
-    def test_right_click_pins_and_header_only_collapses_at_saved_position(self):
+    def test_right_click_full_view_and_header_collapse_at_saved_position(self):
         w = self.w
         w.host['composer_slot'] = (-3280, w.host['y']+880, -2810, w.host['y']+908)
         w.set_view_mode('auto')
@@ -2162,18 +2163,25 @@ class HUDInteractionTests(unittest.TestCase):
             self.finish_animation()
             self.assertEqual(w.geometry(), strip)
             self.assertEqual(read_preferences(w.preferences_path)['view_mode'], 'auto')
-        def select_pin():
+        view_labels = []
+        def select_full():
             menu = QApplication.activePopupWidget()
-            action = next(a for a in menu.actions() if a.text() == '固定完整面板')
-            QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+            views = next(a.menu() for a in menu.actions() if a.text() == '视图')
+            for action in views.actions():
+                if action.isSeparator():
+                    break
+                view_labels.append(action.text())
+                if action.text() == '常驻完整面板':
+                    action.trigger()
             menu.close()
         QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
         expanded = w.geometry()
         click_header()
         QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
-        QTimer.singleShot(0, select_pin)
+        QTimer.singleShot(0, select_full)
         QTest.mouseClick(w, Qt.RightButton, pos=QPoint(40, 20))
         self.finish_animation()
+        self.assertEqual(view_labels, ['输入栏统计条', '独立悬浮胶囊', '常驻精简速率卡', '常驻完整面板'])
         self.assertEqual(w.view_mode, 'expanded')
         self.assertEqual(w.geometry(), expanded)
         click_header()

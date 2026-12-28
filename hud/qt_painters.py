@@ -170,7 +170,7 @@ class HUDPainting:
         items = [
             ('theme', f'切换主题（当前：{SKINS.get(self.skin, self.skin)}）'),
             ('settings', '设置（也可右键打开）'),
-            ('collapse', '取消固定并收起' if self.view_mode == 'expanded' else '收起到小浮窗'),
+            ('collapse', '收起到小浮窗'),
         ]
         btn_size, gap = 22.0, 3.0
         start_x = w - 12.0 - len(items) * (btn_size + gap) + gap

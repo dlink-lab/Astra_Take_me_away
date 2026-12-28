@@ -1136,11 +1136,6 @@ class DialogActions:
         menu.addAction('切换或跟随对话…').triggered.connect(self.choose)
         menu.addAction('模型指纹…').triggered.connect(lambda: self.show_model_watch(probe=True))
         menu.addSeparator()
-        pin_view = menu.addAction('固定完整面板')
-        pin_view.setCheckable(True)
-        pin_view.setChecked(self.view_mode == 'expanded')
-        pin_view.triggered.connect(self.toggle_pin_view)
-
         view_sub = menu.addMenu('视图')
         vg = QActionGroup(view_sub)
         for ident, label in VIEW_MODES.items():
