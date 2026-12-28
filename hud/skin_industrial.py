@@ -25,7 +25,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-from skin_scene import LayerScene, tint
+from skin_scene import LayerScene, tint, trace_surface
 
 NEEDLE = '#e84e29'
 IRON = '#151719'
@@ -382,20 +382,8 @@ def lamp(p, center, state, ink, now=None):
 
 @lru_cache(maxsize=1)
 def chipped_paint():
-    # One stationary tile for edge nicks, worn paint and tiny cuts through the enamel.
-    tile = QPixmap(480, 144)
+    tile = QPixmap(str(Path(__file__).with_name('steam-chips.png')))
     tile.setDevicePixelRatio(3)
-    tile.fill(Qt.transparent)
-    rng = Random(1925)
-    with QPainter(tile) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        for _ in range(910):
-            point = P(rng.uniform(0, 160), rng.uniform(0, 48))
-            p.setBrush(tint(rng.choice(('#b98e62', '#c0b7a3', '#865330')), rng.randrange(85, 197)))
-            p.drawEllipse(point, rng.uniform(0.18, 0.73), rng.uniform(0.16, 0.52))
-        for _ in range(45):
-            scuff(p, rng.uniform(0, 160), rng.uniform(0, 48), rng.uniform(2, 8), rng.uniform(-4, 1), 150)
     return QBrush(tile)
 
 
@@ -482,61 +470,22 @@ def steel_texture(name='steam-steel.jpg'):
 
 @lru_cache(maxsize=1)
 def grain():
-    """Fine stationary grain shared by the steel, glass and paper."""
-    rng = Random(1920)
-    buf = rng.randbytes(384 * 256)
-    im = QImage(buf, 384, 256, 384, QImage.Format_Indexed8)
-    im.setColorTable(
-        [tint('#ffffff' if n > 127 else '#151414', abs(n - 128) * 0.22).rgba() for n in range(256)]
-    )
-    image = im.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    image = QImage(str(Path(__file__).with_name('steam-grain.png')))
     image.setDevicePixelRatio(1.65)
-    with QPainter(image) as painter:
-        painter.setRenderHint(QPainter.Antialiasing)
-        for _ in range(840):
-            x, y = rng.randrange(233), rng.randrange(156)
-            painter.setPen(QPen(tint(rng.choice(('#111315', '#fffae9')), rng.randrange(10, 44)), 0.55))
-            painter.drawLine(P(x, y), P(x + rng.randint(2, 45), y - 0.45))
-        for _ in range(25):
-            x, y = rng.randrange(233), rng.randrange(156)
-            painter.setPen(QPen(tint('#291a0c', 55), 0.45))
-            painter.drawLine(P(x, y), P(x + rng.randrange(-11, 11), y + rng.randrange(3, 24)))
     return QBrush(image)
 
 
-@lru_cache(maxsize=8)
-def oxidation(seed):
-    """Baked crevice staining, chipped edges and directional pits for small moving hardware."""
-    rand = Random(1893 + seed)
-    tile = QPixmap(96, 96)
-    tile.setDevicePixelRatio(4)
-    tile.fill(Qt.transparent)
-    with QPainter(tile) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        for i in range(15):
-            a = rand.random() * math.tau
-            r = rand.uniform(5, 11)
-            x, y = 12 + r * math.cos(a), 12 + r * math.sin(a)
-            for _ in range(14):
-                u, v = rand.gauss(x, 1.6), rand.gauss(y, 1.8)
-                rad = rand.uniform(0.16, 0.86)
-                p.setBrush(tint('#774221', 106))
-                p.drawEllipse(P(u, v), rad * 1.85, rad * 1.6)
-                p.setBrush(tint('#ebc499', 139))
-                p.drawEllipse(P(u + 0.17, v + 0.26), rad, rad * 0.8)
-                p.setBrush(tint(rand.choice(('#1a0d09', '#582812', '#8d4015')), 215))
-                p.drawEllipse(P(u, v), rad, rad * 0.8)
-        for _ in range(13):
-            scuff(p, rand.uniform(1, 22), rand.uniform(1, 22), rand.uniform(-10, 6), rand.uniform(-7, 7), 194)
-    return tile
+@lru_cache(maxsize=1)
+def oxidation():
+    # 八种固定锈斑按原始种子 0–7 横排，每格 96 个物理像素。
+    return QPixmap(str(Path(__file__).with_name('steam-rust.png')))
 
 
 def weather(p, box, seed):
     p.save()
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.setOpacity(0.76)
-    p.drawPixmap(box, oxidation(seed), QRectF(0, 0, 96, 96))
+    p.drawPixmap(box, oxidation(), QRectF(seed * 96, 0, 96, 96))
     p.restore()
 
 
@@ -1254,7 +1203,6 @@ def recorder_glass(width, height):
     return pix
 
 
-@lru_cache(maxsize=32)
 def pen_trace(coords):
     """The recorder vibrates between readings but lands on every measured turn."""
     trace = QPainterPath(P(*coords[0]))
@@ -1275,13 +1223,27 @@ def pen_trace(coords):
     return trace
 
 
+@lru_cache(maxsize=6)
+def trace_image(coords, rgb, scale):
+    # 只缓存连续数据段的双层墨迹。指针、焦点和齿轮仍随当前读数绘制。
+    path = pen_trace(coords)
+    origin, image = trace_surface(path, scale)
+    with QPainter(image) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(-origin)
+        ink = QColor.fromRgba(rgb)
+        painter.strokePath(path, QPen(tint(ink, 60), 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.strokePath(path, QPen(ink, 0.94, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    return origin, image
+
+
 def recorder_ink(color):
     # Preserve the selected hue, but limit saturation and lightness on yellowed paper.
     ink = QColor(color)
     return QColor.fromHsl(ink.hslHue(), min(82, ink.hslSaturation()), min(65, ink.lightness()))
 
 
-def recorder(p, runs, box, ink, selected, hover, latest, scene):
+def recorder(p, runs, box, ink, selected, hover, latest, scene, provisional):
     ink = recorder_ink(ink)
     bottom = box.bottom() - 6
     rod = box.right() - 14
@@ -1289,10 +1251,14 @@ def recorder(p, runs, box, ink, selected, hover, latest, scene):
     p.fillRect(rail, metal(rail, True))
     weather(p, rail.adjusted(-0.55, 0, 0.55, 0), 4)
     for run in runs:
-        path = pen_trace(tuple((pt.x(), pt.y()) for _, pt in run))
         if len(run) > 1:
-            p.strokePath(path, QPen(tint(ink, 60), 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.strokePath(path, QPen(QColor(ink), 0.94, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            coords = tuple((pt.x(), pt.y()) for _, pt in run)
+            scale = p.deviceTransform().m11()
+            # 本轮估算只改变最后一段。其余历史连成完整路径，保留各个转折处的笔触。
+            if provisional and run[-1][0] == latest and len(coords) > 2:
+                p.drawPixmap(*trace_image(coords[:-1], ink.rgba(), scale))
+                coords = coords[-2:]
+            p.drawPixmap(*trace_image(coords, ink.rgba(), scale))
         else:
             x, y = run[0][1].x(), run[0][1].y()
             p.fillRect(QRectF(x - 2, y - 0.8, 4, 1.6), QColor(ink))
@@ -1468,6 +1434,9 @@ def clock_seconds(text):
 
 class Scene(LayerScene):
     motion_key = 'steam_motion'
+    textures = (worn_glass, drum_tile, aged_lens, chipped_paint, stamped_label, steel_texture,
+                grain, oxidation, gear_raster, steel_blank, bubble_strip, glyph_strip, fuel_face,
+                sight_glass, paper_surface, recorder_glass, trace_image)
 
     def __init__(self):
         super().__init__()
@@ -1477,10 +1446,10 @@ class Scene(LayerScene):
         self.fast_until = -math.inf
         self.source = None
 
-    def begin(self, options, snap, w, h, scale):
+    def begin(self, options, snap, w, h, pixel_scale, widget_scale):
         if self.motion_key not in options:
             options = dict(options, steam_motion=options.get('margin_motion', True))
-        super().begin(options, snap, w, h, scale)
+        super().begin(options, snap, w, h, pixel_scale, widget_scale)
         self.roll = self.enabled and options.get('drum_motion', True)
         self.fast_until = -math.inf
         if snap['turn'].get('first_wait') or not self.roll:

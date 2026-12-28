@@ -5,7 +5,7 @@ import time
 from functools import lru_cache
 
 from PySide6.QtCore import QPointF as P, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QIcon, QImage, QPainter, QPen, QPixmap
 
 import forest_sprites as art
 from skin_scene import LayerScene, remaining_arcs, tint
@@ -465,6 +465,7 @@ def waiting(p, center, size, now):
 
 class Scene(LayerScene):
     motion_key = 'forest_motion'
+    textures = (bitmap, dial_base)
 
     def __init__(self):
         super().__init__()
@@ -472,11 +473,11 @@ class Scene(LayerScene):
         self.wind = 0
         self.tool = False
 
-    def begin(self, options, snap, w, h, scale):
+    def begin(self, options, snap, w, h, pixel_scale, widget_scale):
         if self.motion_key not in options:
             options = dict(options, forest_motion=options.get('margin_motion', True))
         self.tool = bool(snap['turn']['tool_active'])
-        super().begin(options, snap, w, h, scale)
+        super().begin(options, snap, w, h, pixel_scale, widget_scale)
 
     def advance(self):
         now = time.monotonic()
@@ -507,11 +508,11 @@ class Scene(LayerScene):
             )
 
         if self.active_motion or self.enabled and self.last < top + 0.6:
-            self.add(QRectF(0, 10, 16, height - 8), paint, math.inf if self.active_motion else top + 0.6)
-            s = self.scale
-            self.region |= QRegion(QRectF((w - 16) * s, 10 * s, 16 * s, (height - 8) * s).toAlignedRect())
+            extra = [QRectF(w - 16, 10, 16, height - 8)]
             if self.last < top + 0.6:
-                self.region |= QRegion(QRectF(0, 0, w * s, 18 * s).toAlignedRect())
+                extra.append(QRectF(0, 0, w, 18))
+            self.add(QRectF(0, 10, 16, height - 8), paint, math.inf if self.active_motion else top + 0.6,
+                     extra=extra)
         else:
             paint(p, 0)
 

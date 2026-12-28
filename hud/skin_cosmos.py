@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from math import cos, hypot, pi, radians, sin, tau
+from pathlib import Path
 from random import Random
 import math
 
@@ -46,7 +47,7 @@ def disk(p, point, radius, ink):
     p.drawEllipse(point, radius, radius)
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=128)
 def star_path(r, inset=0.26):
     path = QPainterPath()
     path.moveTo(0, -r)
@@ -84,31 +85,9 @@ def chip(p, rect, ink, *, badge=False, radius=6):
 
 @lru_cache(maxsize=1)
 def walnut():
-    """A single fixed, two-pixel-per-unit veneer shared by all the wooden surfaces."""
-    rng = Random(962)
-    image = QImage(768, 384, QImage.Format_RGB32)
+    # 固定木纹已按原画笔和随机种子 962 预渲染，保留原来的双倍像素密度。
+    image = QImage(str(Path(__file__).with_name('cosmos-walnut.png')))
     image.setDevicePixelRatio(2)
-    image.fill(QColor('#112654'))
-    with QPainter(image) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        # Long fibres bow around two elongated knots. Vary the stain in bands.
-        for i in range(-32, 420):
-            y = i * 0.5
-            bow = 14 * sin(y * 0.066) + 3 * sin(y * 0.145)
-            ridge = 11 * sin(y * 0.083 + 1)
-            grain = QPainterPath(P(-2, y + 2 * sin(y * 0.29)))
-            grain.cubicTo(54, y - 5, 52, y + bow, 106, y + bow * 0.65)
-            grain.cubicTo(156, y + bow * 0.33, 190, y - 5, 234, y + ridge * 0.44)
-            grain.cubicTo(298, y + ridge * 1.08, 314, y - ridge * 0.2, 386, y + 2 * sin(y * 0.29))
-            value = 12 * sin(y * 0.48) + 8 * sin(y * 1.33) + rng.uniform(-28, 22)
-            ink = '#4f84cd' if value > 0 else '#020306'
-            p.strokePath(
-                grain, stroke(tint(ink, abs(value) * (1.06 if value > 0 else 2.25)), rng.uniform(0.35, 1.5))
-            )
-        for _ in range(1550):
-            x, y = rng.uniform(0, 384), rng.uniform(0, 192)
-            p.setPen(stroke(tint(rng.choice(('#020306', '#4f84cd')), rng.randint(10, 48)), 0.48))
-            line(p, x, y, x + rng.uniform(0.6, 6), y + rng.uniform(-0.4, 0.4))
     return QBrush(image)
 
 
@@ -1090,6 +1069,7 @@ def lock_icon():
 
 class Scene(LayerScene):
     motion_key = 'cosmos_motion'
+    textures = (walnut, glyph, atlas_band)
 
     def __init__(self):
         super().__init__()

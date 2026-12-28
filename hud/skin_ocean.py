@@ -18,9 +18,8 @@ from PySide6.QtGui import (
     QPixmap,
     QPolygonF,
     QRadialGradient,
-    QRegion,
 )
-from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint
+from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint, trace_surface
 
 TAU = math.tau
 COST_INSET = 4
@@ -843,8 +842,8 @@ def aquarium(p, rect, used, color):
     p.restore()
 
 
-@lru_cache(maxsize=16)
-def water_light(points):
+@lru_cache(maxsize=6)
+def water_light(points, scale):
     # Decorations stay below the data line, never shift a reading or bridge missing rounds.
     ripple = QPainterPath(P(points[0][0], points[0][1] + 2))
     for (x, y), (u, v) in zip(points, points[1:]):
@@ -854,7 +853,12 @@ def water_light(points):
             a = x + (u - x) * (f + 0.5 * f * (1 - f) * (1 - 2 * f))
             b = y + (v - y) * f * f * (3 - 2 * f)
             ripple.lineTo(a, b + 2.5 + 1.4 * math.sin(TAU * a / 14))
-    return ripple
+    origin, image = trace_surface(ripple, scale)
+    with QPainter(image) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(-origin)
+        painter.strokePath(ripple, stroke(tint('white', 178), 1.15))
+    return origin, image
 
 
 def wave_chart(p, runs, top, bottom, ink, t, selected, hovering, latest):
@@ -880,8 +884,8 @@ def wave_chart(p, runs, top, bottom, ink, t, selected, hovering, latest):
         p.restore()
         p.strokePath(path, stroke(ink, 2))
         if len(run) > 1:
-            ripple = water_light(tuple((dot.x(), dot.y()) for _, dot in run))
-            p.strokePath(ripple, stroke(tint('white', 178), 1.15))
+            points = tuple((dot.x(), dot.y()) for _, dot in run)
+            p.drawPixmap(*water_light(points, p.deviceTransform().m11()))
         for index, dot in run:
             if len(run) == 1:
                 disk(p, dot.x(), dot.y(), 2.4, ink)
@@ -1000,6 +1004,11 @@ def turtle_angle(percent):
 
 
 def tide(p, box, percent, text, t, count, rise=1, phase=0):
+    tide_face(p, box, percent, t, count, rise)
+    tide_reading(p, box, percent, text, t, rise, phase)
+
+
+def tide_face(p, box, percent, t, count, rise):
     p.save()
     p.translate(box.center())
     radius = box.width() / 2 - 1.5
@@ -1045,6 +1054,14 @@ def tide(p, box, percent, text, t, count, rise=1, phase=0):
         else:
             p.setPen(stroke(BLUE, 1.2))
             line(p, 0, -radius - 2.4, 0, -radius + 2.4)
+    p.restore()
+
+
+def tide_reading(p, box, percent, text, t, rise, phase):
+    p.save()
+    p.translate(box.center())
+    if percent is not None:
+        radius = box.width() / 2 - 1.5
         a = turtle_angle(percent)
         if rise < 1:
             a = a + 10 * (1 - min(1, rise * 2))
@@ -1161,6 +1178,7 @@ def waiting(p, rect, ink, phase):
 
 class Scene(LayerScene):
     motion_key = 'ocean_motion'
+    textures = (sprite, water_light)
 
     def __init__(self):
         super().__init__()
@@ -1183,11 +1201,7 @@ class Scene(LayerScene):
             self.add(
                 QRectF(0, 32, 15, h - 34),
                 lambda painter, now: bubbles(painter, w, h, self.distance, math.sin(now * 3) if tool else 0),
-            )
-            self.region |= QRegion(
-                QRectF(
-                    (w - 15) * self.scale, 32 * self.scale, 15 * self.scale, (h - 34) * self.scale
-                ).toAlignedRect()
+                extra=(QRectF(w - 15, 32, 15, h - 34),),
             )
         else:
             bubbles(p, w, h, 0, 0)
@@ -1216,23 +1230,21 @@ class Scene(LayerScene):
     def meter(self, p, box, t, row, count, fish):
         start = self.reset_at.get(row['window_minutes'], -math.inf)
         reset = self.enabled and self.last - start < 0.5
+        percent, text = row['time_left_percent'], row['clock_text']
 
         def clock(painter, now):
-            tide(
-                painter,
-                box,
-                row['time_left_percent'],
-                row['clock_text'],
-                t,
-                count,
-                min(1, (now - start) / 0.4) if reset else 1,
-                phase=now if self.moving or reset else 0,
-            )
+            rise = min(1, (now - start) / 0.4) if reset else 1
+            if reset:
+                tide_face(painter, box, percent, t, count, rise)
+            tide_reading(painter, box, percent, text, t, rise, now)
 
-        if reset or (self.moving and row['time_left_percent'] is not None):
+        if reset or (self.moving and percent is not None):
+            # 普通动画只动海龟。水位与刻度留在底层，额度重置时才随帧绘制。
+            if not reset:
+                tide_face(p, box, percent, t, count, 1)
             self.add(box.adjusted(-6, -6, 6, 6), clock, math.inf if self.moving else start + 0.5)
         else:
-            clock(p, self.last)
+            tide(p, box, percent, text, t, count)
         if fish is None:
             return
 

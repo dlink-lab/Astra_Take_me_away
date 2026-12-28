@@ -414,6 +414,33 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertTrue(dlg.sealife_buttons[False].isChecked())
         dlg.accept()
 
+    def test_animation_bounds_follow_widget_scale_independently_of_display_dpi(self):
+        from PySide6.QtGui import QPaintEvent
+        w = self.w
+        w._init_demo_data()
+        w._apply_demo_state('running')
+        w.set_view_mode('expanded')
+        with patch('skin_scene.motion_allowed', return_value=True):
+            for skin in ('ocean', 'cosmos', 'forest', 'industrial'):
+                w.set_skin(skin)
+                for scale in (1, 1.25):
+                    w.set_scale(scale)
+                    self.finish_animation()
+                    for dpr in (1, 1.5, 2):
+                        with self.subTest(skin=skin, scale=scale, dpr=dpr):
+                            image = QImage(w.size() * dpr, QImage.Format_ARGB32_Premultiplied)
+                            image.setDevicePixelRatio(dpr)
+                            with QPainter(image) as painter:
+                                w._paint_frame(painter, QPaintEvent(w.rect()))
+                            scene = w._scene
+                            self.assertAlmostEqual(scene.layer.devicePixelRatio(), dpr * w.render_scale)
+                            self.assertFalse(scene.region.isEmpty())
+                            self.assertTrue(w.rect().contains(scene.region.boundingRect()))
+                            if dpr == 1:
+                                expected = scene.region
+                            else:
+                                self.assertEqual(scene.region, expected)
+
     def test_fresh_ocean_wait_tool_and_running_keep_overlays_local(self):
         w = self.w
         self.assertEqual(w.skin, 'ocean')

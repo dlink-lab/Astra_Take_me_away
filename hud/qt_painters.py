@@ -88,10 +88,15 @@ class HUDPainting:
         """常用内容用大字，长数值只在本列内缩小，不改变布局高度。"""
         if self.skin=='industrial':
             style['bold'] = True
-        font = self._font(size, **style)
+        return self._fitted_font(text, width, size, **style)
+
+    @staticmethod
+    @lru_cache(maxsize=256)
+    def _fitted_font(text, width, size, **style):
+        font = HUDPainting._font(size, **style)
         while size > 9 and QFontMetricsF(font).horizontalAdvance(text) > width:
             size -= 1
-            font = self._font(size, **style)
+            font = HUDPainting._font(size, **style)
         return font
 
     @staticmethod
@@ -1436,7 +1441,8 @@ class HUDPainting:
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
         if theme['shell']=='industrial':
-            steam.recorder(p,runs,box,line_color,selected,hovering,len(samples)-1,self._scene)
+            steam.recorder(p, runs, box, line_color, selected, hovering, len(samples)-1,
+                           self._scene, samples[-1].get('provisional'))
         elif theme['shell']=='forest':
             forest.fox_chart(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
         elif theme['shell']=='cosmos':

@@ -5,7 +5,7 @@ import math
 import os
 import time
 
-from PySide6.QtCore import QPointF as P, QRectF, Qt
+from PySide6.QtCore import QPointF as P, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPixmap, QRegion
 
 
@@ -30,6 +30,16 @@ def remaining_arcs(percent, ticks):
     return [max(0, min(1, i + 1 - elapsed)) for i in range(ticks)]
 
 
+def trace_surface(path, scale):
+    # 对齐物理像素，给抗锯齿描边留出边距，贴回曲线时不移动采样点。
+    rect = path.boundingRect().adjusted(-2, -2, 2, 2)
+    origin = P(math.floor(rect.left() * scale) / scale, math.floor(rect.top() * scale) / scale)
+    image = QPixmap(math.ceil(rect.width() * scale) + 1, math.ceil(rect.height() * scale) + 1)
+    image.setDevicePixelRatio(scale)
+    image.fill(Qt.transparent)
+    return origin, image
+
+
 class LayerScene:
     """One backing layer for this window, with small animated overlays on the existing timer."""
 
@@ -45,10 +55,12 @@ class LayerScene:
         self.previous = {}
         self.reset_at = {}
 
-    def begin(self, options, snap, w, h, scale):
+    def begin(self, options, snap, w, h, pixel_scale, widget_scale):
         self.jobs.clear()
         self.region = QRegion()
-        self.scale = scale
+        # QWidget.update 和 QPaintEvent 使用控件坐标，只有离屏贴图需要乘屏幕 DPR。
+        self.widget_scale = widget_scale
+        self.bounds = QRect(0, 0, round(w * widget_scale), round(h * widget_scale))
         turn = snap['turn']
         self.enabled = options.get(self.motion_key, True) and motion_allowed()
         if not self.enabled:
@@ -77,29 +89,34 @@ class LayerScene:
                 if value > old_value and (value == 100 or new_period):
                     self.reset_at[period] = self.last
             self.previous[period] = (value, remaining)
-        size = math.ceil(w * scale), math.ceil(h * scale)
+        size = math.ceil(w * pixel_scale), math.ceil(h * pixel_scale)
         if self.layer is None or (self.layer.width(), self.layer.height()) != size:
             self.layer = QPixmap(*size)
-        self.layer.setDevicePixelRatio(scale)
+        self.layer.setDevicePixelRatio(pixel_scale)
         self.layer.fill(Qt.transparent)
 
     def advance(self):
         self.last = time.monotonic()
 
-    def add(self, rect, draw, until=math.inf):
-        self.jobs.append((draw, until))
-        s = self.scale
-        self.region |= QRegion(
-            QRectF(rect.x() * s, rect.y() * s, rect.width() * s, rect.height() * s).toAlignedRect()
-        )
+    def add(self, rect, draw, until=math.inf, *, extra=()):
+        # 两侧共享一次绘制，保留中间无需刷新的空白。
+        s = self.widget_scale
+        area = QRegion()
+        for box in (rect, *extra):
+            scaled = QRectF(box.x() * s, box.y() * s, box.width() * s, box.height() * s)
+            area |= scaled.toAlignedRect().adjusted(-1, -1, 1, 1).intersected(self.bounds)
+        self.region |= area
+        self.jobs.append((area, draw, until))
 
-    def paint(self, p):
+    def paint(self, p, dirty=None):
+        # QWidget 的系统裁剪已限制底图拷贝。到期的动画仍需画最后一帧，避免滚轮留白。
         p.drawPixmap(P(), self.layer)
-        for draw, until in self.jobs:
-            draw(p, min(self.last, until))
+        for area, draw, until in self.jobs:
+            if dirty is None or dirty.intersects(area):
+                draw(p, min(self.last, until))
 
     def running(self):
-        return self.enabled and any(end > self.last for _, end in self.jobs)
+        return self.enabled and any(end > self.last for _, _, end in self.jobs)
 
     def draw_backdrop(self, p, w, h, t, pill, compact, stops, shell):
         scale = p.deviceTransform().m11()

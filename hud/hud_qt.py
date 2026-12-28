@@ -901,6 +901,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     # --- Preference actions ---
     def apply_skin(self):
+        if self._scene:
+            # 动画回调会引用旧场景，先断开引用再释放该主题的贴图。
+            self._scene.jobs.clear()
+            for texture in self._scene.textures:
+                texture.cache_clear()
         self._apply_skin_palette()
         self._refresh_acrylic()
         self._show_toast(f'主题：{SKINS[self.skin]}')
@@ -1492,10 +1497,13 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _paint_scene(self, p, event, w, h, snap, theme):
         scene = self._scene
         # Tick repaints only the previous overlay bounds. Never replace hit regions on a tick.
-        if scene.layer is not None and event.region().subtracted(scene.region).isEmpty():
-            scene.paint(p)
+        dirty = event.region()
+        if (scene.layer is not None and scene.bounds == self.rect()
+                and scene.layer.devicePixelRatio() == p.deviceTransform().m11()
+                and scene.widget_scale == self.render_scale and dirty.subtracted(scene.region).isEmpty()):
+            scene.paint(p, dirty)
             return
-        scene.begin(self.display_options, snap, w, h, p.deviceTransform().m11())
+        scene.begin(self.display_options, snap, w, h, p.deviceTransform().m11(), self.render_scale)
         self._hit_regions.clear()
         self._compaction_rect = self._activity_box = None
         painter_type = steam.StampedPainter if self.skin=='industrial' else QPainter
