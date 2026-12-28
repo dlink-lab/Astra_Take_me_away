@@ -6,6 +6,7 @@ import re
 from contextlib import closing
 from pathlib import Path, PureWindowsPath
 import sqlite3
+import stat
 import time
 from backports import zstd
 from routing import UUID, normalized
@@ -137,25 +138,46 @@ def rollout_owner(path):
     return None
 
 
-def rollout_paths(home, ident=None, *, compressed=False):
+def _session_directory(entry, root):
+    # Windows 的目录联接不一定是符号链接。只在遇到重解析点时核对目标目录。
+    if os.name == 'nt':
+        attrs = entry.stat(follow_symlinks=False).st_file_attributes
+        if attrs & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return Path(entry.path).resolve().is_relative_to(root.resolve())
+    return True
+
+
+def rollout_entries(home, *, compressed=False):
+    suffixes = ('.jsonl', '.jsonl.zst') if compressed else ('.jsonl',)
     for folder in ('sessions', 'archived_sessions'):
         root = home / folder
-        for directory, children, names in os.walk(root):
-            # Do not follow directory junctions out of the session tree.
-            if os.name == 'nt':
-                children[:] = [
-                    name
-                    for name in children
-                    if not os.path.islink(os.path.join(directory, name))
-                    and Path(directory, name).resolve().is_relative_to(root.resolve())
-                ]
-            for name in names:
-                if not (name.endswith('.jsonl') or (compressed and name.endswith('.jsonl.zst'))) or (ident and ident not in name):
-                    continue
-                path = Path(directory) / name
-                if path.is_symlink() or (ident and rollout_owner(path) != ident):
-                    continue
-                yield str(path)
+        pending = [root]
+        while pending:
+            directory = pending.pop()
+            children = []
+            try:
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                if _session_directory(entry, root):
+                                    children.append(entry.path)
+                            elif entry.name.endswith(suffixes) and entry.is_file(follow_symlinks=False):
+                                yield entry
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+            pending.extend(reversed(children))
+
+
+def rollout_paths(home, ident=None, *, compressed=False):
+    for entry in rollout_entries(home, compressed=compressed):
+        if ident and (ident not in entry.name or rollout_owner(Path(entry.path)) != ident):
+            continue
+        yield entry.path
 
 
 def rollout_index(home):

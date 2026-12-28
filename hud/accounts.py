@@ -340,18 +340,22 @@ class QuotaGuard:
 
 
 def recent_limit_events(home, *, cache=None):
-    from catalog import rollout_paths
-    # Bounded tail reads inspect usage events only; do not open credentials or start any service.
+    from catalog import rollout_entries
+    # 旧日期目录里的续聊也会更新。按枚举得到的修改时间排名，只为入选项查询完整文件标识。
     def dated_paths():
-        for name in rollout_paths(home):
-            p = Path(name)
+        for entry in rollout_entries(home):
             try:
-                stat = p.stat()
-                yield stat.st_mtime_ns, p, stat.st_size, stat.st_ino
+                yield entry.stat(follow_symlinks=False).st_mtime_ns, Path(entry.path)
             except OSError:
                 continue
 
-    recent = heapq.nlargest(24, dated_paths())
+    recent = []
+    for _, path in heapq.nlargest(24, dated_paths()):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        recent.append((stat.st_mtime_ns, path, stat.st_size, stat.st_ino))
     if cache is not None:
         for stale in cache.keys() - set(recent):
             del cache[stale]

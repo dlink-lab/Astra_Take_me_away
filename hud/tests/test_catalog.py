@@ -11,6 +11,28 @@ from unittest.mock import patch
 A='00000001-0000-7000-8000-000000000001'
 B='00000002-0000-7000-8000-000000000002'
 class CatalogTests(unittest.TestCase):
+    def test_scan_skips_external_links_and_filters_archives(self):
+        from catalog import rollout_paths
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            day = home / 'sessions' / '2026' / '12' / '23'
+            day.mkdir(parents=True)
+            plain = day / f'rollout-{A}.jsonl'
+            archive = home / 'archived_sessions' / f'rollout-{B}.jsonl.zst'
+            archive.parent.mkdir()
+            plain.touch()
+            archive.touch()
+            outside = home / 'outside'
+            outside.mkdir()
+            (outside / 'external.jsonl').touch()
+            try:
+                (day / 'link').symlink_to(outside, target_is_directory=True)
+                (day / 'alias.jsonl').symlink_to(outside / 'external.jsonl')
+            except OSError as exc:
+                self.skipTest(str(exc))
+            self.assertEqual(list(rollout_paths(home)), [str(plain)])
+            self.assertEqual(list(rollout_paths(home, B, compressed=True)), [str(archive)])
+
     def test_compressed_history_and_stale_plain_path_resolve_without_duplicates(self):
         from backports import zstd
         from catalog import rollout_owner

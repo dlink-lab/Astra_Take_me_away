@@ -12,6 +12,23 @@ from meter import read_official
 
 RAW=dict(limit_id='codex',primary=dict(used_percent=20,window_minutes=300,resets_at=10000),secondary=dict(used_percent=30,window_minutes=10080,resets_at=20000))
 class AccountTests(unittest.TestCase):
+    def test_quota_scan_includes_a_resumed_chat_in_an_old_directory(self):
+        from accounts import recent_limit_events
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            for year in ('2025', '2026'):
+                (home / 'sessions' / year).mkdir(parents=True)
+            for index in range(30):
+                path = home / 'sessions' / '2026' / f'{index}.jsonl'
+                path.touch()
+                os.utime(path, (100, 100))
+            resumed = home / 'sessions' / '2025' / 'chat.jsonl'
+            event = dict(type='event_msg', timestamp='2026-12-24T11:00:00Z',
+                         payload=dict(type='token_count', rate_limits=RAW))
+            resumed.write_text(json.dumps(event) + '\n')
+            self.assertEqual([limits for limits, _ in recent_limit_events(home)], [RAW])
+
     def test_quota_tail_cache_tracks_append_and_removal(self):
         from accounts import recent_limit_events
         with tempfile.TemporaryDirectory() as folder:
