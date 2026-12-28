@@ -1,4 +1,6 @@
-"""Stable desktop release channel. The isolated build substitutes a different key and URL."""
+"""Windows release channels. Isolated builds substitute the key and URLs."""
+import re
+
 VERSION = '1.3.0'
 REPOSITORY = 'zhaotingding/Astra_Take_me_away'
 PUBLIC_KEY = 'drTjAQFYyccQfJ+/nWT5k2dR1caclN3Ilgxb/Fn8zAQ='
@@ -7,6 +9,10 @@ HOMEPAGE = f'https://github.com/{REPOSITORY}'
 BASE = f'{HOMEPAGE}/releases'
 APP_ID = 'Astra_Take_me_away' + ('-Test' if TEST else '')
 MANIFEST = 'astra-windows-x64.json'
+BETA_BRANCH = 'Beta'
+RELEASES_API = f'https://api.github.com/repos/{REPOSITORY}/releases'
+STABLE_VERSION = re.compile(r'(?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2}')
+BETA_VERSION = re.compile(STABLE_VERSION.pattern + r'-beta\.[1-9][0-9]{0,3}')
 
 
 def filename(version):

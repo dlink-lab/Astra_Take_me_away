@@ -44,6 +44,7 @@ class Settings(QDialog):
         self.ui = hud.ui
         self.working = False
         self.checking = False
+        self.checking_beta = hud.beta_updates
         self.full_fallback = None
         self.next_check = 0
         self.setWindowTitle(HUD_NAME + ' · 设置与更新')
@@ -64,7 +65,8 @@ class Settings(QDialog):
         self.refresh.clicked.connect(self.check)
         title_row.addWidget(self.refresh)
         body.addLayout(title_row)
-        self.status = QLabel(f'启动时及每 {CHECK_SECONDS//60} 分钟检查一次稳定版' if getattr(hud, 'resident', False)
+        channel = '稳定版和内测版' if hud.beta_updates else '稳定版'
+        self.status = QLabel(f'启动时及每 {CHECK_SECONDS//60} 分钟检查一次{channel}' if getattr(hud, 'resident', False)
                              else '开发预览 · 自动安装仅适用于 Windows 安装版')
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.PlainText)
@@ -115,6 +117,13 @@ class Settings(QDialog):
         self.language_box.activated.connect(lambda index: hud.set_language(self.language_box.itemData(index)))
         language_row.addWidget(self.language_box)
         body.addLayout(language_row)
+        beta_row = QHBoxLayout()
+        beta_row.addWidget(QLabel('内测计划'))
+        beta_row.addStretch()
+        self.beta = QPushButton()
+        self.beta.clicked.connect(self.confirm_beta)
+        beta_row.addWidget(self.beta)
+        body.addLayout(beta_row)
         def divider():
             rule = QFrame()
             rule.setObjectName('rule')
@@ -165,7 +174,56 @@ class Settings(QDialog):
             self.timer.start(30_000)
             QTimer.singleShot(1800, self, self.check_if_due)
 
+    def confirm_beta(self):
+        if self.working and not self.checking:
+            return
+        joining = not self.hud.beta_updates
+        dialog = QDialog(self if self.isVisible() else self.hud, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        dialog.setWindowTitle(self.ui('参加内测' if joining else '退出内测'))
+        dialog.setStyleSheet(self.styleSheet())
+        body = QVBoxLayout(dialog)
+        body.setContentsMargins(22, 18, 22, 18)
+        body.setSpacing(12)
+        title = QLabel(self.ui('参加 Astra 内测？' if joining else '退出 Astra 内测？'))
+        title.setObjectName('name')
+        body.addWidget(title)
+        text = ('内测版更新更频繁，可能有更多错误或不稳定的功能。加入后会收到内测更新提醒，是否安装由你决定。可随时退出。'
+                if joining else '退出后只接收稳定版更新提醒。已安装的版本会保留，直到有更新的稳定版。')
+        message = QLabel(self.ui(text))
+        message.setWordWrap(True)
+        message.setFixedWidth(324)
+        body.addWidget(message)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton(self.ui('取消'))
+        confirm = QPushButton(self.ui('确认加入' if joining else '确认退出'))
+        cancel.setDefault(True)
+        confirm.setAutoDefault(False)
+        cancel.clicked.connect(dialog.reject)
+        confirm.clicked.connect(dialog.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(confirm)
+        body.addLayout(buttons)
+        accepted = dialog.exec() == QDialog.Accepted
+        dialog.deleteLater()
+        if not accepted or self.hud.closed:
+            return
+        self.hud.beta_updates = joining
+        if not self.hud.save_preferences():
+            self.hud.beta_updates = not joining
+            self.ui.set(self.status, '无法保存内测设置，请检查文件权限。')
+            self.present()
+            return
+        self.sync_language()
+        self.hud.update_available = None
+        self.install.hide()
+        self.hud.draw()
+        if not self.working:
+            self.check()
+
     def sync_language(self):
+        self.ui.set(self.beta, '已加入内测' if self.hud.beta_updates else '参加内测')
+        self.beta.setToolTip(self.ui('点击退出内测' if self.hud.beta_updates else '点击了解内测计划'))
         self.language_box.setCurrentIndex(self.language_box.findData(self.hud.language))
         for i in range(self.theme.count()):
             label = self.group_rows.get(i) or SKINS[self.theme.itemData(i)]
@@ -274,6 +332,9 @@ class Settings(QDialog):
             return
         self.working = True
         self.checking = item is None
+        beta = self.hud.beta_updates
+        self.checking_beta = beta
+        self.beta.setEnabled(self.checking)
         self.refresh.setEnabled(False)
         self.install.hide()
         self.bar.setValue(0)
@@ -286,7 +347,7 @@ class Settings(QDialog):
                 self.full_fallback = {k:v for k,v in item.items() if k != 'delta'}
                 item = dict(item['delta'], version=item['version'])
         else:
-            self.ui.set(self.status, '正在检查稳定版…')
+            self.ui.set(self.status, '正在检查稳定版和内测版…' if beta else '正在检查稳定版…')
 
         def progress(percent):
             if not self.hud.closed:
@@ -294,7 +355,7 @@ class Settings(QDialog):
 
         def work():
             try:
-                value = updates.download(item, progress) if item else updates.check()
+                value = updates.download(item, progress) if item else updates.check(beta=beta)
                 error = ''
             except (OSError, HTTPException, ValueError) as exc:
                 reason = str(exc) if isinstance(exc, (ValueError, HTTPError)) else '网络或文件不可用，请稍后重试'
@@ -320,6 +381,11 @@ class Settings(QDialog):
             return
         self.bar.hide()
         if self.checking:
+            # The user can switch channels while a background request is outstanding.
+            if self.checking_beta != self.hud.beta_updates:
+                self.working = self.checking = False
+                self.check()
+                return
             self.next_check = time.time() + (RETRY_SECONDS if error else CHECK_SECONDS)
             self.checking = False
         if error:
@@ -333,7 +399,16 @@ class Settings(QDialog):
                 self.hud.update_available = value
                 if self.hud.visible:
                     self.hud.draw()
-            summary = f"发现新版 v{value['version']} · 签名已验证" if value else '已是最新稳定版'
+            if value:
+                label = '发现内测版 v' if value.get('channel') == release.BETA_BRANCH else '发现新版 v'
+                summary = f"{label}{value['version']} · 签名已验证"
+            else:
+                if self.hud.beta_updates:
+                    summary = '暂无更新的稳定版或内测版'
+                elif release.BETA_VERSION.fullmatch(release.VERSION):
+                    summary = '暂无更高版本的稳定版'
+                else:
+                    summary = '已是最新稳定版'
             if value and 'size' in value:
                 summary += '\n' + download_label(value)
             self.ui.set(self.status, summary)
@@ -353,6 +428,7 @@ class Settings(QDialog):
         self.full_fallback = None
         self.working = False
         self.refresh.setEnabled(True)
+        self.beta.setEnabled(True)
         self.install.setVisible(bool(self.hud.update_available and getattr(self.hud, 'resident', False)))
         self.adjustSize()
 

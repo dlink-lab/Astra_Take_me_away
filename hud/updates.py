@@ -1,6 +1,7 @@
 """Fetch signed GitHub release metadata and stage a verified Windows x64 installer."""
 import base64
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ def canonical(payload):
     return json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
-def verify(raw):
+def verify(raw, *, beta_version=None):
     from packaging.version import Version
     try:
         manifest = json.loads(raw)
@@ -30,7 +31,12 @@ def verify(raw):
             raise InvalidSignature
         key.verify(canonical(item), signature)
         version = item['version']
-        if not (re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', version)
+        if beta_version is None:
+            valid = release.STABLE_VERSION.fullmatch(version) and item.get('channel', 'stable') == 'stable'
+        else:
+            valid = (release.BETA_VERSION.fullmatch(version) and version == beta_version
+                     and item.get('channel') == release.BETA_BRANCH)
+        if not (valid
                 and item['repo'] == release.REPOSITORY and item['file'] == release.filename(version)
                 and type(item['size']) is int and 0 < item['size'] <= 512 * 1024**2
                 and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
@@ -49,15 +55,68 @@ def verify(raw):
     return item if Version(version) > Version(release.VERSION) else None
 
 
-def check():
+def _read(url, limit):
+    request = Request(url, headers={'Cache-Control': 'no-cache', 'Pragma': 'no-cache',
+                                    'User-Agent': 'Astra-Take-me-away/' + release.VERSION})
+    with urlopen(request, timeout=12) as response:
+        return response.read(limit)
+
+
+def _stable():
     try:
-        request = Request(f'{release.BASE}/latest/download/{release.MANIFEST}',
-                          headers={'Cache-Control': 'no-cache', 'Pragma': 'no-cache'})
-        with urlopen(request, timeout=12) as response:
-            return verify(response.read(16384))
+        return verify(_read(f'{release.BASE}/latest/download/{release.MANIFEST}', 16384))
     except HTTPError as exc:
         if exc.code == 404:
             raise ValueError('尚未发布公开版本，或更新地址不可用') from exc
+        raise
+
+
+def _beta(current):
+    from packaging.version import Version
+    # GitHub discovery is advisory. Only our signed manifest can authorize a download.
+    rows = json.loads(_read(release.RELEASES_API + '?per_page=30', 2 * 1024**2))
+    if not isinstance(rows, list):
+        raise ValueError('发布清单或平台不匹配')
+    best = Version(current)
+    candidate = None
+    for row in rows:
+        if not (isinstance(row, dict) and row.get('draft') is False and row.get('prerelease') is True
+                and row.get('target_commitish') == release.BETA_BRANCH):
+            continue
+        tag = row.get('tag_name')
+        if not isinstance(tag, str) or not tag.startswith('v') or not release.BETA_VERSION.fullmatch(tag[1:]):
+            continue
+        version = tag[1:]
+        if Version(version) <= best:
+            continue
+        assets = row.get('assets')
+        if not isinstance(assets, list):
+            continue
+        names = {a['name'] for a in assets if isinstance(a, dict) and isinstance(a.get('name'), str)}
+        if {release.MANIFEST, release.filename(version)} <= names:
+            candidate, best = version, Version(version)
+    if candidate:
+        raw = _read(f'{release.BASE}/download/v{candidate}/{release.MANIFEST}', 16384)
+        return verify(raw, beta_version=candidate)
+    return None
+
+
+def check(beta=False):
+    if not beta:
+        return _stable()
+    # A missing channel must not suppress a verified update from the other channel.
+    try:
+        stable = _stable()
+    except (OSError, HTTPException, ValueError):
+        candidate = _beta(release.VERSION)
+        if candidate:
+            return candidate
+        raise
+    try:
+        return _beta(stable['version'] if stable else release.VERSION) or stable
+    except (OSError, HTTPException, ValueError):
+        if stable:
+            return stable
         raise
 
 

@@ -1,4 +1,4 @@
-"""Build the per-user NSIS installer and sign the matching stable-channel manifest."""
+"""Build the per-user NSIS installer and sign the matching update manifest."""
 import argparse
 import base64
 import hashlib
@@ -13,6 +13,7 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
+from packaging.version import Version
 from PIL import Image, ImageDraw
 import publisher
 
@@ -61,6 +62,11 @@ def build_capture(work):
     return output
 
 
+def windows_version(version):
+    parsed = Version(version)
+    return (*parsed.release, parsed.pre[1] if parsed.pre else 0)
+
+
 def freeze(work, version, test, pub):
     src = work/'src'
     src.mkdir(parents=True, exist_ok=True)
@@ -69,17 +75,19 @@ def freeze(work, version, test, pub):
     for name in ('steam-steel.jpg','steam-plates.jpg','steam-nameplate.jpg'):
         shutil.copy2(HUD/name,src/name)
     channel = (HUD/'release.py').read_text(encoding='utf-8')
+    if not test and release.BETA_VERSION.fullmatch(version):
+        channel = channel.replace(f"VERSION = '{release.VERSION}'", f"VERSION = '{version}'")
     if test:
         shutil.copy2(HERE/'test_driver.py', src)
         for name, value in [('TEST', True), ('PUBLIC_KEY', pub), ('VERSION', version)]:
             channel, count = re.subn(rf'^{name} = .*$', f'{name} = {value!r}', channel, flags=re.M)
             if count != 1:
                 raise ValueError(f'Missing or duplicate release assignment: {name}')
-        channel += "\nBASE = 'http://127.0.0.1:49261/releases'\n"
+        channel += "\nBASE = 'http://127.0.0.1:49261/releases'\nRELEASES_API = BASE\n"
     (src/'release.py').write_text(channel, encoding='utf-8')
     capture = build_capture(work)
     icon(work/'astra.ico')
-    nums = tuple(map(int, version.split('.'))) + (0,)
+    nums = windows_version(version)
     info = dict(FileDescription='Astra Take Me Away', ProductName='Astra Take Me Away',
                 OriginalFilename='AstraHUD.exe', FileVersion=version, ProductVersion=version)
     strings = ','.join(f'StringStruct({k!r},{v!r})' for k,v in info.items())
@@ -188,6 +196,7 @@ def compile_setup(work, app, output, test, version, *, delta_from=None):
     if not delta_from:
         build_transaction(work, app, test, version)
     subprocess.run([str(nsis), '/V2', '/INPUTCHARSET', 'UTF8', '/DVERSION='+version,
+                    '/DWINVERSION=' + '.'.join(map(str, windows_version(version))),
                     '/DID='+release.APP_ID, '/DWORK='+str(work), '/DOUTPUT='+str(output),
                     *(['/DDELTA_FROM='+delta_from, '/DDELTA_FILES='+str(app)] if delta_from else []),
                     *(['/DTEST'] if test else []), str(HERE/'windows'/'setup.nsi')], check=True)
@@ -225,20 +234,27 @@ def build_delta(target, app, test, version, old):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--test-version', help='Isolated loopback test installer only')
+    channel = parser.add_mutually_exclusive_group()
+    channel.add_argument('--test-version', help='Isolated loopback test installer only')
+    channel.add_argument('--beta-version', help='Signed Beta prerelease, e.g. 1.3.1-beta.1')
     parser.add_argument('--delta-from', help='Use this previous version instead of the latest local inventory')
     args = parser.parse_args()
     test = args.test_version is not None
-    version = args.test_version if test else release.VERSION
-    if not re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', version):
-        raise ValueError('Expected a stable three-part version number')
-    if not test:
+    version = args.test_version if test else args.beta_version if args.beta_version is not None else release.VERSION
+    beta = bool(release.BETA_VERSION.fullmatch(version))
+    if args.beta_version is not None and not beta:
+        parser.error('Expected X.Y.Z-beta.N with N starting at 1')
+    if not test and args.beta_version is None and beta:
+        parser.error('Use --beta-version for prereleases')
+    if not beta and not release.STABLE_VERSION.fullmatch(version):
+        parser.error('Expected X.Y.Z or X.Y.Z-beta.N')
+    if not test and not beta:
         if not re.search(rf'^\*\*Windows x64\*\* .* v{re.escape(version)}$', (ROOT/'README.md').read_text(encoding='utf-8'), re.M):
             raise ValueError('Version mismatch in README.md')
         for file in (HUD/'plugin.json', HUD/'.codex-plugin'/'plugin.json'):
             if json.loads(file.read_text(encoding='utf-8'))['version'] != version:
                 raise ValueError(f'Version mismatch in {file}')
-    else:
+    if test:
         release.APP_ID += '-Test'
     subprocess.run([sys.executable, '-s', str(ROOT/'tools/prepare_dubias.py'), '--check'], check=True)
     signer = publisher.key(test, create=test)
@@ -247,21 +263,22 @@ def main():
         raise ValueError('The local signing key does not match the pinned publisher key')
     if not local_encoder():
         raise RuntimeError('Prepare the vocabulary before building')
-    root = Path(os.environ.get('ASTRA_TEST_DIST', HERE/'dist'/'test')) if test else HERE/'dist'/'stable'
+    root = Path(os.environ.get('ASTRA_TEST_DIST', HERE/'dist'/'test')) if test else HERE/'dist'/('beta' if beta else 'stable')
     target = root.resolve()/version
     work = target/'work'
     output = target/release.filename(version)
     app = freeze(work, version, test, public)
     compile_setup(work, app, output, test, version)
     item = dict(version=version, repo=release.REPOSITORY, **asset(output))
-    def number(v):
-        return tuple(map(int, v.split('.')))
-    older = [d.name for d in target.parent.iterdir() if re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', d.name)
-             and number(d.name) < number(version) and (d/'work/files.tsv').is_file() and (d/release.MANIFEST).is_file()]
+    if beta:
+        item['channel'] = release.BETA_BRANCH
+    pattern = release.BETA_VERSION if beta else release.STABLE_VERSION
+    older = [d.name for d in target.parent.iterdir() if pattern.fullmatch(d.name)
+             and Version(d.name) < Version(version) and (d/'work/files.tsv').is_file() and (d/release.MANIFEST).is_file()]
     if args.delta_from and args.delta_from not in older:
         parser.error('Expected an earlier build with manifest and work/files.tsv')
     if older:
-        delta = build_delta(target, app, test, version, args.delta_from or max(older, key=number))
+        delta = build_delta(target, app, test, version, args.delta_from or max(older, key=Version))
         if delta['size'] < item['size']:
             item['delta'] = delta
             print(delta)

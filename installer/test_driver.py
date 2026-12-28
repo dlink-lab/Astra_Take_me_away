@@ -41,12 +41,20 @@ def observe(hud, root):
                 choose(dialog.theme, 'forest')
             elif action == 'english':
                 choose(dialog.language_box, 'en')
+            elif action == 'join-beta':
+                from PySide6.QtWidgets import QApplication, QPushButton
+                def consent():
+                    prompt = QApplication.activeModalWidget()
+                    button = next(b for b in prompt.findChildren(QPushButton) if b.text() == 'Join beta')
+                    QTest.mouseClick(button, Qt.LeftButton)
+                QTimer.singleShot(50, consent)
+                QTest.mouseClick(dialog.beta, Qt.LeftButton)
             elif action in ('install', 'refresh'):
                 button = getattr(dialog, action)
                 if button.isVisible() and button.isEnabled():
                     QTest.mouseClick(button, Qt.LeftButton)
         state = dict(pid=os.getpid(), version=release.VERSION, capture=capture, modelbank=modelbank,
-                     language=hud.language, pending_probe=hud.install_reason, status=dialog.status.text(), available=hud.update_available, theme=hud.skin,
+                     language=hud.language, beta=hud.beta_updates, pending_probe=hud.install_reason, status=dialog.status.text(), available=hud.update_available, theme=hud.skin,
                      working=dialog.working, installer=dialog.install.isVisible(), encoder=encoder,
                      dubias=(TOOLS/'rerank.dll').is_file() and (TOOLS/'shared_detector.bin').is_file(), visible=dialog.isVisible(),
                      qt_only='tkinter' not in sys.modules, offline_rates=bool(hud.price_catalog.state[0]))

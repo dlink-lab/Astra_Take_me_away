@@ -1327,11 +1327,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.selector._populate(self.selector._search.text())
         self.draw()
 
-    def show_settings(self):
+    def _update_settings(self):
         if self.settings_dialog is None:
             from update_panel import Settings
             self.settings_dialog = Settings(self)
-        self.settings_dialog.present()
+        return self.settings_dialog
+
+    def show_settings(self):
+        self._update_settings().present()
 
     def show_updates(self):
         self.show_settings()

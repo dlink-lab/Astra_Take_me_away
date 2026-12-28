@@ -42,6 +42,51 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaises(ValueError):
                 updates.verify(self.manifest(version))
 
+    def test_beta_discovery_filters_releases_and_verifies_exact_signed_tag(self):
+        version = NEXT_PATCH+'-beta.10'
+        def row(v, **extra):
+            info = dict(tag_name='v'+v, prerelease=True, draft=False, target_commitish='Beta',
+                        assets=[dict(name=release.MANIFEST), dict(name=release.filename(v))])
+            return dict(info, **extra)
+        listing = json.dumps([
+            row(NEXT_MAJOR+'-beta.1', target_commitish='main'), row(NEXT_MINOR+'-beta.1', draft=True),
+            row(NEXT_MINOR+'-beta.2', assets=[]), row(NEXT_MAJOR+'-beta.2', prerelease=False),
+            row(NEXT_MAJOR+'-beta.3', tag_name='v../bad'), row(version), row(NEXT_PATCH+'-beta.9')
+        ]).encode()
+        signed = self.manifest(version, channel='Beta')
+        with patch('updates.urlopen', side_effect=[BytesIO(self.manifest(release.VERSION)),
+                                                  BytesIO(listing), BytesIO(signed)]) as fetch:
+            item = updates.check(beta=True)
+        self.assertEqual(item['version'], version)
+        self.assertEqual(item['channel'], 'Beta')
+        self.assertEqual(fetch.call_args_list[-1].args[0].full_url,
+                         f'{release.BASE}/download/v{version}/{release.MANIFEST}')
+        with self.assertRaises(ValueError):
+            updates.verify(signed)
+        for bad in (self.manifest(version), self.manifest(version, channel='stable'),
+                    self.manifest(NEXT_MAJOR+'-beta.1',channel='Beta')):
+            with self.assertRaises(ValueError):
+                updates.verify(bad, beta_version=version)
+        altered=json.loads(signed)
+        altered['release']['size']+=1
+        with self.assertRaisesRegex(ValueError, '签名'):
+            updates.verify(json.dumps(altered), beta_version=version)
+
+    def test_beta_users_keep_stable_updates_without_downgrading(self):
+        version = NEXT_PATCH+'-beta.3'
+        row = dict(tag_name='v'+version, prerelease=True, draft=False, target_commitish='Beta',
+                   assets=[dict(name=release.MANIFEST), dict(name=release.filename(version))])
+        for response in (BytesIO(json.dumps([row]).encode()), TimeoutError()):
+            with patch('updates.urlopen',side_effect=[BytesIO(self.manifest(NEXT_PATCH)),response]) as fetch:
+                self.assertEqual(updates.check(beta=True)['version'],NEXT_PATCH)
+                self.assertEqual(fetch.call_count,2)
+        with patch.object(release,'VERSION', version):
+            self.assertIsNone(updates.verify(self.manifest(version,channel='Beta'),beta_version=version))
+            self.assertEqual(updates.verify(self.manifest(NEXT_PATCH))['version'],NEXT_PATCH)
+            with patch('updates.urlopen',return_value=BytesIO(self.manifest('1.0.0'))) as fetch:
+                self.assertIsNone(updates.check())
+                fetch.assert_called_once()
+
     def test_numeric_version_order_across_digit_boundary(self):
         with patch.object(release, 'VERSION', '1.0.9'):
             self.assertIsNone(updates.verify(self.manifest('1.0.8')))

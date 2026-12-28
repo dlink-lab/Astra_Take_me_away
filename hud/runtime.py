@@ -86,6 +86,7 @@ class RuntimeEngine:
         prefs = read_preferences(self.preferences_path)
         self.display_options = display_options(prefs.get('display'))
         self.language = prefs.get('language', 'system')
+        self.beta_updates = prefs.get('beta_updates', False)
         self.skin = prefs['skin']
         self.minimal = prefs['minimal']
         self.compact = prefs['compact']
@@ -1484,9 +1485,12 @@ class RuntimeEngine:
                 panel_open=self.composer_clicked,
                 display=self.display_options,
                 language=self.language,
+                beta_updates=self.beta_updates,
             )
         except OSError:
             self.status = '外观已应用，偏好文件暂时不可写'
+            return False
+        return True
 
     def set_hover_opens_panel(self, enabled):
         self.hover_opens_panel = bool(enabled)

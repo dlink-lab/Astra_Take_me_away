@@ -1072,6 +1072,56 @@ class PanelTests(unittest.TestCase):
             advance(30000, 7)
             self.assertIsNone(win.update_available)
 
+    def test_beta_consent_persistence_and_late_results(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QPushButton
+        from skins import read_preferences
+        from update_panel import Settings
+        w=self.win
+        dialog=w.settings_dialog=Settings(w)
+        dialog.present()
+        self.assertFalse(w.beta_updates)
+        self.assertEqual(dialog.beta.text(),'参加内测')
+        def decide(text):
+            def click():
+                prompt=self.app.activeModalWidget()
+                button=next((b for b in prompt.findChildren(QPushButton) if b.text()==text),None)
+                if button:
+                    QTest.mouseClick(button,Qt.LeftButton)
+                else:
+                    prompt.reject()
+            QTimer.singleShot(25,click)
+            QTest.mouseClick(dialog.beta,Qt.LeftButton)
+        with patch('update_panel.Thread') as thread:
+            decide('取消')
+            self.assertFalse(w.beta_updates)
+            thread.assert_not_called()
+            decide('确认加入')
+            self.assertTrue(w.beta_updates)
+            self.assertEqual(dialog.beta.text(),'已加入内测')
+            w.set_skin('forest')
+            self.assertTrue(read_preferences(w.preferences_path)['beta_updates'])
+            old_check=thread.call_args.kwargs['target']
+            w.set_language('en')
+            self.assertEqual(dialog.beta.text(),'Enrolled in beta')
+            decide('Leave beta')
+            self.assertFalse(w.beta_updates)
+            self.assertFalse(read_preferences(w.preferences_path).get('beta_updates'))
+            with patch('updates.check',return_value=dict(version=NEXT_MINOR+'-beta.1',channel='Beta')) as fetch:
+                old_check()
+                fetch.assert_called_once_with(beta=True)
+            self.assertIsNone(w.update_available)
+            self.assertTrue(dialog.checking)
+            with patch('updates.check',return_value=None) as fetch:
+                thread.call_args.kwargs['target']()
+                fetch.assert_called_once_with(beta=False)
+            self.assertFalse(dialog.working)
+            self.assertEqual(dialog.status.text(),'Up to date')
+            with patch('skins.write_json_atomic', side_effect=OSError('denied')):
+                decide('Join beta')
+                self.assertFalse(w.beta_updates)
+                self.assertIn('Could not save',dialog.status.text())
+
     def test_exit_during_background_check_discards_late_result(self):
         from update_panel import Settings
         w = self.win

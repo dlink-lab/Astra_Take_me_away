@@ -16,6 +16,8 @@ import threading
 import time
 import winreg
 
+from packaging.version import Version
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'hud'))
 import release
 
@@ -30,9 +32,9 @@ OLD, NEW = None, None
 
 
 def version_key(value):
-    if not re.fullmatch(r'(?:0|[1-9]\d{0,3})(?:\.(?:0|[1-9]\d{0,3})){2}', value):
+    if not (release.STABLE_VERSION.fullmatch(value) or release.BETA_VERSION.fullmatch(value)):
         raise ValueError(f'Invalid test version: {value}')
-    return tuple(map(int, value.split('.')))
+    return Version(value)
 
 
 def previous_release(new):
@@ -65,8 +67,16 @@ class Channel(BaseHTTPRequestHandler):
     delta = None
 
     def do_GET(self):
-        if self.path == '/releases/latest/download/'+MANIFEST:
-            data = json.loads((DIST/NEW/MANIFEST).read_text())
+        beta = release.BETA_VERSION.fullmatch(NEW)
+        if beta and self.path == '/releases?per_page=30':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps([dict(tag_name='v'+NEW, prerelease=True, draft=False,
+                target_commitish='Beta', assets=[dict(name=MANIFEST), dict(name=package(NEW).name)])]).encode())
+            return
+        stable = self.path == '/releases/latest/download/'+MANIFEST
+        if stable or (beta and self.path == f'/releases/download/v{NEW}/'+MANIFEST):
+            data = json.loads((DIST / (OLD if stable and beta else NEW) / MANIFEST).read_text())
             if self.mode == 'bad_signature':
                 signature = data['signature']
                 data['signature'] = ('B' if signature[0] == 'A' else 'A') + signature[1:]
@@ -379,7 +389,7 @@ def main():
     if args.recovery and not args.root:
         parser.error('--recovery requires --root')
     delta = json.loads((DIST/NEW/MANIFEST).read_text())['release'].get('delta')
-    if delta and delta['from'] == OLD and version_key(OLD) >= (1, 3, 0):
+    if delta and delta['from'] == OLD and version_key(OLD) >= Version('1.3.0'):
         Channel.delta = f'{APP}-delta-{OLD}-to-{NEW}-windows-x64.exe'
         assert delta['file'] == Channel.delta
         path = DIST/NEW/Channel.delta
@@ -428,6 +438,14 @@ def exercise(recovery, server, missing_base):
     click('theme')
     wait('state.json', lambda s: s['theme'] == 'forest')
     prefs = ROOT/'data'/'ui-settings.json'
+    beta = release.BETA_VERSION.fullmatch(NEW)
+    if beta:
+        assert not state['beta'] and not state['available']
+        Channel.mode = 'ok'
+        click('join-beta')
+        wait('state.json', lambda s: s['beta'] and s['installer'] and not s['working'])
+        assert not Channel.downloads
+        print('PASS Beta enrollment and signed notification before download')
     before = prefs.read_bytes()
     if recovery:
         server.shutdown()
@@ -439,7 +457,8 @@ def exercise(recovery, server, missing_base):
         Channel.mode = mode
         Channel.downloads.clear()
         click('refresh')
-        offer = wait('state.json', lambda s: s['installer'] and f'Available: v{NEW}' in s['status']
+        label = 'Beta available' if beta else 'Available'
+        offer = wait('state.json', lambda s: s['installer'] and f'{label}: v{NEW}' in s['status']
                      and s['available']['version'] == NEW)
         if Channel.delta:
             assert 'Delta update' in offer['status'] and 'MB' in offer['status']
@@ -466,7 +485,8 @@ def exercise(recovery, server, missing_base):
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG) as key:
         assert winreg.QueryValueEx(key, 'DisplayVersion')[0] == NEW
     state = wait('state.json', lambda s: s.get('pid') == instance['pid'] and s.get('version') == NEW
-                 and s['language'] == 'en' and 'Up to date' in s['status'] and not s['visible'])
+                 and s['language'] == 'en' and not s['visible']
+                 and (('No newer stable or beta' in s['status'] and s['beta']) if beta else 'Up to date' in s['status']))
     assert state['qt_only'] and state['encoder'] and state['dubias'] and state['offline_rates']
     assert state['modelbank'] and state['capture'] and not state['available']
     if (DEST/'app/dubias/runtime').exists():

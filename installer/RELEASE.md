@@ -69,6 +69,15 @@ Copy-Item -LiteralPath ./tools/hooks/pre-push -Destination $hook -ErrorAction St
 
 稳定频道固定为 `zhaotingding/Astra_Take_me_away` 的 Windows x64 公开 GitHub Releases，跟随 GitHub 的 Latest 标记。检查地址为 `https://github.com/zhaotingding/Astra_Take_me_away/releases/latest/download/astra-windows-x64.json`。只接受同仓库、内置公钥签署的更高三段数字版本。安装包路径由本机按版本与文件名拼接。没有公开发布时检查会提示未发布或不可用。
 
+### Beta 内测频道
+
+用户明确加入后才查询仓库最近 30 个 Release，同时保留 Latest 检查。只接受公开的预发布版，目标分支字段为 `Beta`，标签格式为 `vX.Y.Z-beta.N`，N 从 1 递增。客户端核对清单签名、仓库、`channel=Beta`、标签版本和文件名，按版本高低选取。相同主次补丁号下正式版高于所有内测版。退出内测不自动降级。
+
+1. 将已验证的体验版代码同步到 `Beta`，核对本地和远程提交一致。推送分支不会触发更新。
+2. 在对应提交上用 `conda run -n codex-usage-astra python -s installer/build.py --beta-version 1.3.1-beta.1` 构建。这里的版本是示例。沿用本机发布密钥，输出在 `installer/dist/beta/<版本>/`，与稳定版目录隔离。后续版本可用 `--delta-from` 指定已有的内测版本。正式版版本文件保持不变。
+3. 获得发布授权后，在 GitHub 创建目标为 `Beta` 的预发布草稿，在同一步选择新标签，例如 `v1.3.1-beta.1`。上传 `astra-windows-x64.json`、清单对应的完整包和可选增量包。核对标签提交和附件，标为 Pre-release，保留原稳定版 Latest。只有标签、草稿或缺少完整包时不会通知。发布后核对 GitHub 返回的 `target_commitish` 仍为 `Beta`。
+4. 隔离验收使用下方双包流程，分别以 `--test-version 1.3.1` 和 `--test-version 1.3.2-beta.1` 构建，再传入相同的 `--old` 和 `--new`。驱动在测试资料目录内点击加入，检查签名和下载，重启后核对内测偏好。测试包不可上传。
+
 ## 构建
 
 1. 完成[开发环境与验证](#开发环境与验证)。安装 Unicode NSIS 3 并把 `makensis.exe` 放入 PATH 或用 `$env:MAKENSIS` 指定绝对路径。首次构建会下载并校验缺少的 Qt 许可文本。
