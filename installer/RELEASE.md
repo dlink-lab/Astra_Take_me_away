@@ -14,6 +14,8 @@ conda run --no-capture-output -n codex-usage-astra python hud/widget.py --backen
 
 `WABT_HOME` 指向含 bin、include、share 的 WABT 目录，`ZIG_EXE` 指向 zig.exe。脚本验证锁定的 lmfpd 包，应用[本地补丁](../dubias/lmfpd-codex.patch)，生成 `dubias/runtime` 并用合成样本复算。离线可追加 `--patched-source dubias/node_modules/lmfpd` 复用已经打补丁的旧源码。`--check` 可直接验证已生成的资源。构建工具和发布端 cryptography 不随安装包分发。词表脚本把 o200k_base 准备到 `context-runtime/encoding`。以上步骤不改变安装版和全局 Codex 配置。
 
+读取压缩日志依赖 `backports.zstd`。升级旧环境后确认安装清单含 Zstd 扩展和许可文件。用同一会话在普通日志和压缩日志之间切换，核对用量不重计，再验[只读会话](../使用说明.md#会话来源)没有沿用本机读数。
+
 验证抽检隔离时，分别在测试用 Codex 主目录和临时工作目录放置不同的 `AGENTS.md` 标记。用原生 CLI 和本机模拟服务对照请求，确认正常隔离时仅保留题目，符号链接受限时自动沿用原目录且仍排除项目标记，目录创建失败时不发请求。避免使用真实登录向测试服务发请求。只设置 `project_doc_max_bytes=0` 不会移除全局指令。用隔离的 custom 回环服务和虚拟凭据核对模型、档位、三路端点及复算结果。模拟 model_not_found，确认仅该线路暂停、没有换题且错误不含密钥。
 
 v1.1.0 的 [源码入口](../hud/widget.py) 按需加载 [Tk](../hud/tk_hud.py)，[运行时](../hud/runtime.py) 与 [Qt 浮窗](../hud/hud_qt.py) 可独立加载。正式包仅含 Qt。修改渲染时实际操作折叠、缩放、费用明细、上下文与指纹页。演示模式不启动抽检，也不写抽检配置。验证自动抽检时用隔离目录和模拟请求，覆盖每日首轮（含续聊、跨日、重启和同轮去重）、新对话首轮与随机 20%、自动和手动每批并发 3 次、仅被拒的组换语言补测一次、停止后回收子进程、部分样本与低置信度黄灯、关闭后重启和换号停用。

@@ -1211,7 +1211,10 @@ class HUDPainting:
         bar = QRectF(pad, layout.fingerprint.top, w-2*pad, layout.fingerprint.height)
         hovered = self._hover_target in ('model-watch', 'model-probe')
         model, strength, _, tip = fingerprint_card(monitor)
-        if model == '模型指纹':
+        if snap['feedback']['level'] == 'source':
+            model = 'Durable 对话' if snap['feedback']['message'].startswith('Durable') else '待选对话'
+            tip = snap['feedback']['message']
+        elif model == '模型指纹':
             model = '等待模型记录' if not strength else '模型待核对'
         self._hit_regions.append((bar, 'model-watch', tip))
         title, strength = self.ui(title), self.ui(strength)

@@ -11,6 +11,67 @@ from unittest.mock import patch
 A='00000001-0000-7000-8000-000000000001'
 B='00000002-0000-7000-8000-000000000002'
 class CatalogTests(unittest.TestCase):
+    def test_compressed_history_and_stale_plain_path_resolve_without_duplicates(self):
+        from backports import zstd
+        from catalog import rollout_owner
+        from telemetry import SessionTelemetry
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            day = home/'sessions'
+            day.mkdir()
+            plain = day/f'rollout-2026-12-15T00-00-00-{A}.jsonl'
+            archive = Path(str(plain)+'.zst')
+            continuation = day/f'rollout-2026-12-16T00-00-00-{A}_{B}.jsonl.zst'
+            def records(n):
+                rows = [('session_meta',dict(id=A)),
+                        ('event_msg',dict(type='task_started',turn_id='turn')),
+                        ('token_usage_record',dict(thread_id=A,turn_id='turn', response_id='resp',
+                                                   model='test', usage=dict(input_tokens=10, output_tokens=n))),
+                        ('event_msg',dict(type='task_complete',turn_id='turn',duration_ms=2000))]
+                return b''.join(json.dumps(dict(type=k, timestamp=f'2026-12-15T00:00:0{i}Z', payload=p)).encode()+b'\n'
+                                for i,(k,p) in enumerate(rows))
+            archive.write_bytes(zstd.compress(records(100)))
+            continuation.write_bytes(zstd.compress(records(100)))
+            with closing(sqlite3.connect(home/'state_5.sqlite')) as db:
+                db.execute('CREATE TABLE threads(id,title,rollout_path,name,cwd)')
+                db.execute('INSERT INTO threads VALUES(?,?,?,?,?)',(A,'',str(plain),'New name',str(home/'ExampleProject')))
+                db.commit()
+            rows = read_catalog(home)
+            self.assertEqual(rows[0]['name'],'New name')
+            self.assertEqual(rows[0]['project'],'ExampleProject')
+            self.assertEqual(rollout_owner(continuation), A)
+            self.assertEqual(rows[0]['files'],[str(archive)])
+            self.assertEqual(len(CatalogRefresh(home).history()),1)
+            tail = SessionTelemetry([archive,continuation],A).poll()
+            self.assertEqual(tail.outputs,100)
+            with patch('backports.zstd.open',side_effect=AssertionError('repeated decompression')):
+                tail.poll()
+            self.assertEqual(tail.completed_performance('turn')['tokens_per_second'],50)
+            plain.write_bytes(records(120))
+            self.assertEqual(SessionTelemetry([archive,plain], A).poll().outputs,120)
+            self.assertEqual(SessionTelemetry([plain,archive], A).poll().outputs,120)
+            self.assertTrue(archive.exists())
+            self.assertEqual(tail.poll().outputs,120)
+            self.assertEqual(tail.poll().outputs,120)
+            plain.unlink()
+            self.assertEqual(tail.poll().outputs,100)
+            self.assertEqual(tail.poll().outputs,100)
+
+    def test_bad_archive_never_invents_usage_or_prevents_a_good_segment(self):
+        from backports import zstd
+        from telemetry import SessionTelemetry
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            bad=home/'bad.jsonl.zst'
+            bad.write_bytes(b'not zstandard')
+            good=home/'good.jsonl'
+            good.write_text(json.dumps(dict(type='session_meta',payload=dict(id=A)))+'\n')
+            tail=SessionTelemetry([good,bad],A).poll()
+            self.assertTrue(tail.read_warning)
+            self.assertIsNone(tail.performance()['tokens_per_second'])
+            bad.write_bytes(zstd.compress(good.read_bytes()))
+            self.assertIsNone(tail.poll().read_warning)
+
     def test_history_and_binding_include_late_segments_without_recursive_rescan(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)

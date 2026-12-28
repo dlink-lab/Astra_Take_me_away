@@ -10,7 +10,7 @@ import re
 import time
 from dataclasses import dataclass
 from functools import lru_cache
-from routing import needs_chat_selection
+from routing import AMBIGUOUS_HOST, DURABLE, needs_chat_selection
 from transparent import mix
 from round_history import RoundCell, effort_name, request_layout, round_layout, speed_name
 
@@ -472,6 +472,8 @@ def classify_feedback(error, notice, loading, loading_since, route_status, tail,
     if notice:
         return dict(visible=True, level='warning', message=str(notice), action='retry', action_label='重读')
     if loading:
+        if route_status in (DURABLE, AMBIGUOUS_HOST):
+            return dict(visible=True, level='source', message=route_status, action='choose', action_label='选对话')
         if needs_chat_selection(route_status):
             return dict(
                 visible=True,
@@ -481,6 +483,9 @@ def classify_feedback(error, notice, loading, loading_since, route_status, tail,
                 action_label='选对话',
             )
         if loading_since is not None and now - loading_since >= 15:
+            if route_status == '等待当前对话的本地记录':
+                return dict(visible=True, level='source', message='未匹配到本地日志，请检查会话来源',
+                            action='choose', action_label='选对话')
             return dict(
                 visible=True,
                 level='timeout',
@@ -507,6 +512,8 @@ def classify_status(error, notice, loading, feedback, tail, rate, performance_ki
     if error or notice:
         return 'error', '读取异常', 'danger'
     if loading:
+        if feedback.get('level') == 'source':
+            return 'unavailable', '暂无用量' if feedback['message'] == DURABLE else '待选对话', 'muted'
         if feedback.get('level') == 'warning' and feedback.get('action') == 'choose':
             return 'loading', '待选对话', 'warn'
         if feedback.get('level') == 'timeout':
@@ -587,7 +594,7 @@ def build_hud_snapshot(
     elif status_code == 'running' and rate_mode == 'model' and perf.get('sample_age_ms', 0) >= 5000:
         output_state = 'render' if rendering else 'hold'
         status_label = '渲染中' if rendering else '等待用量'
-    pulse = bool(loading or (active and not working and not first_wait))
+    pulse = status_code != 'unavailable' and bool(loading or (active and not working and not first_wait))
     finished_at = None
     if perf_kind == 'completed_turn' and not active and not loading and getattr(tail,'session',None) == thread:
         finished_at = (getattr(tail,'turns',{}).get(perf.get('turn_id')) or {}).get('end')
@@ -707,7 +714,7 @@ def build_hud_snapshot(
                     else min(valid_quotas, key=lambda q: q['remaining_percent'], default=None))
 
     # Smart secondary chip for the ultra-compact Pill HUD
-    if feedback['visible'] and feedback['level'] in ('error', 'timeout'):
+    if feedback['visible'] and feedback['level'] in ('error', 'timeout', 'source'):
         pill_secondary = dict(
             text=status_label,
             tone='danger' if feedback['level'] == 'error' else 'warn',

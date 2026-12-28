@@ -10,6 +10,8 @@ import uuid
 UUID=re.compile(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',re.I)
 
 UNIQUE_DOCUMENT = '当前文档标题已校验'
+DURABLE = 'Durable 对话 · 暂无本地用量数据'
+AMBIGUOUS_HOST = '多个来源待确认 · 请选对话'
 
 
 def normalized(value):
@@ -42,7 +44,7 @@ class ActiveRoutes:
         before=dict(self.routes)
         if method=='thread-stream-following-changed':
             ident=p.get('conversationId');client=message.get('sourceClientId');host=p.get('hostId')
-            if not isinstance(ident,str) or not UUID.fullmatch(ident) or not client or not host:return False
+            if not isinstance(ident,str) or not UUID.fullmatch(ident) or not isinstance(client,str) or not client or not isinstance(host,str) or not host:return False
             key=(client,host)
             if p.get('following') is True:self.routes[key]=ident.lower()
             elif p.get('following') is False and self.routes.get(key)==ident.lower():self.routes.pop(key,None)
@@ -50,7 +52,12 @@ class ActiveRoutes:
             self.routes={k:v for k,v in self.routes.items() if k[0]!=p.get('clientId')}
         if before!=self.routes:self.version+=1;return True
         return False
-    def snapshot(self):return dict(connected=self.connected,ids=sorted(set(self.routes.values())),version=self.version)
+    def snapshot(self):
+        # Durable 与本机 UUID 分属不同来源，不能用远端 ID 尝试打开本机同名文件。
+        local, durable = set(), set()
+        for (_, host), ident in self.routes.items():
+            (durable if host == 'durable' else local).add(ident)
+        return dict(connected=self.connected, ids=sorted(local), durable_ids=sorted(durable), version=self.version)
 
 def resolve_thread(frame,sessions,ipc):
     """The active window's unique header outranks IPC, which can retain cached routes."""
@@ -61,6 +68,14 @@ def resolve_thread(frame,sessions,ipc):
     if not document and window_title not in ('', 'codex', 'chatgpt'):
         titles.add(window_title)
     candidates = current_title_matches(sessions, titles)
+    durable = set(ipc.get('durable_ids', ())) if ipc.get('connected') else set()
+    if durable:
+        # 多窗口广播不能靠最近时间选源。只接受与本地活动 ID 独立吻合的唯一标题。
+        local = set(ipc.get('ids', ()))
+        if not local:
+            return None, DURABLE
+        if len(candidates) != 1 or candidates[0]['id'] not in (local - durable):
+            return None, AMBIGUOUS_HOST
     if document and len(candidates) == 1:
         return candidates[0]['id'], UNIQUE_DOCUMENT
     if not candidates:

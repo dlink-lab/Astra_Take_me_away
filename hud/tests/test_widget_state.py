@@ -98,6 +98,9 @@ class WidgetStateTests(unittest.TestCase):
     def widget(self):
         w=RuntimeEngine()
         w.performance = {}
+        w.route_status = ''
+        w.durable_sessions = {}
+        w._remote_title = ''
         w.composer_clicked=False
         w._ui_hide=Mock(wraps=w._ui_hide);w.q=queue.Queue();w.epoch=2;w.tails={};w.tail=None
         w.current_view=None;w.last_composer_reading=None;w.reconnecting_thread=None
@@ -106,6 +109,55 @@ class WidgetStateTests(unittest.TestCase):
         w.drag_end=Mock()
         w.draw=lambda:None;w.accept_tail=lambda tail:setattr(w,'tail',tail)
         return w
+
+    def test_durable_clears_readings_and_late_results_then_local_recovers(self):
+        from routing import DURABLE
+        from hud_model import classify_feedback
+        w = self.widget()
+        w.thread = w.load_target = w.confirmed_thread = A
+        w.host, w.sessions = dict(hwnd=1), [dict(id=A,name='Local')]
+        w.ipc = dict(connected=True,ids=[A])
+        w.tail, w.rate, w.cost, w.windows = 'previous', 43.9, {'turn':'$5'}, [dict(window_minutes=300)]
+        w.loading = False
+        w.last_composer_reading = (A,'43.9 tok/s')
+        old = w.epoch
+        w.accept_ipc(dict(connected=True,ids=[],durable_ids=[B]))
+        w._route_frame(dict(hwnd=1,document_title='Remote'))
+        self.assertIsNone(w.rate)
+        self.assertIsNone(w.cost)
+        self.assertIsNone(w.tail)
+        self.assertIsNone(w.thread)
+        self.assertEqual(w.durable_sessions[B],'Remote')
+        self.assertEqual(w.windows,[dict(window_minutes=300)])
+        w.q.put(('loaded',(old,A,'stale')))
+        w.pump_queue()
+        self.assertIsNone(w.tail)
+        w.loading_since = 1
+        self.assertEqual(w.read_message(),DURABLE)
+        self.assertEqual(classify_feedback(None,None,True,1,w.route_status,None,None,now=100)['level'],'source')
+        self.assertEqual(w.composer_readout({}),('暂无用量','',False))
+        w.bind = Mock()
+        w.sessions.append(dict(id=B,name='Remote'))
+        w.accept_ipc(dict(connected=False,ids=[]))
+        for _ in range(2):
+            w._route_frame(dict(hwnd=1,document_title='Remote'))
+        w.bind.assert_not_called()
+        self.assertEqual(w.read_message(),DURABLE)
+        w.accept_ipc(dict(connected=True,ids=[A]))
+        for i in range(2):
+            w._route_frame(dict(hwnd=1,document_title='Local'))
+        w.bind.assert_called_once_with(A)
+
+    def test_manual_pin_is_not_replaced_by_remote_broadcast(self):
+        w = self.widget()
+        w.follow = False
+        w.ipc = dict(connected=True,ids=[A])
+        w.thread = w.load_target = A
+        w.tail = 'loaded'
+        w.accept_ipc(dict(connected=True,ids=[],durable_ids=[B]))
+        w._route_frame(dict(hwnd=1,document_title='Remote'))
+        self.assertEqual(w.thread,A)
+        self.assertEqual(w.tail,'loaded')
 
     def test_inline_values_belong_to_the_chat_that_is_reconnecting(self):
         w = self.widget()
@@ -360,6 +412,57 @@ class WidgetStateTests(unittest.TestCase):
 
 
 class QtPickerTests(unittest.TestCase):
+    def test_durable_search_separate_from_local_including_alias_and_invalid_snapshot(self):
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtCore import Qt
+        from hud_qt import QtHUDWindow
+        import json
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root/'summary.json'
+            source.write_text(json.dumps([dict(hostId='durable', id=A, alias='DemoProject', title='',
+                                               model='example', reasoningEffort='medium',
+                                               turn=dict(startedAt=1700000000,durationMs=12345))]))
+            with patch.dict(os.environ,ASTRA_DURABLE_SNAPSHOT=str(source)):
+                w = QtHUDWindow(home=root/'home',data=root/'data',start_services=False)
+                try:
+                    w.sessions=[dict(id=A,name='DemoProject',aliases=['Original'],project='LocalFolder')]
+                    w.choose()
+                    picker=w.selector
+                    picker._search.setText('DemoProject')
+                    self.assertEqual(picker._list.count(),2)
+                    item=picker._list.item(1)
+                    self.assertEqual(item.data(Qt.UserRole),'durable/'+A)
+                    with patch.object(w,'bind') as bind:
+                        picker._pick_item(item)
+                        app.processEvents()
+                        self.assertIn('example', picker._details.text())
+                        self.assertIn('12.3s', picker._details.text())
+                        self.assertIn('2023', picker._details.text())
+                        self.assertIn('历史快照', picker._details.text())
+                        bind.assert_not_called()
+                    for term in ['localfolder','original', 'durable']:
+                        picker._search.setText(term)
+                        self.assertEqual(picker._list.count(),1)
+                        self.assertTrue(picker._list.item(0).data(Qt.UserRole))
+                    source.write_bytes(b'['+b' '*262144+b']')
+                    picker._load_snapshot(source)
+                    self.assertFalse(picker._snapshot)
+                    self.assertIn('256 KiB',picker._details.text())
+                    picker._search.setText('LocalFolder')
+                    self.assertEqual(picker._list.item(0).data(Qt.UserRole),A)
+                    w.durable_sessions[B]='Remote'
+                    with patch('runtime.threading.Thread'):
+                        w.reset_account()
+                    self.assertFalse(w.durable_sessions)
+                    self.assertIsNone(w.selector)
+                finally:
+                    w.close()
+                    w.meter.db.close()
+                    w.deleteLater()
+                    app.processEvents()
+
     def test_qt_picker_reorders_safely_filters_empty_queries_and_closes_on_account_reset(self):
         import importlib.util
         if not importlib.util.find_spec('PySide6'):

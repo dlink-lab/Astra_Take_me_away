@@ -134,7 +134,7 @@ def freeze(work, version, test, pub):
         shutil.copy2(text, licenses)
     shutil.copy2(HERE/'THIRD-PARTY.md', licenses)
     shutil.copy2(Path(sys.prefix)/'LICENSE_PYTHON.txt', licenses/'Python.txt')
-    for package in ('PySide6-Essentials', 'shiboken6', 'tiktoken', 'pynacl', 'quickjs-ng', 'cffi', 'packaging',
+    for package in ('PySide6-Essentials', 'shiboken6', 'backports.zstd', 'tiktoken', 'pynacl', 'quickjs-ng', 'cffi', 'packaging',
                     'regex', 'requests', 'certifi', 'urllib3', 'charset_normalizer', 'idna'):
         dist = metadata.distribution(package)
         for file in dist.files or []:

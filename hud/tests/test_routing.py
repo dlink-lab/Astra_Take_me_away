@@ -15,6 +15,22 @@ def event(ident=A,following=True,client='w1'):
 
 class RoutingTests(unittest.TestCase):
     def setUp(self):self.r=ActiveRoutes();self.r.reset(True)
+    def test_durable_does_not_enter_the_local_fallback_even_with_same_title_or_uuid(self):
+        message = event()
+        message['params']['hostId'] = 'durable'
+        self.r.consume(message)
+        route = self.r.snapshot()
+        self.assertEqual(route['ids'], [])
+        self.assertEqual(route['durable_ids'], [A])
+        for frame in ({}, dict(document_title='Project'), dict(headers=['Project'])):
+            self.assertIsNone(resolve_thread(frame, [dict(id=A,name='Project')], route)[0])
+        self.r.consume(event(B))
+        self.assertIsNone(resolve_thread({},[],self.r.snapshot())[0])
+        self.assertEqual(resolve_thread(dict(document_title='Local'),[dict(id=B,name='Local')],self.r.snapshot())[0], B)
+        message['params']['following'] = False
+        self.r.consume(message)
+        self.assertEqual(resolve_thread({},[],self.r.snapshot())[0], B)
+
     def test_switch_transient_false_never_guesses_a_thread(self):
         self.r.consume(event());self.r.consume(event(following=False))
         self.assertEqual(self.r.snapshot()['ids'],[])

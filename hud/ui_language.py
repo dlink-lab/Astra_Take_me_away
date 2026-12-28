@@ -95,6 +95,23 @@ class Language:
 
 
 EN = {
+    "未匹配到本地日志，请检查会话来源": "No matching local log. Check the chat source.",
+    "历史快照": "Past snapshot",
+    "时间未知": "Time unknown",
+    "Durable 对话": "Durable chat",
+    "只读会话": "Read-only chat",
+    "Durable 对话 · 暂无本地用量数据": "Durable chat · No local usage data",
+    "多个来源待确认 · 请选对话": "Multiple sources · Choose a chat",
+    "暂无用量": "No usage",
+    "导入快照…": "Import snapshot…",
+    "导入 Durable 会话的只读 JSON 摘要，不会发起请求。": "Open a read-only Durable JSON snapshot. No requests.",
+    "搜索标题、项目或 ID…": "Search title, project or ID…",
+    "快照不可用，请选择 256 KiB 以内的 Durable JSON 文件。": "Cannot load snapshot. Choose a Durable JSON file up to 256 KiB.",
+    "已载入只读快照 · 不包含实时用量": "Read-only snapshot loaded · No live usage",
+    "本地对话可固定，Durable 仅查看摘要。": "Pin a local chat or inspect a read-only Durable summary.",
+    "Durable · 只读": "Durable · Read only",
+    "暂无匹配 · 可导入 Durable 快照": "No matches · Import a Durable snapshot",
+    "仅会话信息，无本地用量，不能计算速率或费用。": "Metadata only. No local usage to calculate speed or cost.",
     "随机": "Random",
     "工具": "Tools",
     "模型": "Model",

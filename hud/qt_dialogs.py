@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QColorDialog,
     QDialog,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -43,8 +44,9 @@ from PySide6.QtWidgets import (
 from qt_controls import HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
-                       display_options, quota_color, trend_color)
+                       display_options, quota_color, short_duration, trend_color)
 from native_window import configure_hwnd
+from durable import read_snapshot
 from ui_language import LANGUAGES
 import release
 
@@ -176,6 +178,10 @@ class _ChatPickerDialog(QWidget):
         self._theme = theme
         self.ui = parent.ui
         self._sessions = list(sessions)
+        self._durable = {ident: dict(name=name) for ident, name in parent.durable_sessions.items()}
+        for ident in parent.ipc.get('durable_ids', ()):
+            self._durable.setdefault(ident, dict(name=ident[:8]))
+        self._snapshot = {}
         self._current = current_thread
         self._follow = follow
         self._on_select = on_select
@@ -199,6 +205,12 @@ class _ChatPickerDialog(QWidget):
         title.setStyleSheet(f"color:{fg}; font-family:'Microsoft YaHei UI'; font-size:13px; font-weight:600; background:transparent;")
         top.addWidget(title)
         top.addStretch(1)
+        self._import_btn = QPushButton('导入快照…')
+        self._import_btn.setToolTip('导入 Durable 会话的只读 JSON 摘要，不会发起请求。')
+        self._import_btn.setStyleSheet(f'color:{accent};border:none;background:transparent;padding:4px')
+        self._import_btn.setCursor(Qt.PointingHandCursor)
+        self._import_btn.clicked.connect(self._import_snapshot)
+        top.addWidget(self._import_btn)
         close_btn = QPushButton('×')
         close_btn.setFixedSize(24, 24)
         close_btn.setCursor(Qt.PointingHandCursor)
@@ -221,7 +233,7 @@ class _ChatPickerDialog(QWidget):
         root.addWidget(self._follow_btn)
 
         self._search = QLineEdit()
-        self._search.setPlaceholderText('搜索对话标题或 ID…')
+        self._search.setPlaceholderText('搜索标题、项目或 ID…')
         self._search.setStyleSheet(
             f"QLineEdit{{color:{fg};background:{tile};border:1px solid {border_rgba};border-radius:8px;"
             f"padding:6px 10px;font-family:'Microsoft YaHei UI';font-size:12px;}}"
@@ -243,24 +255,65 @@ class _ChatPickerDialog(QWidget):
         self._list.itemClicked.connect(self._pick_item)
         root.addWidget(self._list, 1)
 
-        self._list.setToolTip('选择对话后固定，按 Esc 关闭。')
+        self._details = QLabel()
+        self._details.setTextFormat(Qt.PlainText)
+        self._details.setWordWrap(True)
+        self._details.setStyleSheet(f'color:{muted}; background:transparent; font-size:12px;')
+        self._details.hide()
+        root.addWidget(self._details)
+        self._list.setToolTip('本地对话可固定，Durable 仅查看摘要。')
         self.ui.apply(self)
         self._populate('')
+        filename = os.environ.get('ASTRA_DURABLE_SNAPSHOT')
+        if filename and not parent.account_boundary.generation:
+            self._load_snapshot(filename)
+
+    def _import_snapshot(self):
+        filename, _ = QFileDialog.getOpenFileName(self, self.ui('导入快照…'), '', 'JSON (*.json)')
+        if filename and self.isVisible():
+            self._load_snapshot(filename)
+
+    def _load_snapshot(self, filename):
+        try:
+            self._snapshot = read_snapshot(filename)
+        except (OSError, ValueError, OverflowError, RecursionError):
+            self._snapshot = {}
+            message = '快照不可用，请选择 256 KiB 以内的 Durable JSON 文件。'
+        else:
+            message = '已载入只读快照 · 不包含实时用量'
+        self._populate(self._search.text())
+        self.ui.set(self._details, message)
+        self._details.show()
 
     def _populate(self, query):
         self._list.clear()
+        self._details.hide()
         q = (query or '').strip().casefold()
-        for row in self._sessions:
+        # 远端条目永不送入本地绑定路径，UUID 相同也不会覆盖本地对话。
+        remote = {**self._durable, **self._snapshot}
+        for row in [*self._sessions, *(dict(item, id='durable/'+ident) for ident,item in remote.items())]:
             ident = str(row.get('id', ''))
-            name = str(row.get('name') or ident[:18])
-            if q and q not in name.casefold() and q not in ident.casefold():
+            durable = ident.startswith('durable/')
+            short = ident.split('/')[-1][:8]
+            project = row.get('project', '')
+            name = str(row.get('name') or short)
+            if project and name == ident[:18]:
+                name = project
+            if q and not any(q in word.casefold() for word in (name,ident,project,*row.get('aliases',())) if isinstance(word,str)):
                 continue
-            badge = self.ui('  · 当前') if ident == self._current else ''
-            item = QListWidgetItem(f'{name}\n{ident[:8]}{badge}')
+            if durable:
+                caption = self.ui('Durable · 只读') + '  ·  ' + short
+            else:
+                caption = short + (self.ui('  · 当前') if ident == self._current else '')
+            if project and project != name:
+                caption += '  ·  ' + project
+            item = QListWidgetItem(f'{name}\n{caption}')
             item.setData(Qt.UserRole, ident)
+            if durable:
+                item.setData(Qt.UserRole + 1, row)
             self._list.addItem(item)
         if self._list.count() == 0:
-            empty = QListWidgetItem(self.ui('暂无匹配的本地对话记录'))
+            empty = QListWidgetItem(self.ui('暂无匹配 · 可导入 Durable 快照'))
             empty.setFlags(Qt.NoItemFlags)
             self._list.addItem(empty)
 
@@ -269,7 +322,24 @@ class _ChatPickerDialog(QWidget):
 
     def _pick_item(self, item):
         ident = item.data(Qt.UserRole)
-        if ident:
+        if ident and ident.startswith('durable/'):
+            row = item.data(Qt.UserRole + 1)
+            fields = [self.ui('Durable · 只读'), ident.split('/')[-1][:8]]
+            if row.get('model'):
+                fields.append(row['model'])
+            if row.get('effort'):
+                fields.append(row['effort'])
+            if row.get('updated'):
+                fields.append(time.strftime('%Y-%m-%d %H:%M', time.localtime(row['updated'])))
+                if time.time() - row['updated'] > 86400:
+                    fields.append(self.ui('历史快照'))
+            elif ident.split('/')[-1] in self._snapshot:
+                fields.append(self.ui('时间未知'))
+            if row.get('duration') is not None:
+                fields.append(self.ui('本轮用时') + ' ' + short_duration(row['duration']))
+            self._details.setText(' · '.join(fields) + '\n' + self.ui('仅会话信息，无本地用量，不能计算速率或费用。'))
+            self._details.show()
+        elif ident:
             self._queue_choice(ident)
 
     def _queue_choice(self, ident):

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
 from qt_controls import ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
+from routing import DURABLE, AMBIGUOUS_HOST
 from dubias_local import (BATCH_TIMEOUT, PROBE_COUNT, MODEL_BANK_URL, BANK_ERRORS, ModelBankRun, Detection, ProbeError,
                           modelbank_task, pasted_samples, valid_bank_reply)
 from round_history import speed_name
@@ -748,7 +749,9 @@ class ModelPanel(QDialog):
                    and not self.task and not self.host.auto_probe.running)
         hint = '上次未发请求 · ' + latest.detail.splitlines()[-1] if blocked and latest.detail else ''
         if not effort and not self.task and not hint:
-            if str(self.host.error).endswith('FileNotFoundError') or self.host.route_status == '等待当前对话的本地记录':
+            if self.host.route_status in (DURABLE, AMBIGUOUS_HOST):
+                hint = self.host.route_status
+            elif str(self.host.error).endswith('FileNotFoundError') or self.host.route_status == '等待当前对话的本地记录':
                 hint = '未找到这条对话的本地日志。日志仅保存在远端时，无法读取档位或发起独立抽检。'
         if not hint and self.host.auto_probe.running and self.host.auto_probe.running.reason == REVIEW:
             hint = 'ModelBank 复核 · 额外最多 6 次请求，消耗额度或 API 费用'

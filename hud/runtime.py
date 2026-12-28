@@ -28,7 +28,7 @@ from placement import OverlayPlacement
 from pricing import PriceCatalog
 from rate_filter import StableRate
 from round_history import RoundBrowser
-from routing import IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
+from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
 from sizing import normalize_scale
 from skins import (
     SKINS,
@@ -151,6 +151,8 @@ class RuntimeEngine:
         self.capture_wake = threading.Event()
         self.stalled_capture = None
         self.sessions = []
+        self.durable_sessions = {}
+        self._remote_title = ''
         self.mutex = None
         self.selector = None
         self.closed = False
@@ -296,6 +298,7 @@ class RuntimeEngine:
     def bind(self, ident, manual=False):
         if manual:
             self.follow = False
+            self.route_status = ''
             self.reconnecting_thread = None
         # A manual choice must dismiss the selector even if this thread is already loaded.
         self._ui_close_selector()
@@ -780,6 +783,34 @@ class RuntimeEngine:
             self.route_source = '等待窗口'
             self.route_status = '正在识别当前对话'
 
+    def _unavailable_source(self, reason, frame):
+        # 未取得本地遥测时丢弃旧会话显示，递增 epoch 使迟到的读取结果失效。账户额度独立保留。
+        if self.load_target or self.thread or self.tail:
+            self.epoch += 1
+        self.thread = self.load_target = self.confirmed_thread = self.proposed = None
+        self.reconnecting_thread = self.last_composer_reading = None
+        self.tail = self.total = self.rate = self.exact = self.current_turn = self.last_exact = None
+        self.performance, self.recent = {}, {}
+        self.cost = self.cost_scope = self.model_watch = self.watch_key = None
+        self.error = self.notice = None
+        self.loading = True
+        self.ever_matched = False
+        self.status = self.route_status = reason
+        self._watch_output = False
+        self._reply_sample = None
+        self._reply_until = 0.0
+        self.route_source = 'durable' if reason == DURABLE else 'ambiguous-host'
+        self.need_headers = reason == AMBIGUOUS_HOST
+        # 仅有一个前台候选时采纳标题；只为选择器保留，既不落盘，也不参与本地绑定。
+        ids = self.ipc.get('durable_ids', ())
+        if frame and chat_document_title(frame):
+            self._remote_title = chat_document_title(frame)
+        if reason == DURABLE and len(ids) == 1 and frame and chat_document_title(frame):
+            ident = ids[0]
+            self.durable_sessions[ident] = ' '.join(frame['document_title'].split())[:160]
+            if len(self.durable_sessions) > 100:
+                self.durable_sessions.pop(next(iter(self.durable_sessions)))
+
     def _route_frame(self, frame):
         if not self.follow:
             # Manual binding has no route-resolution pass, but must recover transient reads.
@@ -800,7 +831,18 @@ class RuntimeEngine:
             'mapped_thread': self.views.get(view),
             'ipc_conflicts': [ident for key, ident in self.views.items() if key[0] == frame.get('hwnd') and key != view],
         }
+        # 断线后原窗口仍可能是 Durable，同名本地标题不能单独作为恢复依据。
+        if (self.route_status in (DURABLE, AMBIGUOUS_HOST)
+                and not (self.ipc.get('ids') or self.ipc.get('durable_ids'))
+                and chat_document_title(frame) in ('', self._remote_title)):
+            return
         ident, reason = resolve_thread(frame, self.sessions, self.ipc)
+        if reason in (DURABLE, AMBIGUOUS_HOST):
+            self._unavailable_source(reason, frame)
+            return
+        if self.route_status in (DURABLE, AMBIGUOUS_HOST):
+            self.loading_since = time.monotonic()
+            self.status = '正在识别当前对话'
         self.route_status = reason
         self.need_headers = reason != UNIQUE_DOCUMENT
         self.route_source = 'ipc+header' if self.ipc.get('ids') else 'visible-header'
@@ -1051,6 +1093,8 @@ class RuntimeEngine:
         self.tails.clear()
         self.read_locks = {}
         self.sessions = []
+        self.durable_sessions = {}
+        self._remote_title = ''
         self.follow = True
         self._ui_close_selector()
         self.confirmed_thread = None
@@ -1088,6 +1132,9 @@ class RuntimeEngine:
     def accept_ipc(self, value):
         previous = self.ipc
         self.ipc = value
+        if self.follow and value.get('connected') and value.get('durable_ids') and not value.get('ids'):
+            self._unavailable_source(DURABLE, None)
+            return
         old_ids = set(previous['ids']) if previous['connected'] else set()
         ids = set(value['ids']) if value['connected'] else set()
         if self.reconnecting_thread and ids and self.reconnecting_thread not in ids:
@@ -1215,6 +1262,8 @@ class RuntimeEngine:
         reconnecting = self.thread is not None and self.thread == self.reconnecting_thread
         quota = snap.get('lowest_quota')
         pace = quota['pace_label'] if quota else ''
+        if self.loading and self.route_status in (DURABLE, AMBIGUOUS_HOST):
+            return ('暂无用量' if self.route_status == DURABLE else '待选对话'), pace, False
         if self.loading or reconnecting:
             last = self.last_composer_reading
             if last and last[0] == self.thread and (verified or reconnecting):
@@ -1338,7 +1387,7 @@ class RuntimeEngine:
             'read_notice': self.notice,
             'routing_status': self.route_status,
             'route_source': self.route_source,
-            'ipc': self.ipc,
+            'ipc': {k: v for k, v in self.ipc.items() if k != 'durable_ids'},
             'session_count': len(self.sessions),
             'routing_history': self.history[-30:],
             'displayed_snapshot': self.tail.totals if self.tail and not self.loading else None,
@@ -1387,10 +1436,12 @@ class RuntimeEngine:
         if getattr(self, 'notice', None):
             return self.notice
         if self.loading:
-            if needs_chat_selection(self.route_status):
+            if self.route_status in (DURABLE, AMBIGUOUS_HOST) or needs_chat_selection(self.route_status):
                 return self.route_status
             since = getattr(self, 'loading_since', None)
             if since is not None and time.monotonic() - since >= 15:
+                if self.route_status == '等待当前对话的本地记录':
+                    return '未匹配到本地日志，请检查会话来源'
                 return '读取超时 · 右键重读或手动选对话'
             return self.route_status or '正在读取对话日志'
         warning = getattr(self.tail, 'read_warning', None)

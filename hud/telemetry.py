@@ -13,7 +13,8 @@ import re
 import time
 from copy import deepcopy
 from heapq import nlargest
-from catalog import foreign_rollout_name
+from backports import zstd
+from catalog import foreign_rollout_name, open_rollout, plain_path
 from astra_watch import QUESTION_PATTERN, capture_answer, provider_id, turn_model
 from costs import price_identity
 from turn_stats import TurnClock, context_snapshot, model_rate
@@ -310,10 +311,10 @@ class SessionTelemetry:
             self.price_revision += 1
         self.totals, self.snapshot_at, self.snapshot_source = total, at, source
 
-    def _rebuild(self):
+    def _rebuild(self, *, defer_context=False, cancelled=None):
         replacement = SessionTelemetry(self.paths, self.session)
         self.__dict__.update(replacement.__dict__)
-        return self.poll()
+        return self.poll(defer_context=defer_context, cancelled=cancelled)
 
     @property
     def outputs(self):
@@ -373,41 +374,69 @@ class SessionTelemetry:
         unobserved_mirrors = set()
         if self.read_warning and self.read_warning.startswith('部分日志'):
             self.read_warning = None
-        for path in self.paths:
+        # 同一分段可能同时由历史索引和目录扫描发现。优先读取可追加的原文。
+        for base in dict.fromkeys(plain_path(path) for path in self.paths):
+            path = base
             key = str(path)
             try:
-                stat = path.stat()
+                try:
+                    stat = path.stat()
+                    if path.is_symlink():
+                        raise PermissionError('Linked rollout')
+                except FileNotFoundError:
+                    path = base.with_suffix('.jsonl.zst')
+                    if path.is_symlink():
+                        raise PermissionError('Linked archive')
+                    stat = path.stat()
+                    key = str(path)
                 size = stat.st_size
             except OSError as exc:
                 if (
                     isinstance(exc, FileNotFoundError)
-                    and key not in self.file_signatures
-                    and foreign_rollout_name(path, self.session)
+                    and str(base) not in self.file_signatures
+                    and str(path) not in self.file_signatures
+                    and foreign_rollout_name(base, self.session)
                 ):
-                    unobserved_mirrors.add(path)
+                    unobserved_mirrors.add(base)
                     continue
                 self.read_warning = '部分日志不可读 · 将自动重试'
                 continue
             available += 1
+            # 压缩与解压会改变字节坐标，不能在新流里复用上一个文件的偏移量。
+            alternate = base if path != base else base.with_suffix('.jsonl.zst')
+            if str(alternate) in self.file_signatures:
+                return self._rebuild(defer_context=defer_context, cancelled=cancelled)
             offset = self.offsets.get(key, 0)
             signature = (stat.st_ino, size, stat.st_mtime_ns)
             previous = self.file_signatures.get(key)
             if previous == signature:
                 continue
-            if size < offset or (
+            if (path.suffix == '.zst' and previous) or size < offset or (
                 previous
                 and (previous[0] != signature[0] or (previous[1] == size and previous[2] != signature[2]))
             ):
                 # A rewritten/truncated source requires rebuilding derived state, never adding it twice.
-                return self._rebuild()
+                return self._rebuild(defer_context=defer_context, cancelled=cancelled)
             state = self.file_states.setdefault(key, {'owner': None, 'turn': None, 'fork_at': None})
-            with path.open('rb') as stream:
-                stream.seek(offset)
+            first_row = len(pending)
+            previous_cutoff, segment_snapshots = cutoff, set()
+            with open_rollout(path) as stream:
+                if offset:
+                    stream.seek(offset)
                 pos = offset
                 while True:
                     if cancelled and cancelled():
                         return None
-                    line = stream.readline()
+                    try:
+                        line = stream.readline()
+                    except (EOFError, zstd.ZstdError):
+                        # 丢弃损坏分段的部分数据，不能把失败前读到的记录当作完整结果。
+                        del pending[first_row:]
+                        cutoff = previous_cutoff
+                        self.file_states.pop(key, None)
+                        self.read_warning = '部分日志不可读 · 将自动重试'
+                        available -= 1
+                        break
                     if not line or not line.endswith(b'\n'):
                         self.offsets[key] = pos
                         break
@@ -469,7 +498,7 @@ class SessionTelemetry:
                         continue
                     if at is not None and (not payload.get('thread_id') or payload['thread_id'] == self.session):
                         if typ == 'event_msg' and payload.get('type') == 'token_count' and payload.get('info'):
-                            snapshots.add(at)
+                            segment_snapshots.add(at)
                         elif typ == 'compacted' and (self.window_at is None or at > self.window_at):
                             cutoff = at if cutoff is None else max(at, cutoff)
                     if typ == 'turn_context':
@@ -478,11 +507,13 @@ class SessionTelemetry:
                     if payload.get('type') in ('task_started', 'turn_started'):
                         state['turn'] = payload.get('turn_id') or state['turn']
                     pending.append((at or 0, obj.get('ordinal') or 0, obj, state['turn']))
-            self.file_signatures[key] = signature
+            if key in self.file_states:
+                snapshots.update(segment_snapshots)
+                self.file_signatures[key] = signature
         if not available:
             raise FileNotFoundError('对话日志不存在或不可读')
         if unobserved_mirrors:
-            self.paths = [p for p in self.paths if p not in unobserved_mirrors]
+            self.paths = [p for p in self.paths if plain_path(p) not in unobserved_mirrors]
         if cutoff in snapshots:
             cutoff = self.context_mix.cutoff  # 同时间戳按 ordinal 处理
         if defer_context and pending:
