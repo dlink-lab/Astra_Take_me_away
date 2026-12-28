@@ -128,7 +128,35 @@ class HUDInteractionTests(unittest.TestCase):
                 if mode != 'auto' and skin not in ('system', 'transparent'):
                     images.add(hash(bytes(image.constBits())))
             if mode != 'auto':
-                self.assertEqual(len(images), 9)
+                self.assertEqual(len(images), 7)
+
+    def test_grouped_theme_picker_and_native_inline_type(self):
+        from skins import SKINS, SKIN_GROUPS
+        from composer import ComposerStrip
+        w = self.w
+        w.show_settings()
+        box = w.settings_dialog.theme
+        for lang in ('zh','en'):
+            w.set_language(lang)
+            self.assertEqual([box.itemData(i) for i in range(box.count()) if box.itemData(i)], list(SKINS))
+            self.assertEqual([box.itemText(i) for i in range(box.count()) if not box.model().item(i).isEnabled()],
+                             [w.ui(group) for group, _ in SKIN_GROUPS])
+        w.settings_dialog.hide()
+        w.composer_strip = ComposerStrip.fit(dict(x=0,y=0,width=500,height=100,composer_slot=(20,60,460,88)))
+        fonts = []
+        class Recorder(QPainter):
+            def drawText(self, *args):
+                if '42.2' in str(args[-1]):
+                    fonts.append((self.font().family(), self.font().weight()))
+                return super().drawText(*args)
+        for skin in SKINS:
+            w.set_skin(skin)
+            image = QImage(*w.composer_strip.size, QImage.Format_RGB32)
+            with Recorder(image) as painter:
+                w._paint_composer_strip(painter, *w.composer_strip.size,
+                                        dict(composer=('42.2 tok/s','',False),lowest_quota=None))
+        from PySide6.QtGui import QFont
+        self.assertEqual(fonts, [('Segoe UI', QFont.Normal)] * len(SKINS))
 
     def test_grouped_theme_menu_changes_skin_in_both_languages(self):
         w = self.w

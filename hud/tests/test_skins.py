@@ -75,13 +75,38 @@ class SkinTests(unittest.TestCase):
                 self.assertEqual(hud_theme('obsidian')['bg'], '#15171b')
                 self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
 
+    def test_retired_skins_migrate_without_losing_layout_or_custom_colors(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder)/'ui-settings.json'
+            for old, expected in [('sumi','obsidian'), ('celadon','frosted'),
+                                  ('system','system'), ('transparent','transparent')]:
+                data = dict(skin=old, view_mode='floating', panel_open=False, scale=1.25,
+                            position=[25,50], position_locked=True, language='en',
+                            display=dict(trend_color='#9972ff'))
+                file.write_text(json.dumps(data))
+                saved = read_preferences(file)
+                self.assertEqual(saved['skin'], expected)
+                for k in ('view_mode','scale','position','panel_open','language'):
+                    self.assertEqual(saved[k], data[k])
+                self.assertTrue(saved['pin'])
+                self.assertEqual(saved['display']['trend_color'], '#9972ff')
+
+    def test_sticker_contrast_on_every_card(self):
+        from transparent import contrast
+        t = hud_theme('pop')
+        self.assertEqual(len(set(t['stickers'])),4)
+        for fill in t['stickers']:
+            self.assertGreaterEqual(contrast(fill,t['surface']),1.12)
+            for key in ('fg','muted','faint','accent','ok','live','warn','danger'):
+                self.assertGreaterEqual(contrast(fill,t[key]),4.5, (fill,key))
+
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
-        self.assertEqual(set(SKINS), {'system','transparent','obsidian','sumi','frosted','celadon',
+        self.assertEqual(set(SKINS), {'system','transparent','obsidian','frosted',
                                       'cream','forest','cyber','industrial','pop'})
         for key in SKINS:
             self.assertIn(key, SKINS)
             theme = hud_theme(key)
-            for token in ('shell','tile_style','digit_style','chart_style','gauge_style','bg', 'surface', 'tile', 'border', 'fg', 'muted', 'faint', 'dim', 'accent', 'live', 'warn', 'danger'):
+            for token in ('shell','tile_style','digit_style','chart_style','gauge_style','numeric','chip_style','icon_style','bg', 'surface', 'tile', 'border', 'fg', 'muted', 'faint', 'dim', 'accent', 'live', 'warn', 'danger'):
                 self.assertIn(token, theme, (key, token))
 
     def test_theme_contrast_and_priority(self):

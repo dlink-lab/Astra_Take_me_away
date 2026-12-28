@@ -11,8 +11,8 @@ from transparent import mix
 
 SKIN_GROUPS = (
     ('自动模式', ('system', 'transparent')),
-    ('深色主题', ('obsidian', 'sumi', 'forest', 'cyber')),
-    ('浅色主题', ('frosted', 'celadon', 'cream', 'industrial', 'pop')),
+    ('深色主题', ('obsidian', 'forest', 'cyber')),
+    ('浅色主题', ('frosted', 'cream', 'industrial', 'pop')),
 )
 
 DEFAULT_SKIN = 'system'
@@ -23,6 +23,7 @@ VIEW_MODE_KEYS = ('auto', 'floating', 'compact', 'expanded')
 # Rich theme definitions consumed by both PySide6 Acrylic HUD and Tk fallback.
 HUD_THEMES = {
     'obsidian': dict(
+        chip_style='pill', icon_style='line', numeric='sans',
         shell='glass', tile_style='glass', digit_style='sans', chart_style='spline', gauge_style='capsule',
         green='#26bd76', series2='#efae55', series3='#cc91ef', track='#424852',
         name='曜石琉璃',
@@ -50,31 +51,8 @@ HUD_THEMES = {
         tooltip_bg='#0f1114',
         pixel_digits=False,
     ),
-    'sumi': dict(
-        shell='sumi', tile_style='sumi', digit_style='song', chart_style='brush', gauge_style='ink',
-        quota=dict(abundant=('#59dc92','#68e7a4'), surplus=('#91bc9f','#9cc6a9'),
-                   critical=('#eaa49a','#ef9991'), severe=('#ff7362','#ff6553')),
-        green='#6fbf8a', series2='#d9a55b', series3='#b98bc9', track='#3a3631',
-        name='墨韵', dark=True, acrylic=False, acrylic_abgr=0,
-        bg='#151413', surface='#1c1b19', surface_alpha=255,
-        tile='#2b2926', tile_alpha=230, border='#ffffff', border_alpha=22,
-        fg='#ece8e1', muted='#b6aea1', faint='#979086', dim='#45403b',
-        accent='#d4b483', live='#82c495', ok='#82c495', warn='#e6ad5e', danger='#f08672',
-        hover_bg='#ffffff', hover_alpha=20, tooltip_bg='#0f0e0d', pixel_digits=False,
-    ),
-    'celadon': dict(
-        shell='jade', tile_style='jade', digit_style='rounded', chart_style='glaze', gauge_style='jade',
-        quota=dict(abundant=('#155a37','#114732'), surplus=('#32734c','#2b6c4b'),
-                   critical=('#a53e4a','#a63945'), severe=('#bb101c','#a10816')),
-        green='#2f7d57', series2='#995f12', series3='#79549f', track='#d6e0db',
-        name='青瓷', dark=False, acrylic=False, acrylic_abgr=0,
-        bg='#eaf0ec', surface='#f3f6f4', surface_alpha=255,
-        tile='#dfe9e3', tile_alpha=235, border='#1e2925', border_alpha=22,
-        fg='#1e2925', muted='#4f5e58', faint='#586962', dim='#c5d4cb',
-        accent='#24605c', live='#216b42', ok='#216b42', warn='#80520e', danger='#a53130',
-        hover_bg='#1e2925', hover_alpha=16, tooltip_bg='#1e2925', pixel_digits=False,
-    ),
     'frosted': dict(
+        chip_style='pill', icon_style='line', numeric='sans',
         shell='frost', tile_style='frost', digit_style='sans', chart_style='line', gauge_style='capsule',
         green='#087d50', series2='#a55e08', series3='#8a42ab', track='#d6dce6',
         name='凝霜浅雾',
@@ -103,6 +81,7 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'transparent': dict(
+        chip_style='pill', icon_style='line', numeric='sans',
         shell='glass', tile_style='glass', digit_style='sans', chart_style='spline', gauge_style='capsule',
         green='#26bd76', series2='#efae55', series3='#cc91ef', track='#424852',
         name='自适应反色',
@@ -131,8 +110,9 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'cream': dict(
+        chip_style='stamp', icon_style='line', numeric='serif_lining',
         shell='paper', tile_style='ruled', digit_style='serif', chart_style='ink', gauge_style='double_rule',
-        quota=dict(abundant=('#17582e','#0f4627'), surplus=('#446b35','#39652d'),
+        quota=dict(abundant=('#17582e','#0f4627'), surplus=('#536f23','#587328'),
                    critical=('#a44142','#a23a39'), severe=('#b21916','#a01311')),
         green='#4a7f3f', series2='#995b22', series3='#855281', track='#ddd3c2',
         name='奶油暖纸',
@@ -161,8 +141,9 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'forest': dict(
+        chip_style='step', icon_style='pixel', numeric='pixel',
         shell='pixel', tile_style='pixel_well', digit_style='pixel', chart_style='step', gauge_style='bricks',
-        quota=dict(abundant=('#67e99b','#7df4af'), surplus=('#a2c9a6','#aed5b5'),
+        quota=dict(abundant=('#67f9a3','#7dffaf'), surplus=('#bce09e','#c3e3a3'),
                    critical=('#f4b2a9','#ffa496'), severe=('#ff857b','#ff7a70')),
         green='#7fd18b', series2='#f0c674', series3='#e48aa8', track='#2e4f43',
         name='森林像素',
@@ -191,6 +172,7 @@ HUD_THEMES = {
         pixel_digits=True,
     ),
     'cyber': dict(
+        chip_style='cut', icon_style='line', numeric='seven_seg',
         name='霓虹战术', dark=True, acrylic=False, acrylic_abgr=0,
         shell='chamfer', tile_style='bracket', digit_style='seven_seg', chart_style='radar', gauge_style='skew',
         bg='#090e17', surface='#0c121e', surface_alpha=246,
@@ -203,26 +185,29 @@ HUD_THEMES = {
                    critical=('#ff94ad', '#ffa8bd'), severe=('#ff5c7c', '#ff738f')),
     ),
     'industrial': dict(
+        chip_style='rect', icon_style='line', numeric='din',
         name='精密工业', dark=False, acrylic=False, acrylic_abgr=0,
         shell='industrial', tile_style='keycap', digit_style='din', chart_style='impulse', gauge_style='vu',
         bg='#eceef1', surface='#f4f5f7', surface_alpha=255,
         tile='#e1e5eb', tile_alpha=245, border='#222730', border_alpha=175,
         fg='#14181f', muted='#4b5360', faint='#555e6c', dim='#cfd5de',
         accent='#b83b06', live='#13683e', ok='#13683e', warn='#854d08', danger='#ad241d',
-        green='#167546', series2='#b84309', series3='#5b4699', track='#d5dbe3',
+        green='#167546', series2='#44659c', series3='#5b4699', track='#d5dbe3',
         hover_bg='#14181f', hover_alpha=16, tooltip_bg='#181c24', pixel_digits=False,
         quota=dict(abundant=('#0f5e36', '#0b4d2b'), surplus=('#246e46', '#1e633e'),
                    critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
     ),
     'pop': dict(
+        chip_style='sticker', icon_style='bold', numeric='sans',
         name='波普贴纸', dark=False, acrylic=False, acrylic_abgr=0,
+        stickers=('#c9f5dc', '#ffe0cc', '#ffeda3', '#e3dcff'),
         shell='pop', tile_style='sticker', digit_style='heavy', chart_style='pop', gauge_style='candy',
-        bg='#eef2ff', surface='#f5f7ff', surface_alpha=255,
-        tile='#e1e7fc', tile_alpha=255, border='#161822', border_alpha=240,
-        fg='#141622', muted='#474d66', faint='#525875', dim='#cbd3f0',
-        accent='#4338ca', live='#0f6b45', ok='#0f6b45', warn='#8a4b06', danger='#b41c38',
-        green='#11784d', series2='#b54408', series3='#7e22ce', track='#d5dcf6',
-        hover_bg='#4338ca', hover_alpha=18, tooltip_bg='#141622', pixel_digits=False,
+        bg='#fffaf0', surface='#fffaf0', surface_alpha=255,
+        tile='#e3dcff', tile_alpha=255, border='#161822', border_alpha=240,
+        fg='#141622', muted='#41434f', faint='#525462', dim='#cbd3f0',
+        accent='#ad104e', live='#0e6440', ok='#0e6440', warn='#814609', danger='#ac1634',
+        green='#0f7a4c', series2='#cb4a07', series3='#b0158c', track='#e0d9d2',
+        hover_bg='#ad104e', hover_alpha=18, tooltip_bg='#141622', pixel_digits=False,
         quota=dict(abundant=('#0d5e3c', '#094d30'), surplus=('#1f6e4c', '#196343'),
                    critical=('#a82c48', '#9c243f'), severe=('#b81432', '#a10d28')),
     ),
@@ -285,8 +270,12 @@ def read_preferences(path):
             result['language'] = value['language']
         if isinstance(value.get('display'), dict):
             result['display'] = display_options(value['display'])
-        if value.get('skin') in SKINS:
-            result['skin'] = value['skin']
+        # Respect the old light/dark choice independently of Windows. Persist on next save.
+        skin = value.get('skin')
+        if isinstance(skin, str):
+            skin = {'sumi': 'obsidian', 'celadon': 'frosted'}.get(skin, skin)
+            if skin in SKINS:
+                result['skin'] = skin
         result['scale'] = normalize_scale(value.get('scale', 1.0))
         # 旧版 pin 无法区分固定面板与主动锁定，首次迁移解锁但保留位置与缩放。
         result['pin'] = value.get('position_locked') is True

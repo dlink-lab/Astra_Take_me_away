@@ -25,8 +25,12 @@ def observe(hud, root):
             raise AssertionError(f'Missing option: {value}')
         box.setFocus()
         QTest.keyClick(box, Qt.Key_Home)
-        for _ in range(index):
+        # Group headings are disabled items. Navigate selectable rows, not raw indexes.
+        for _ in range(box.count()):
+            if box.currentData() == value:
+                return
             QTest.keyClick(box, Qt.Key_Down)
+        raise AssertionError(f'Could not select: {value}')
 
     def tick():
         request = root/'click.txt'

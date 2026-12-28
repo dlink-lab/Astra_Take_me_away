@@ -7,6 +7,10 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayou
 from transparent import contrast
 
 
+def control_radius(t, default=6):
+    return {'step': 0, 'cut': 2, 'rect': 1, 'stamp': 1, 'sticker': 5}.get(t['chip_style'], default)
+
+
 def button_ink(color):
     return '#111317' if contrast(color, '#111317') >= contrast(color, '#ffffff') else '#ffffff'
 
@@ -42,7 +46,8 @@ class ThemeCheckBox(QCheckBox):
             color = t['accent'] if self.isChecked() or self.underMouse() else t['muted']
             p.setPen(QPen(QColor(color), 1))
             p.setBrush(QColor(color) if self.isChecked() else Qt.NoBrush)
-            p.drawRoundedRect(QRectF(2, cy-7, 14, 14), 3, 3)
+            radius = control_radius(t, 3)
+            p.drawRoundedRect(QRectF(2, cy-7, 14, 14), radius, radius)
             if self.isChecked():
                 p.setPen(QPen(QColor(button_ink(color)), 1.8, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(QPointF(5, cy), QPointF(8, cy+3))
@@ -144,15 +149,16 @@ class Switch(QAbstractButton):
             p.setRenderHint(QPainter.Antialiasing)
             if not self.isEnabled():
                 p.setOpacity(.5)
+            radius = control_radius(t, 9)
             if self.hasFocus() or self.underMouse():
                 p.setPen(QPen(QColor(t['accent']), 1))
-                p.drawRoundedRect(QRectF(1, 3, 38, 22), 11, 11)
+                p.drawRoundedRect(QRectF(1, 3, 38, 22), radius+2, radius+2)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(t['accent'] if self.isChecked() else t['dim']))
-            p.drawRoundedRect(QRectF(3, 5, 34, 18), 9, 9)
+            p.drawRoundedRect(QRectF(3, 5, 34, 18), radius, radius)
             p.setPen(QPen(QColor(0, 0, 0, 46), 1))
-            p.setBrush(QColor('#ffffff'))
-            p.drawEllipse(QRectF(21 if self.isChecked() else 5, 7, 14, 14))
+            p.setBrush(QColor(button_ink(t['accent']) if self.isChecked() else '#ffffff'))
+            p.drawRoundedRect(QRectF(21 if self.isChecked() else 5, 7, 14, 14), radius, radius)
 
 
 def setting_row(title, control, help_text=''):
@@ -167,11 +173,12 @@ def setting_row(title, control, help_text=''):
 
 
 def control_styles(t):
+    radius = control_radius(t)
     c = QColor(t['accent'])
     ink = button_ink(t['accent'])
     tint = f'rgba({c.red()},{c.green()},{c.blue()},0.14)'
     return f"""
-        QComboBox {{border:1px solid {t['dim']};border-radius:6px;padding:5px 26px 5px 9px;}}
+        QComboBox {{border:1px solid {t['dim']};border-radius:{radius}px;padding:5px 26px 5px 9px;}}
         QComboBox::drop-down {{border:none; width:22px; background:transparent;}}
         QComboBox::down-arrow {{image:none; width:0; height:0;}}
         QComboBox QAbstractItemView {{color:{t['fg']};background:{t['surface']};selection-color:{t['fg']};selection-background-color:{t['tile']};}}
@@ -184,7 +191,7 @@ def control_styles(t):
         QToolButton#help:hover, QToolButton#help:focus {{color:{t['accent']};border-color:{t['accent']}}}
         QCheckBox {{font:12px 'Microsoft YaHei UI';color:{t['fg']};spacing:5px;padding:3px 0;}}
         QCheckBox:disabled {{color:{t['muted']}}}
-        QPushButton {{background:transparent;color:{t['fg']};border:1px solid {t['dim']};border-radius:6px;
+        QPushButton {{background:transparent;color:{t['fg']};border:1px solid {t['dim']};border-radius:{radius}px;
                       padding:5px 10px;min-height:16px;}}
         QPushButton:hover, QPushButton:focus {{border-color:{t['accent']}}}
         QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {{
@@ -196,7 +203,7 @@ def control_styles(t):
         QPushButton#tab:hover, QPushButton#tab:focus {{color:{t['fg']}}}
         QPushButton#link, QPushButton#limit {{color:{t['accent']};border:0;padding:3px 5px;background:transparent;}}
         QPushButton#link:hover, QPushButton#link:focus, QPushButton#limit:hover {{background:{tint}}}
-        QPushButton#segment {{padding:5px 6px;color:{t['muted']}}}
+        QPushButton#segment {{border-radius:{radius}px;padding:5px 6px;color:{t['muted']}}}
         QPushButton#segment:checked {{background:{tint};color:{t['accent']};border-color:{t['accent']}}}
         QPushButton#segment:focus, QPushButton#primary:focus {{border-color:{t['fg']}}}
         QPushButton:disabled, QPushButton#primary:disabled, QPushButton#save:disabled,

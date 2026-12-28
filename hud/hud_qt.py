@@ -739,6 +739,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.update()
 
     def _apply_skin_palette(self, scheme=None):
+        self._paper_shell = None
         self.transparent_body = self.skin == 'transparent'
         if self.skin != 'transparent':
             if scheme is None:

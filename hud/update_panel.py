@@ -13,7 +13,7 @@ from skin_art import dialog_edge
 from qt_controls import ChoiceBox, HelpDot, control_styles
 from hud_model import HUD_NAME
 from runtime import CAPTURE_FAILURES
-from skins import SKINS
+from skins import SKINS, SKIN_GROUPS
 from ui_language import LANGUAGES
 import updates
 
@@ -88,8 +88,19 @@ class Settings(QDialog):
         row.addStretch()
         self.theme = ChoiceBox()
         self.theme.setMinimumWidth(156)
-        for key, label in SKINS.items():
-            self.theme.addItem(label, key)
+        self.group_rows = {}
+        for title, keys in SKIN_GROUPS:
+            index = self.theme.count()
+            self.group_rows[index] = title
+            self.theme.addItem(self.ui(title))
+            header = self.theme.model().item(index)
+            header.setFlags(Qt.NoItemFlags)
+            font = header.font()
+            font.setBold(True)
+            header.setFont(font)
+            for key in keys:
+                self.theme.addItem(self.ui(SKINS[key]), key)
+        self.theme.setMaxVisibleItems(self.theme.count())
         self.theme.activated.connect(lambda index: hud.set_skin(self.theme.itemData(index)))
         row.addWidget(self.theme)
         body.addLayout(row)
@@ -156,8 +167,9 @@ class Settings(QDialog):
 
     def sync_language(self):
         self.language_box.setCurrentIndex(self.language_box.findData(self.hud.language))
-        for i, title in enumerate(SKINS.values()):
-            self.theme.setItemText(i, self.ui(title))
+        for i in range(self.theme.count()):
+            label = self.group_rows.get(i) or SKINS[self.theme.itemData(i)]
+            self.theme.setItemText(i, self.ui(label))
         self.adjustSize()
 
     def apply_theme(self):

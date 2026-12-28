@@ -168,8 +168,6 @@ EN = {
     "波普贴纸": "Pop Sticker",
     "凝霜浅雾": "Frost",
     "自适应反色": "Adaptive",
-    "墨韵": "Sumi",
-    "青瓷": "Celadon",
     "恢复默认颜色": "Default color",
     "颜色选择": "Choose color",
     "自定义颜色": "Custom color",
