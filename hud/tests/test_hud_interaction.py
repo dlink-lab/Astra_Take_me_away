@@ -185,18 +185,22 @@ class HUDInteractionTests(unittest.TestCase):
         from skin_cosmos import comet_plot
         from skins import hud_theme
         t = hud_theme('cosmos')
-        def plot(groups, hover=False):
+        def plot(groups, hover=False, selected=1):
             image = QImage(160, 50, QImage.Format_RGB32)
             image.fill(QColor(t['tile']))
             with QPainter(image) as p:
                 p.setRenderHint(QPainter.Antialiasing)
                 runs = [[(i, QPointF(10+35*i,15)) for i in group] for group in groups]
-                comet_plot(p,runs,QRectF(10,5,140,40),t['green'],t,1,hover,4)
+                comet_plot(p,runs,QRectF(10,5,140,40),t['green'],t,selected,hover,4)
             return image
         full = plot([[0,1,2,3,4]])
         # A flat line has a uniform profile between and on measurements.
         self.assertEqual(full.copy(42,6,6,17),full.copy(25,6,6,17))
         self.assertNotEqual(full,plot([[0,1,2,3,4]],True))
+        # The comet fans out beyond the line even when the newest sample is flat.
+        self.assertGreater(full.pixelColor(121, 11).green(), full.pixelColor(45, 11).green()+10)
+        on_head = plot([[0,1,2,3,4]],True,4)
+        self.assertEqual(full.pixelColor(121,11),on_head.pixelColor(121,11))
         gap = plot([[0,1],[3,4]])
         self.assertEqual(gap.pixelColor(80,15),QColor(t['tile']))
         self.assertNotEqual(gap.pixelColor(150,15),QColor(t['tile']))

@@ -880,7 +880,8 @@ class HUDPainting:
             p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, message)
             return
         size = 11 if self._display_state == 'compact' else 12
-        font = skin_art.number_font(theme['digit_style'], size, HUD_NAME, rect.width())
+        style = 'serif' if theme['shell']=='cosmos' else theme['digit_style']
+        font = skin_art.number_font(style, size, HUD_NAME, rect.width())
         if theme['shell'] == 'industrial':
             font.setStretch(87)
             font.setLetterSpacing(QFont.PercentageSpacing, 104)

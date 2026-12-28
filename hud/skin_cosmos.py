@@ -7,7 +7,10 @@ import math
 
 from PySide6.QtCore import QPointF as P, QRectF, Qt
 from PySide6.QtGui import (
+    QBrush,
     QColor,
+    QImage,
+    QTransform,
     QFont,
     QFontMetricsF,
     QIcon,
@@ -24,9 +27,9 @@ from skin_scene import LayerScene, tint
 ROW_HEIGHT = 82
 COST_INSET = 4
 SILVER = '#9cb0cc'
-ICE = '#7a99bd'
+ICE = '#bf9d70'
 GOLD = '#b9a681'
-SKY = '#070b15'
+SKY = '#050609'
 
 
 def stroke(color, width=1.35):
@@ -79,12 +82,80 @@ def chip(p, rect, ink, *, badge=False, radius=6):
     p.restore()
 
 
+@lru_cache(maxsize=1)
+def walnut():
+    """A single fixed, two-pixel-per-unit veneer shared by all the wooden surfaces."""
+    rng = Random(962)
+    image = QImage(768, 384, QImage.Format_RGB32)
+    image.setDevicePixelRatio(2)
+    image.fill(QColor('#311e16'))
+    with QPainter(image) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        # Long fibres bow around two elongated knots. Vary the stain in bands.
+        for i in range(-32, 420):
+            y = i * 0.5
+            bow = 14 * sin(y * 0.066) + 3 * sin(y * 0.145)
+            ridge = 11 * sin(y * 0.083 + 1)
+            grain = QPainterPath(P(-2, y + 2 * sin(y * 0.29)))
+            grain.cubicTo(54, y - 5, 52, y + bow, 106, y + bow * 0.65)
+            grain.cubicTo(156, y + bow * 0.33, 190, y - 5, 234, y + ridge * 0.44)
+            grain.cubicTo(298, y + ridge * 1.08, 314, y - ridge * 0.2, 386, y + 2 * sin(y * 0.29))
+            value = 12 * sin(y * 0.48) + 8 * sin(y * 1.33) + rng.uniform(-28, 22)
+            ink = '#c08353' if value > 0 else '#090404'
+            p.strokePath(grain, stroke(tint(ink, abs(value) * (0.95 if value > 0 else 2.25)), rng.uniform(0.35, 1.5)))
+        for _ in range(1550):
+            x, y = rng.uniform(0, 384), rng.uniform(0, 192)
+            p.setPen(stroke(tint(rng.choice(('#080303', '#d89b62')), rng.randint(10, 48)), 0.48))
+            line(p, x, y, x + rng.uniform(0.6, 6), y + rng.uniform(-0.4, 0.4))
+    return QBrush(image)
+
+
 def tile(p, box, t, fill, edge):
-    p.setBrush(fill)
-    p.setPen(stroke(edge or tint(t['border'], 46), 1))
-    p.drawRoundedRect(box, 10, 10)
-    for pt in (box.topRight() + P(-4, 4), box.bottomLeft() + P(4, -4)):
-        star(p, pt, 3, tint(SILVER, 115))
+    # Varnished walnut behind the readings with a narrow inlaid brass rim.
+    path = QPainterPath()
+    path.addRoundedRect(box, 7, 7)
+    p.fillPath(path, walnut())
+    shade = QLinearGradient(box.topLeft(), box.bottomLeft())
+    shade.setColorAt(0, tint('#c08a59', 25))
+    shade.setColorAt(0.08, tint('#100b0a', 78))
+    shade.setColorAt(0.85, tint('#100b0a', 60))
+    shade.setColorAt(1, tint('#040303', 157))
+    p.fillPath(path, shade)
+    if fill.alpha() != t['tile_alpha']:
+        p.fillPath(path, fill)
+    p.strokePath(path, stroke(edge or tint(t['border'], 126), 0.9))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke(tint('#170c07', 195), 0.9))
+    p.drawRoundedRect(box.adjusted(1.45, 1.45, -1.45, -1.45), 5.8, 5.8)
+    for pt in (box.topRight() + P(-4.6, 4.6), box.bottomLeft() + P(4.6, -4.6)):
+        star(p, pt, 3, tint(GOLD, 130))
+
+
+def walnut_frame(p, outer, w, h, radius):
+    inner = QPainterPath()
+    inner.addRoundedRect(QRectF(6, 6, w - 12, h - 12), radius - 5, radius - 5)
+    p.fillPath(outer.subtracted(inner), walnut())
+    p.strokePath(outer, stroke('#806143', 1.2))
+    p.strokePath(inner, stroke('#806040', 0.85))
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke('#180f0b', 1))
+    p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), radius - 1.6, radius - 1.6)
+    # Mirror the engraved corner flourishes without taking space from the controls.
+    for x, y, sx, sy in ((0, 0, 1, 1), (w, 0, -1, 1), (0, h, 1, -1), (w, h, -1, -1)):
+        p.save()
+        p.translate(x, y)
+        p.scale(sx, sy)
+        for _ in range(2):
+            scroll = QPainterPath(P(8, 8))
+            scroll.cubicTo(14, 7, 16, 2, 20, 4)
+            scroll.cubicTo(21, 6, 16, 6, 17.5, 4.4)
+            p.strokePath(scroll, stroke('#aa8559', 0.8))
+            p.setPen(stroke('#886447', 0.65))
+            line(p, 21, 4, 36, 4)
+            p.rotate(90)
+            p.scale(1, -1)
+        star(p, P(8.2, 8.2), 3.35, '#c2a175')
+        p.restore()
 
 
 def crater(p, x, y, r):
@@ -112,9 +183,9 @@ def lunar_surface(p, w, h, top, t, compact):
     path.lineTo(0, h)
     path.closeSubpath()
     g = QLinearGradient(0, top - 12, 0, top + 33)
-    g.setColorAt(0, QColor('#35445d'))
+    g.setColorAt(0, QColor('#393a42'))
     g.setColorAt(0.52, QColor(t['moon_ground']))
-    g.setColorAt(1, QColor('#151e30'))
+    g.setColorAt(1, QColor('#141419'))
     p.fillPath(path, g)
     if compact:
         return
@@ -126,7 +197,7 @@ def lunar_surface(p, w, h, top, t, compact):
     for left, dy, rx in ((0, -1, 66), (w * 0.67, 4, 79), (w, -4, 40)):
         p.setBrush(tint('#0c1225', 76))
         p.drawEllipse(P(left, h + dy), rx, 8)
-    for x, dy, r in ((0.089, 9, 5), (0.25, 6, 17), (0.72, 7, 6), (0.95, 10, 4)):
+    for x, dy, r in ((0.089, 9, 5), (0.25, 8.5, 13.5), (0.72, 9.5, 5), (0.94, 11, 4)):
         crater(p, w * x, h - dy, r)
     p.restore()
     if h - top > 36:
@@ -149,8 +220,8 @@ def lunar_surface(p, w, h, top, t, compact):
     p.save()
     p.setPen(Qt.NoPen)
     for i in range(5):
-        x = w - 66 - 8 * i
-        y = h - 12 + 0.9 * i + 1.4 * (i % 2)
+        x = w - 66 - 6.5 * i
+        y = h - 12 + 0.52 * i + 1.3 * (i % 2)
         for dx, dy in ((-1.25, 0), (0, -0.7), (1.25, 0)):
             p.setBrush(tint('#10192b', 185))
             p.drawEllipse(P(x + dx, y + dy), 0.65, 0.87)
@@ -188,16 +259,19 @@ def shell(p, w, h, t, pill, compact, stops):
             # Fixed distribution across the edges and open areas. Never flicker with the readings.
             x = rng.uniform(3, w - 3)
             if i % 3 == 0:
-                x = rng.uniform(3, 13) if i % 2 else w - rng.uniform(3, 13)
+                x = rng.uniform(7, 14) if i % 2 else w - rng.uniform(7, 14)
             y = rng.uniform(38, max(39, stars_bottom))
             color = ('#dbeafe', 'white', '#fde68a')[0 if i % 20 < 10 else 1 if i % 20 < 17 else 2]
             alpha = rng.randint(65, 158) if x < 15 or x > w - 15 else rng.randint(40, 84)
             disk(p, P(x, y), rng.uniform(0.6, 1.15), tint(color, alpha))
         if not compact:
             for i, k in enumerate((0.12, 0.36, 0.60, 0.86)):
-                star(p, P(8 if i % 2 else w - 8, 38 + (stars_bottom - 38) * k), 3, tint(SILVER, 135))
+                star(p, P(11 if i % 2 else w - 11, 38 + (stars_bottom - 38) * k), 3, tint(SILVER, 135))
         lunar_surface(p, w, h, cost_top, t, compact or h - cost_top < 16)
-    p.strokePath(path, stroke(tint(ICE if pill else t['border'], 85 if pill else 55), 1))
+    if pill:
+        p.strokePath(path, stroke(tint(ICE, 136), 1))
+    else:
+        walnut_frame(p, path, w, h, radius)
     p.restore()
 
 
@@ -294,7 +368,7 @@ def draw_number(p, rect, text, ink, right=False):
 
 
 def slopes(points):
-    """Monotone Hermite tangents. Limit both ends of each interval together."""
+    """Monotone Hermite tangents for evenly spaced turns."""
     if len(points) < 2:
         return [0.0] * len(points)
     sec = [(b.y() - a.y()) / (b.x() - a.x()) for a, b in zip(points, points[1:])]
@@ -325,6 +399,27 @@ def reticle(p, center, r, color):
     p.restore()
 
 
+def comet_tail(p, path, length, ink):
+    # Shear the SAME spline around its tip. Both edges follow the turn history
+    # even in a dip, and alpha reaches zero before the previous gap.
+    end = path.currentPosition()
+    width = min(length, end.x() - path.elementAt(0).x)
+    brush = QLinearGradient(end, end - P(width, 0))
+    brush.setColorAt(0, tint('#e3fff5', 246))
+    brush.setColorAt(0.32, tint('#a9f3df', 179))
+    brush.setColorAt(0.66, tint(ink, 93))
+    brush.setColorAt(1, tint(ink, 0))
+
+    def offset(amount):
+        return QTransform(1, -amount, 0, 1, 0, amount * end.x()).map(path)
+
+    fan = offset(-0.145)
+    fan.connectPath(offset(0.145).toReversed())
+    p.fillPath(fan, brush)
+    for amount in (-0.175, 0, 0.175):
+        p.strokePath(offset(amount), QPen(brush, 1.35 if not amount else 0.84))
+
+
 def comet_plot(p, runs, box, ink, t, selected, hovering, latest):
     p.save()
     mid = box.center().y()
@@ -339,22 +434,18 @@ def comet_plot(p, runs, box, ink, t, selected, hovering, latest):
             p.strokePath(path, stroke(tint(ink, 40), 5.2))
             p.strokePath(path, stroke(ink, 2.05))
             if newest:
-                # Fade along the measured path, including through the last turn of a sharp dip.
-                length = 46 if slope < -0.03 else 16 if slope > 0.03 else 27
-                tail = QLinearGradient(end, end - P(min(length, end.x() - dots[0].x()), 0))
-                tail.setColorAt(0, tint('#c3efe8', 175))
-                tail.setColorAt(1, tint(ink, 0))
-                p.strokePath(path, QPen(tail, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                length = 59 if slope < -0.03 else 39 if slope > 0.03 else 50
+                comet_tail(p, path, length, ink)
         elif not newest:
             # A single reading between gaps has no neighbours to connect.
             disk(p, end, 1.7, ink)
         if newest:
-            glow(p, end, 11, ink, 145)
+            glow(p, end, 11, ink, 170)
             disk(p, end, 3.55, '#e4f5f4')
         if hovering:
             for idx, pt in run:
                 if idx == selected:
-                    reticle(p, pt, 5.6, t['fg'])
+                    reticle(p, pt, 7 if idx == latest else 5.6, tint(t['fg'], 172))
     p.restore()
 
 
@@ -415,12 +506,12 @@ def constellation_bar(p, box, percent, ticks, band, t):
     points = sky_points(box, ticks)
     color = t['quota_bar'][band]
     p.setBrush(QColor(SKY))
-    p.setPen(stroke('#1e2d48', 1))
+    p.setPen(stroke('#493828', 1))
     p.drawRoundedRect(box, 6, 6)
     p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
     line(p, box.left() + 6, box.center().y(), box.right() - 6, box.center().y())
     p.setFont(font(9))
-    p.setPen(QColor('#748dab'))
+    p.setPen(QColor('#ad9576'))
     caption = {5: 'Cassiopeia', 7: 'Ursa Major'}.get(ticks, '')
     if points and points[0].x() - box.left() > 58:
         p.drawText(box.adjusted(5, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, caption)
@@ -532,7 +623,7 @@ def spectrum_bar(p, box, percent, t):
     for i in range(1, 64):
         x = box.x() + box.width() * i / 64
         line(p, x, box.bottom() - 1, x, box.bottom() - (5 if i % 4 == 0 else 3))
-    p.setPen(stroke(t['danger'] if percent >= 95 else '#364d73', 1))
+    p.setPen(stroke(t['danger'] if percent >= 95 else '#735b41', 1))
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(box, 4, 4)
     if percent >= 95:
