@@ -170,6 +170,9 @@ _MEDIA_PREFIX = re.compile(
     rb'"type"\s*:\s*"(?:input_|output_)?(image|audio)"\s*,\s*"\1_url"\s*:\s*"data:\1/[\w.+-]+;base64,'
 )
 _READ_CHUNK = 512 * 1024
+_INTERESTING_HEAD = re.compile(
+    rb'"(?:session_meta|event_msg|turn_context|token_usage_record|response_item|compacted)"'
+)
 
 
 def _read_record(stream, cancelled):
@@ -201,13 +204,20 @@ def _read_record(stream, cancelled):
             parts.append(block[pos:match.end()])
             pos = match.end()
             in_media = True
-        parts.append(block[pos:])
         if block.endswith(b'\n'):
+            parts.append(block[pos:])
             break
         if cancelled and cancelled():
             return None, 0
-        block = stream.readline(_READ_CHUNK)
-        size += len(block)
+        # 类型和 data URL 可能分属两块。只重查尚未匹配的尾部，游标只计新读入的字节。
+        following = stream.readline(_READ_CHUNK)
+        if not following:
+            parts.append(block[pos:])
+            break
+        size += len(following)
+        split = len(block) if in_media else max(pos, len(block) - 128)
+        parts.append(block[pos:split])
+        block = block[split:] + following
     return b''.join(parts), size
 
 
@@ -231,7 +241,7 @@ def _compact_payload(payload):
 
 
 class SessionTelemetry:
-    def __init__(self, path, session):
+    def __init__(self, path, session, *, track_context=True):
         self.path = Path(path) if not isinstance(path, (list, tuple)) else Path(path[0])
         self.paths = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [self.path]
         self.session = session
@@ -272,6 +282,7 @@ class SessionTelemetry:
         self.request_checkpoint = None
         self.window_usage = self.window_at = None
         self.compactions = set()
+        self.track_context = track_context
         self.context_mix = ContextMix()
         self.mix_pending = False
         self._mix_jobs = None
@@ -359,7 +370,7 @@ class SessionTelemetry:
         self.totals, self.snapshot_at, self.snapshot_source = total, at, source
 
     def _rebuild(self, *, defer_context=False, cancelled=None):
-        replacement = SessionTelemetry(self.paths, self.session)
+        replacement = SessionTelemetry(self.paths, self.session, track_context=self.track_context)
         self.__dict__.update(replacement.__dict__)
         return self.poll(defer_context=defer_context, cancelled=cancelled)
 
@@ -386,6 +397,8 @@ class SessionTelemetry:
         return state.reported_usage or (state.canonical if state.requests else state.fallback)
 
     def _mix_event(self, method, *args):
+        if not self.track_context:
+            return
         if self._mix_jobs is not None:
             self._mix_jobs.append((method, args))
         else:
@@ -491,17 +504,7 @@ class SessionTelemetry:
                         break
                     pos += consumed  # 游标按原始完整行推进，不按去掉媒体后的长度。
                     head = line[:260]
-                    if not any(
-                        t in head
-                        for t in (
-                            b'"session_meta"',
-                            b'"event_msg"',
-                            b'"turn_context"',
-                            b'"token_usage_record"',
-                            b'"response_item"',
-                            b'"compacted"',
-                        )
-                    ):
+                    if not _INTERESTING_HEAD.search(head):
                         continue
                     if b'"response_item"' in head and not (
                         b'"message"' in head
@@ -565,7 +568,7 @@ class SessionTelemetry:
             self.paths = [p for p in self.paths if plain_path(p) not in unobserved_mirrors]
         if cutoff in snapshots:
             cutoff = self.context_mix.cutoff  # 同时间戳按 ordinal 处理
-        if defer_context and pending:
+        if self.track_context and defer_context and pending:
             self._mix_jobs = []
         pending.sort(key=lambda r: (r[0], r[1]))
         for index, (at, _, obj, turn) in enumerate(pending):

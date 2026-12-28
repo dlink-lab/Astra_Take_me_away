@@ -453,7 +453,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _on_tick(self):
         g = self.geometry()
-        self.tick_update(f'{g.width()}x{g.height()}+{g.x()}+{g.y()}')
+        watch = self.tick_update(f'{g.width()}x{g.height()}+{g.x()}+{g.y()}')
+        if watch is None:
+            return
         if self.settings_dialog and self.settings_dialog.isVisible():
             self.settings_dialog.refresh_capture()
         # A resident process still accepts open requests while no desktop host exists.
@@ -462,7 +464,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             interval = 10000 if idle else regular
             if timer.interval() != interval:
                 timer.setInterval(interval)
-        watch = visible_watch(self)
         self._turn_rank.poll(self.thread, watch)
         if not self.closed and not self._demo_mode:
             manual = self._watch_dialog and self._watch_dialog.task
@@ -540,6 +541,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.view_mode == 'compact':
             return 'compact'
         return 'expanded' if self.panel_open else 'pill'
+
+    def _needs_context_mix(self):
+        if not (self.visible and self.app_active and self._target_display_state() == 'expanded'):
+            return False
+        if self.display_options['limit']:
+            # 模块数量受限时，按实际排版决定上下文是否有位置。
+            return bool(self.tail and self._expanded_cache and self._expanded_cache[1].context.height)
+        return 'context' not in self.display_options['full']
 
     def _corner_radius(self):
         if self._display_state == 'pill':
@@ -686,6 +695,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             if strip and not self.composer_clicked:
                 self.render_scale = strip.panel_scale(self.render_scale, lw, lh)
         self.logical_width, self.logical_height = lw, lh
+        if (state == 'expanded' and snap['mix_pending'] and snap['context_window']
+                and self._needs_context_mix() and not self.tail.track_context):
+            self.poll_logs_once()
         self.width, self.height = round(lw*self.render_scale), round(lh*self.render_scale)
         x, y = self._position_for_size(frame, self.width, self.height)
         return QRect(x, y, self.width, self.height)
@@ -986,7 +998,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                q['pace_label'], q['alert_level'], q['observed_at'],
                                round(q['time_left_percent'], 1) if q['time_left_percent'] is not None else None)
                               for q in snap['quotas'])
-            latest = self._latest_probe()
+            latest = self._latest_probe(snap['watch'])
             key = (self.thread, snap['header'], snap['turn'], snap['session'], snap['watch'], snap['cost'],
                    snap['context_window'], snap['context_mix'], snap['mix_pending'], snap['compactions'],
                    snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running,
@@ -1420,10 +1432,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._watch_dialog = ModelPanel(self)
         self._watch_dialog.present(probe, centered)
 
-    def build_status_payload(self, geometry_str=''):
-        value = super().build_status_payload(geometry_str)
+    def build_status_payload(self, geometry_str='', *, watch=None):
+        if watch is None:
+            watch = visible_watch(self)
+        value = super().build_status_payload(geometry_str, watch=watch)
         auto = self.auto_probe
-        latest = self._latest_probe()
+        latest = self._latest_probe(watch)
         value['available_version'] = self.update_available['version'] if self.update_available else None
         value['auto_probe'] = dict(mode=auto.mode, retries=0, rejected_retries_per_sample=1,
                                    samples_per_probe=PROBE_COUNT,
@@ -1449,14 +1463,15 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                bounds=[g.x(), g.y(), g.width(), g.height()])
         return value
 
-    def _latest_probe(self):
+    def _latest_probe(self, watch=None):
         # 已确认会话可回看独立抽检。若仍在切换或有同名歧义，不能沿用上一条对话的灯。
         if self.loading or self.error:
             if not self.thread or self.thread != self.load_target:
                 return None
             if self.follow and self.thread != self.confirmed_thread:
                 return None
-        watch = visible_watch(self)
+        if watch is None:
+            watch = visible_watch(self)
         # 自定义目标与本轮模型不同，只在明细展示，不能给当前对话亮错灯。
         if watch.get('turn'):
             model = watch.get('probe_model')

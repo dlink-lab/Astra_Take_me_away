@@ -83,6 +83,22 @@ class ContextMixTests(unittest.TestCase):
             self.assertFalse(stale.finish_context(lambda: True))
             self.assertIsNone(stale.context_mix.snapshot)
 
+    def test_split_media_headers_keep_record_boundaries_and_offsets(self):
+        from io import BytesIO
+        from telemetry import _READ_CHUNK, _read_record
+        for kind in ('image', 'audio'):
+            prefix = f'"type":"input_{kind}","{kind}_url":"data:{kind}/x;base64,'.encode()
+            for split in (1, len(prefix)//2, len(prefix)-1):
+                head = b'{' + b' ' * (_READ_CHUNK - split - 1) + prefix
+                end = b'","text":"keep"}\n'
+                row = head + b'A' * (_READ_CHUNK + 50) + end
+                stream = BytesIO(row + b'{}\n')
+                line, consumed = _read_record(stream, None)
+                self.assertEqual(consumed, len(row))
+                self.assertEqual(len(line), len(head + end))
+                self.assertEqual(line, head + end)
+                self.assertEqual(stream.readline(), b'{}\n')
+
     def test_media_heavy_compactions_preserve_offsets_and_latest_mix(self):
         from backports import zstd
         from telemetry import _READ_CHUNK
@@ -188,6 +204,20 @@ class ContextMixTests(unittest.TestCase):
                                       memory=1, runtime=1))
         self.assertEqual(count_item(message('user', ['user.text'], ['hello'])), dict(messages=1))
         self.assertFalse(count_item(dict(type='reasoning', encrypted_content='skip')))
+
+    def test_repeated_schema_and_rule_counts_keep_their_own_categories(self):
+        from unittest.mock import Mock
+        enc = Mock(wraps=local_encoder())
+        tools = dict(type='additional_tools', tools=[dict(name='mcp__repeat', description='schema test')])
+        rules = message('developer', ['agents_md.test'], ['test rules block'])
+        system = message('system', [], ['test rules block'])
+        with patch('context_mix.local_encoder', return_value=enc), patch.dict('context_mix._shared_counts', clear=True):
+            first = count_item(tools)
+            self.assertEqual(count_item(tools), first)
+            self.assertEqual(count_item(rules)['rules'], count_item(system)['system'])
+            self.assertEqual(enc.encode_ordinary.call_count, 2)
+            count_item(message('user', [], ['test rules block']))
+            self.assertEqual(enc.encode_ordinary.call_count, 3)
 
     def test_declarations_and_interaction_are_disjoint(self):
         t = SessionTelemetry('unused', 's1')

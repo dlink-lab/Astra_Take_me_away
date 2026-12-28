@@ -2336,6 +2336,55 @@ class HUDInteractionTests(unittest.TestCase):
                     self.assertEqual(painter.percent_color, theme[ink])
                     self.assertEqual(img.pixelColor(26,30).name(), green)
 
+    def test_collapsed_log_keeps_counting_until_context_is_shown(self):
+        import json
+        from hud_fixtures import amount, obj, raw, snap, start
+        from telemetry import SessionTelemetry
+        w = self.w
+        self.use_pill()
+        path = Path(self.folder.name) / 'log.jsonl'
+        w.sessions = [dict(id='s1', name='test', files=[str(path)])]
+
+        def append(*events):
+            with path.open('a', encoding='utf8') as stream:
+                for event in events:
+                    if event['payload'].get('type') == 'token_count':
+                        event['payload']['info']['model_context_window'] = 2000
+                    stream.write(json.dumps(event) + '\n')
+
+        def drain():
+            w.log_pool.submit(lambda: None).result(timeout=10)
+            w.pump_queue()
+
+        append(start(), obj('response_item', dict(type='message', role='user',
+               content=[dict(type='input_text', text='first question')]), 1), raw(), snap())
+        with patch('context_mix.local_encoder', side_effect=AssertionError('hidden tokenization')):
+            w.bind('s1', manual=True)
+            drain()
+            self.assertIsNone(w.error)
+            self.assertEqual(w.total, 120)
+            self.assertIsNone(w.tail._mix_jobs)
+            append(raw('r2', s=3), snap(amount(i=230), s=4))
+            w.poll_logs_once()
+            drain()
+            self.assertEqual(w.total, 250)
+            w.set_view_mode('compact')
+            w.display_options['full'] = ['context']
+            self.expand()
+            drain()
+            self.assertIsNone(w.error)
+            self.assertIsNone(w.tail.context_mix.snapshot)
+        self.collapse()
+        w.display_options['full'] = []
+        self.expand()
+        drain()
+        reference = SessionTelemetry(path, 's1').poll()
+        self.assertIsNotNone(reference.context_mix.snapshot)
+        self.assertEqual(w.performance['context_mix'], reference.context_mix.snapshot)
+        self.assertEqual(w.tail.totals, reference.totals)
+        self.assertEqual(w.tail.offsets, reference.offsets)
+        self.assertFalse(w.hud_snapshot()['mix_pending'])
+
     def test_context_overflow_hover_shows_scaled_and_original_counts(self):
         w = self.w
         snap = w.hud_snapshot()

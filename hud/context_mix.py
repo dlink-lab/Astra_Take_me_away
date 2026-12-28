@@ -1,5 +1,5 @@
 """按 Codex 日志里的内容类型估算上下文占用。只存计数，不保存文本。"""
-from collections import Counter
+from collections import Counter, OrderedDict
 from functools import lru_cache
 import hashlib
 import json
@@ -12,6 +12,7 @@ RUNTIME = Path(__file__).resolve().parents[1] / 'context-runtime'
 # 对应固定版本 tiktoken 的 o200k_base 缓存名和公开词表摘要。
 VOCAB = 'fb374d419588a4632f3f557e76b4b70aebbca790'
 DIGEST = '446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d'
+_shared_counts = OrderedDict()
 
 
 @lru_cache(maxsize=1)
@@ -68,8 +69,20 @@ def count_item(item):
         return counts
 
     def add(key, text):
-        if isinstance(text, str) and text:
+        if not isinstance(text, str) or not text:
+            return
+        if kind != 'additional_tools' and item.get('role') not in ('developer', 'system'):
             counts[key] += len(enc.encode_ordinary(text))
+            return
+        # 跨会话只复用固定词表下的声明和规则计数，缓存中不保留文本或工具定义。
+        digest = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).digest()
+        size = _shared_counts.pop(digest, None)
+        if size is None:
+            size = len(enc.encode_ordinary(text))
+        _shared_counts[digest] = size
+        if len(_shared_counts) > 512:
+            _shared_counts.popitem(last=False)
+        counts[key] += size
 
     kind = item.get('type')
     if kind == 'additional_tools':

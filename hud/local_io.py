@@ -1,6 +1,7 @@
 """Local files shared by the HUD, the offline CLI, and the logon watcher."""
 
 import ctypes
+from copy import deepcopy
 from functools import lru_cache
 import json
 import re
@@ -36,12 +37,12 @@ class StatusWriter:
 
     def write(self, status):
         now = time.monotonic()
-        # Nested telemetry dictionaries can change in place between ticks.
-        content = json.dumps({k: v for k, v in status.items() if k != 'updated_at'}, ensure_ascii=False)
+        # 嵌套用量可能原地更新。只在成功落盘时保存独立副本，空闲心跳直接比较。
+        content = {k: v for k, v in status.items() if k != 'updated_at'}
         if content == self.previous and now < self.next_heartbeat:
             return
         write_json_atomic(self.path, status)
-        self.previous = content
+        self.previous = deepcopy(content)
         self.next_heartbeat = now + 20
 
 

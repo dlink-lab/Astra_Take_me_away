@@ -296,6 +296,9 @@ class RuntimeEngine:
     def _post_route_event(self, kind, value):
         self.q.put((kind, value))
 
+    def _needs_context_mix(self):
+        return True
+
     def bind(self, ident, manual=False):
         if manual:
             self.follow = False
@@ -338,6 +341,7 @@ class RuntimeEngine:
         self.status = '读取当前对话数据中'
         self.cost = None
         cached = self.tails.get(ident)
+        track_context = self._needs_context_mix()
         price_state = self.price_catalog.state
         lock = self.read_locks.setdefault(ident, threading.Lock())
 
@@ -356,7 +360,7 @@ class RuntimeEngine:
                 with lock:
                     if cancelled():
                         return
-                    tail = cached or SessionTelemetry(files, ident)
+                    tail = cached or SessionTelemetry(files, ident, track_context=track_context)
                     tail.paths = list(dict.fromkeys([*tail.paths, *map(Path, files)]))
                     if cached is None:
                         # 仅尚未发布的首次读取可以中途丢弃，已缓存对象必须保持增量游标完整。
@@ -909,22 +913,39 @@ class RuntimeEngine:
             return
         if self.tail and not self.tail.mix_pending and not self.count_busy:
             tail = self.tail
+            activate = (not tail.track_context and not self.loading
+                        and tail.window_usage is not None and self._needs_context_mix())
             generation = self.epoch
             lock = self.read_locks[tail.session]
             price_state, request = self.price_catalog.state, self.round_browser.request_turn
             self.count_busy = True
 
+            def cancelled():
+                return self.closed or generation != self.epoch
+
             def work():
                 try:
                     with lock:
-                        if self.closed or generation != self.epoch:
+                        if cancelled():
                             return
-                        before = tail.file_signatures.copy(), tail.read_warning
-                        tail.poll()
-                        if before == (tail.file_signatures, tail.read_warning) and not self.error:
-                            return
-                        self._cost_for(tail, price_state, request)
-                    self._post_route_event('polled', (generation, tail))
+                        # 收起期间只保留用量和游标。首次展示时从日志恢复分类，不在缓存中积压原文。
+                        if activate:
+                            fresh = SessionTelemetry(tail.paths, tail.session)
+                            if fresh.poll(defer_context=True, cancelled=cancelled) is None:
+                                return
+                            if fresh.mix_pending and not fresh.finish_context(cancelled):
+                                return
+                            self._cost_for(fresh, price_state, request)
+                        else:
+                            before = tail.file_signatures.copy(), tail.read_warning
+                            tail.poll()
+                            if before == (tail.file_signatures, tail.read_warning) and not self.error:
+                                return
+                            self._cost_for(tail, price_state, request)
+                    if activate:
+                        self._post_route_event('loaded', (generation, fresh.session, fresh))
+                    else:
+                        self._post_route_event('polled', (generation, tail))
                 except Exception as exc:
                     self._post_route_event('load_error', (generation, '日志读取失败 · ' + type(exc).__name__))
                 finally:
@@ -1318,18 +1339,20 @@ class RuntimeEngine:
             rate_mode=self.display_options.get('rate_mode','model'),
             cost=self.cost if self.tail else None,
         )
-        snap['mix_pending'] = bool(self.tail and getattr(self.tail, 'mix_pending', False))
+        snap['mix_pending'] = (isinstance(self.tail, SessionTelemetry)
+                               and (self.tail.mix_pending or not self.tail.track_context))
         snap['mini_hidden'] = self.display_options['mini']
         snap['composer'] = self.composer_readout(snap)
         snap['watch'] = visible_watch(self)
         return snap
 
-    def build_status_payload(self, geometry_str=''):
+    def build_status_payload(self, geometry_str='', *, watch=None):
         # Questions and per-request data belong in the panel, not the periodic status files.
         cost_status = None
         if self.cost and self.tail and not self.loading:
             cost_status = {k: v for k, v in self.cost.items() if k not in ('turn_id', 'rounds')}
-        watch = visible_watch(self)
+        if watch is None:
+            watch = visible_watch(self)
         return {
             'astra_watch': {k: watch[k] for k in ('state', 'title', 'count', 'models', 'effort', 'settings')},
             'pid': os.getpid(),
@@ -1424,11 +1447,13 @@ class RuntimeEngine:
             self.request_quota_refresh(manual=False)
         self.sync_performance()
         self._ui_draw()
-        status = self.build_status_payload(geometry_str)
+        watch = visible_watch(self)
+        status = self.build_status_payload(geometry_str, watch=watch)
         try:
             self.status_writer.write(status)
         except OSError:
             pass
+        return watch
 
     def read_message(self):
         if self.error:
