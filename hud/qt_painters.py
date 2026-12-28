@@ -982,9 +982,11 @@ class HUDPainting:
         self._paint_brand(p, QRectF(29, 11, tb_left-35, 22), theme)
 
         hidden = self.display_options['card']
-        # Hero Speed + Status/Duration badge
+        # Keep the card's rate and spinning drums in the same space.
+        left, sx = 37, 130
+        drum_box = QRectF(left,40,sx-left-4,30)
         if 'speed' not in hidden and self._spinning_rate(snap):
-            self._scene.spin(p,QRectF(37,42,78,25))
+            self._scene.spin(p,drum_box)
             self._hit_regions.append((QRectF(12,37,137,36),'rate-info',self._rate_tip(snap['turn'])))
         elif 'speed' not in hidden and snap['turn'].get('first_wait'):
             self._paint_activity(p,12,56,36,theme,snap['turn'])
@@ -997,30 +999,29 @@ class HUDPainting:
             speed = snap['turn']['speed_value'].removeprefix('~')
             active = snap['turn'].get('tool_active')
             ink = theme['muted'] if active else theme['fg']
-            left, sx = 37, 118
             self._paint_speed_marker(p, 14, 55, 20, theme, snap['turn'], ink)
             if theme['shell']=='industrial':
-                self._scene.number(p,QRectF(left,42,sx-left-3,25),speed)
+                self._scene.number(p,drum_box,speed)
             elif theme['shell']=='forest' and self.display_options.get('forest_digits',True) and speed.replace('.','').isdigit():
-                forest.draw_number(p,QRectF(left,41,sx-left-4,28),speed)
+                forest.draw_number(p,QRectF(left,39,sx-left-4,32),speed)
             elif theme['shell']=='cosmos' and self.display_options.get('constellation_digits',True):
-                cosmos.draw_number(p,QRectF(left,41,sx-left-4,28),speed,ink,right=True)
+                cosmos.draw_number(p,QRectF(left,39,sx-left-4,32),speed,ink,right=True)
             elif theme['shell']=='ocean' and self.display_options.get('sealife_digits', True):
-                ocean.draw_number(p,QRectF(left,41,sx-left-4,27),speed,ink,right=True)
+                ocean.draw_number(p,QRectF(left,40,sx-left-4,30),speed,ink,right=True)
             elif skin_art.use_segments(theme, speed):
-                skin_art.seven_segment(p, QRectF(left, 42, sx-left-4, 26), speed, ink, right=True)
+                skin_art.seven_segment(p, QRectF(left, 40, sx-left-4, 30), speed, ink, right=True)
             elif theme.get('pixel_digits'):
-                step = min(4.2, (sx-left-4) / max(1, digit_cells(speed)))
+                step = min(4.6, (sx-left-4) / max(1, digit_cells(speed)))
                 self._draw_pixel_number(p, sx-5-digit_cells(speed)*step, 56-3.5*step, speed, step, theme['green'] if theme['shell']=='forest' else ink)
             else:
-                p.setFont(skin_art.number_font(theme['digit_style'], 28, speed, sx-left-4))
+                p.setFont(skin_art.number_font(theme['digit_style'], 32, speed, sx-left-4))
                 p.setPen(QColor(theme['accent'] if theme['digit_style']=='din' and not active else ink))
                 p.drawText(QRectF(left, 38.0, sx-left-4, 34.0), Qt.AlignVCenter | Qt.AlignRight, speed)
             self._hit_regions.append((QRectF(12,38,158,36),'rate-info',self._rate_tip(snap['turn'])))
             p.setFont(self._font(11.5, mono=True, family=theme['numeric']))
             p.setPen(QColor(theme['muted']))
             unit = self.ui('综合') if snap['turn'].get('fallback') else 'tok/s'
-            p.drawText(QRectF(sx, 50.0, 46.0, 20.0), Qt.AlignVCenter | Qt.AlignLeft, unit)
+            p.drawText(QRectF(sx, 50.0, 40.0, 20.0), Qt.AlignVCenter | Qt.AlignLeft, unit)
 
         # Status + duration pill on right
         if 'status' not in hidden:
@@ -1666,15 +1667,16 @@ class HUDPainting:
         speed = turn['speed_value'].removeprefix('~')
         active = turn.get('tool_active')
         ink = theme['muted'] if active else theme['fg']
-        max_width = 129
+        max_width = 146
         marker_slot = 18
         digits_left, digits_width = pad + marker_slot, max_width - marker_slot
         industrial = theme['shell']=='industrial'
+        drum_box = QRectF(digits_left,y+4,174-digits_left,52)
         if not turn.get('first_wait'):
-            self._paint_speed_marker(p, pad, y+(31 if industrial else 18), marker_slot-3, theme, turn, ink)
+            self._paint_speed_marker(p, pad, y+(30 if industrial else 20), marker_slot-3, theme, turn, ink)
         spinning = self._spinning_rate(snap)
         if spinning:
-            self._scene.spin(p,QRectF(digits_left,y+8,174-digits_left,46))
+            self._scene.spin(p,drum_box)
         elif turn.get('first_wait'):
             timer = self.display_options.get('wait_style')=='timer'
             center = y+(31 if industrial else 22)
@@ -1684,36 +1686,38 @@ class HUDPainting:
             p.setFont(self._fit_font(turn['wait_text'],pad+128-wait_left,38 if timer else 30,bold=True,mono=True, family=theme['numeric']))
             p.drawText(QRectF(wait_left,center-22,pad+128-wait_left,45),Qt.AlignVCenter | Qt.AlignLeft,turn['wait_text'])
         elif industrial:
-            self._scene.number(p,QRectF(digits_left,y+8,174-digits_left,46),speed)
+            self._scene.number(p,drum_box,speed)
         elif theme['shell']=='forest' and self.display_options.get('forest_digits',True) and speed.replace('.','').isdigit():
-            forest.draw_number(p,QRectF(digits_left,y-2,digits_width,39),speed)
+            forest.draw_number(p,QRectF(digits_left,y-1,digits_width,42),speed)
         elif theme['shell']=='cosmos' and self.display_options.get('constellation_digits',True):
-            cosmos.draw_number(p,QRectF(digits_left,y-3,digits_width,42),speed,ink)
+            cosmos.draw_number(p,QRectF(digits_left,y-3,digits_width,47),speed,ink)
         elif theme['shell']=='ocean' and self.display_options.get('sealife_digits', True):
-            box = QRectF(digits_left,y,digits_width,37)
+            box = QRectF(digits_left,y-1,digits_width,43)
             ocean.draw_number(p,box,speed,ink,scene=self._scene)
         elif skin_art.use_segments(theme, speed):
-            skin_art.seven_segment(p, QRectF(digits_left, y, digits_width, 36), speed, ink)
+            skin_art.seven_segment(p, QRectF(digits_left, y, digits_width, 41), speed, ink)
         elif theme.get('pixel_digits'):
-            step = min(5.4, digits_width / max(1, digit_cells(speed)))
-            self._draw_pixel_number(p, digits_left, y + 19 - 3.5*step, speed, step, theme['green'] if theme['shell']=='forest' else ink)
+            step = min(5.9, digits_width / max(1, digit_cells(speed)))
+            self._draw_pixel_number(p, digits_left, y + 20 - 3.5*step, speed, step, theme['green'] if theme['shell']=='forest' else ink)
         else:
-            p.setFont(skin_art.number_font(theme['digit_style'], 46, speed, digits_width))
+            p.setFont(skin_art.number_font(theme['digit_style'], 52, speed, digits_width))
             p.setPen(QColor(theme['accent'] if theme['digit_style']=='din' and not active else ink))
             if theme['shell'] == 'pop':
                 digits = p.font()
                 fm = QFontMetricsF(digits)
                 outline = QPainterPath()
-                outline.addText(digits_left, y+17.5+(fm.ascent()-fm.descent())/2, digits, speed)
+                outline.addText(digits_left, y+19.5+(fm.ascent()-fm.descent())/2, digits, speed)
                 p.strokePath(outline, QPen(QColor(theme['border']), 1.8, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
                 p.fillPath(outline, QColor(ink))
             else:
-                p.drawText(QRectF(digits_left, y-7, digits_width+2, 49), Qt.AlignVCenter | Qt.AlignLeft, speed)
+                # The paper face has descending numerals (notably 4 and 9).
+                top = y-15 if theme['shell']=='paper' else y-9
+                p.drawText(QRectF(digits_left, top, digits_width+2, 58), Qt.AlignVCenter | Qt.AlignLeft, speed)
         p.setFont(self._font(12, mono=True, family=theme['numeric']))
         p.setPen(QColor(theme['muted']))
         if not turn.get('first_wait') and not spinning:
-            p.drawText(QRectF(digits_left+2, y+(56 if industrial else 37), digits_width-2, 16), Qt.AlignLeft | Qt.AlignVCenter, 'tok/s')
-        self._hit_regions.append((QRectF(pad,y-4,161 if industrial else max_width,75 if industrial else 58),'rate-info',self._rate_tip(turn)))
+            p.drawText(QRectF(digits_left+2, y+(58 if industrial else 41), digits_width-2, 16), Qt.AlignLeft | Qt.AlignVCenter, 'tok/s')
+        self._hit_regions.append((QRectF(pad,y-4,161 if industrial else max_width,79 if industrial else 62),'rate-info',self._rate_tip(turn)))
         if industrial:
             cache=session['cache_hit_text']
             count=turn['completed_turns'] if not self.loading else None

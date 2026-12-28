@@ -126,7 +126,7 @@ class HUDInteractionTests(unittest.TestCase):
                         reference = targets
                     expected = reference.copy()
                     if skin=='industrial':
-                        expected['rate-info']=reference['rate-info'].adjusted(0,0,32,17)
+                        expected['rate-info']=reference['rate-info'].adjusted(0,0,15,17)
                         for key in ('clock-0','quota-0'):
                             expected[key]=reference[key].translated(0,22)
                     if skin=='cosmos':
