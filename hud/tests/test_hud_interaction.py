@@ -939,6 +939,32 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertEqual(w._hover_target, action)
                 self.assertFalse(w.grab().isNull())
 
+    def test_trend_effect_follows_last_valid_point_across_interruptions(self):
+        from PySide6.QtCore import QRectF
+        from skins import SKINS
+        w = self.w
+
+        def render(rates):
+            samples = [dict(valid=rate is not None, rate=rate) for rate in rates]
+            image = QImage(320, 84, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            w._hit_regions.clear()
+            with QPainter(image) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                w._paint_trend(p, QRectF(image.rect()), samples, w._active_theme(), show_latest=True)
+            return image
+
+        for skin in SKINS:
+            with self.subTest(skin=skin):
+                w.set_skin(skin)
+                w._hover_target = None
+                interrupted = render([0, 54, 26, None, None])
+                self.assertIn('记录不完整', w._hit_regions[-1][2])
+                resumed = render([0, 54, 26, None, 32])
+                # 保持首段和纵轴范围相同，避开网格线。恢复后第三轮应卸下末点特效。
+                self.assertNotEqual(interrupted.copy(146, 44, 26, 14), resumed.copy(146, 44, 26, 14))
+                self.assertIn('32.0 tok/s', w._hit_regions[-1][2])
+
     def test_ten_speed_points_without_average_column(self):
         w = self.w
         snap = w.hud_snapshot()

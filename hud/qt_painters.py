@@ -1440,18 +1440,21 @@ class HUDPainting:
             fraction = (item['rate'] - floor) / (ceiling - floor)
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
+        # 中断轮次保留横轴位置和悬停读数。末点特效只跟随最后一段有效曲线。
+        latest = runs[-1][-1][0] if runs else None
         if theme['shell']=='industrial':
-            steam.recorder(p, runs, box, line_color, selected, hovering, len(samples)-1,
+            steam.recorder(p, runs, box, line_color, selected, hovering, latest,
                            self._scene, samples[-1].get('provisional'))
         elif theme['shell']=='forest':
-            forest.fox_chart(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
+            forest.fox_chart(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,latest,self._scene)
         elif theme['shell']=='cosmos':
-            cosmos.comet_plot(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,len(samples)-1,self._scene)
+            cosmos.comet_plot(p,runs,QRectF(left,top,right-left,bottom-top),line_color,theme,selected,hovering,latest,self._scene)
         elif theme['shell']=='ocean':
-            result=ocean.wave_chart(p,runs,top,bottom,line_color,theme,selected,hovering,len(samples)-1)
+            result=ocean.wave_chart(p,runs,top,bottom,line_color,theme,selected,hovering,latest)
             self._scene.track_fin(p,result)
         else:
-            skin_art.plot(p, runs, selected, top, bottom, line_color, theme)
+            focus = selected if hovering and row['valid'] else latest
+            skin_art.plot(p, runs, focus, top, bottom, line_color, theme)
         p.restore()
 
     # --- State 3: Expanded Frosted-Glass Detail HUD ---
