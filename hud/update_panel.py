@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal, QTimer
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel,
                                QProgressBar, QPushButton, QVBoxLayout)
 import release
+from skin_art import dialog_edge
 from qt_controls import ChoiceBox, HelpDot, control_styles
 from hud_model import HUD_NAME
 from runtime import CAPTURE_FAILURES
@@ -164,7 +165,7 @@ class Settings(QDialog):
         t = self.hud._active_theme()
         self._capture_theme = None
         self.setStyleSheet(f"""
-            QDialog {{background:{t['surface']}}}
+            QDialog {{background:{t['surface']};{dialog_edge(t)}}}
             QLabel, QPushButton, QComboBox, QAbstractItemView {{color:{t['fg']};font:13px 'Microsoft YaHei UI'}}
             QFrame#rule {{background:{t['dim']};}}
             QLabel#name {{font:600 15px 'Segoe UI'; color:{t['fg']}}}

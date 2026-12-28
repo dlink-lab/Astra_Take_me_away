@@ -97,6 +97,55 @@ class HUDInteractionTests(unittest.TestCase):
             w.draw()
             self.assertEqual(w.geometry(), geometry)
 
+    def test_all_themes_render_across_views_and_keep_speed_and_quota_targets(self):
+        from composer import ComposerStrip
+        from skins import SKINS
+        w = self.w
+        w._init_demo_data()
+        w.display_options['trend_color'] = '#9972ff'
+        for mode in ('expanded', 'compact', 'floating', 'auto'):
+            w.set_view_mode(mode)
+            w.panel_open = False
+            if mode == 'auto':
+                w.composer_strip = ComposerStrip.fit(dict(x=0,y=0,width=500,height=100,composer_slot=(20,60,460,88)))
+            reference = None
+            images = set()
+            for skin in SKINS:
+                w.set_skin(skin)
+                w._toast_until = 0
+                w.draw()
+                self.finish_animation()
+                image = w.grab().toImage()
+                self.assertFalse(image.isNull())
+                self.assertEqual(w.display_options['trend_color'], '#9972ff')
+                self.assertEqual(read_preferences(w.preferences_path)['skin'], skin)
+                if mode == 'expanded':
+                    targets = {k: rect for rect,k,_ in w._hit_regions if k in ('model-watch','rate-info','clock-0','quota-0','settings')}
+                    self.assertEqual(len(targets), 5)
+                    if reference is None:
+                        reference = targets
+                    self.assertEqual(targets, reference)
+                if mode != 'auto' and skin not in ('system', 'transparent'):
+                    images.add(hash(bytes(image.constBits())))
+            if mode != 'auto':
+                self.assertEqual(len(images), 9)
+
+    def test_grouped_theme_menu_changes_skin_in_both_languages(self):
+        w = self.w
+        for language, title, name, key in [('zh','外观主题','霓虹战术','cyber'), ('en','Theme','Industrial','industrial')]:
+            w.set_language(language)
+            def pick():
+                menu = self.app.activePopupWidget()
+                sub = next((a.menu() for a in menu.actions() if a.text()==title),None)
+                if sub:
+                    choice = next((a for a in sub.actions() if a.text()==name), None)
+                    if choice:
+                        choice.trigger()
+                menu.close()
+            QTimer.singleShot(0, pick)
+            w._show_context_menu(w.geometry().center())
+            self.assertEqual(w.skin, key)
+
     def test_hover_tracks_completed_rounds_and_clears_at_other_controls(self):
         w = self.w
         snap = w.hud_snapshot()
@@ -2002,7 +2051,8 @@ class HUDInteractionTests(unittest.TestCase):
             choose.assert_called_once()
         run_menu('锁定位置')
         self.assertEqual(menus[0], menus[1])
-        self.assertEqual(len([x for x in menus[0] if x]), 11)
+        self.assertEqual(len([x for x in menus[0] if x]), 12)
+        self.assertIn('外观主题', menus[0])
         self.assertTrue({'固定完整面板', '退出 Astra', '视图', '显示设置…', '刷新额度', '重新读取对话'} <= set(menus[0]))
         self.assertTrue(w.pin)
         run_menu('解锁位置', gear=True)

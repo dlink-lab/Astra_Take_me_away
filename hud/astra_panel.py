@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
+from skin_art import dialog_edge
 from qt_controls import ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
 from routing import DURABLE, AMBIGUOUS_HOST
@@ -1751,9 +1752,10 @@ class ModelPanel(QDialog):
         self.rendered = None
         surface, tile, fg, muted = (t[k] for k in ('surface', 'tile', 'fg', 'muted'))
         accent, edge = t['accent'], t['dim']
+        outline = dialog_edge(t, f'border:1px solid {edge};border-radius:15px;')
         self.setStyleSheet(f"""
             QWidget {{font-family: "Microsoft YaHei UI"; font-size: 12px; color:{fg};}}
-            QWidget#shell {{background:{surface}; border:1px solid {edge}; border-radius:15px;}}
+            QWidget#shell {{background:{surface}; {outline}}}
             QScrollArea, QScrollArea > QWidget > QWidget, QStackedWidget, QLabel {{background: transparent;}}
             QScrollArea > QWidget {{background:{surface};}}
             QLabel#title {{font-size:17px; font-weight:600;}}

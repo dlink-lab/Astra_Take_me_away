@@ -9,16 +9,11 @@ from hud_model import display_options
 from sizing import normalize_scale
 from transparent import mix
 
-SKINS = {
-    'system': '跟随系统',
-    'obsidian': '磨砂暗夜',
-    'sumi': '墨韵',
-    'frosted': '凝霜浅雾',
-    'celadon': '青瓷',
-    'cream': '奶油暖纸',
-    'forest': '森林像素',
-    'transparent': '自适应反色',
-}
+SKIN_GROUPS = (
+    ('自动模式', ('system', 'transparent')),
+    ('深色主题', ('obsidian', 'sumi', 'forest', 'cyber')),
+    ('浅色主题', ('frosted', 'celadon', 'cream', 'industrial', 'pop')),
+)
 
 DEFAULT_SKIN = 'system'
 DEFAULT_VIEW_MODE = 'expanded'
@@ -28,8 +23,9 @@ VIEW_MODE_KEYS = ('auto', 'floating', 'compact', 'expanded')
 # Rich theme definitions consumed by both PySide6 Acrylic HUD and Tk fallback.
 HUD_THEMES = {
     'obsidian': dict(
+        shell='glass', tile_style='glass', digit_style='sans', chart_style='spline', gauge_style='capsule',
         green='#26bd76', series2='#efae55', series3='#cc91ef', track='#424852',
-        name='磨砂暗夜',
+        name='曜石琉璃',
         dark=True,
         acrylic=True,
         acrylic_abgr=0xB8141619,
@@ -55,6 +51,7 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'sumi': dict(
+        shell='sumi', tile_style='sumi', digit_style='song', chart_style='brush', gauge_style='ink',
         quota=dict(abundant=('#59dc92','#68e7a4'), surplus=('#91bc9f','#9cc6a9'),
                    critical=('#eaa49a','#ef9991'), severe=('#ff7362','#ff6553')),
         green='#6fbf8a', series2='#d9a55b', series3='#b98bc9', track='#3a3631',
@@ -66,6 +63,7 @@ HUD_THEMES = {
         hover_bg='#ffffff', hover_alpha=20, tooltip_bg='#0f0e0d', pixel_digits=False,
     ),
     'celadon': dict(
+        shell='jade', tile_style='jade', digit_style='rounded', chart_style='glaze', gauge_style='jade',
         quota=dict(abundant=('#155a37','#114732'), surplus=('#32734c','#2b6c4b'),
                    critical=('#a53e4a','#a63945'), severe=('#bb101c','#a10816')),
         green='#2f7d57', series2='#995f12', series3='#79549f', track='#d6e0db',
@@ -77,6 +75,7 @@ HUD_THEMES = {
         hover_bg='#1e2925', hover_alpha=16, tooltip_bg='#1e2925', pixel_digits=False,
     ),
     'frosted': dict(
+        shell='frost', tile_style='frost', digit_style='sans', chart_style='line', gauge_style='capsule',
         green='#087d50', series2='#a55e08', series3='#8a42ab', track='#d6dce6',
         name='凝霜浅雾',
         dark=False,
@@ -104,6 +103,7 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'transparent': dict(
+        shell='glass', tile_style='glass', digit_style='sans', chart_style='spline', gauge_style='capsule',
         green='#26bd76', series2='#efae55', series3='#cc91ef', track='#424852',
         name='自适应反色',
         dark=True,
@@ -131,6 +131,7 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'cream': dict(
+        shell='paper', tile_style='ruled', digit_style='serif', chart_style='ink', gauge_style='double_rule',
         quota=dict(abundant=('#17582e','#0f4627'), surplus=('#446b35','#39652d'),
                    critical=('#a44142','#a23a39'), severe=('#b21916','#a01311')),
         green='#4a7f3f', series2='#995b22', series3='#855281', track='#ddd3c2',
@@ -160,6 +161,7 @@ HUD_THEMES = {
         pixel_digits=False,
     ),
     'forest': dict(
+        shell='pixel', tile_style='pixel_well', digit_style='pixel', chart_style='step', gauge_style='bricks',
         quota=dict(abundant=('#67e99b','#7df4af'), surplus=('#a2c9a6','#aed5b5'),
                    critical=('#f4b2a9','#ffa496'), severe=('#ff857b','#ff7a70')),
         green='#7fd18b', series2='#f0c674', series3='#e48aa8', track='#2e4f43',
@@ -188,7 +190,46 @@ HUD_THEMES = {
         tooltip_bg='#102019',
         pixel_digits=True,
     ),
+    'cyber': dict(
+        name='霓虹战术', dark=True, acrylic=False, acrylic_abgr=0,
+        shell='chamfer', tile_style='bracket', digit_style='seven_seg', chart_style='radar', gauge_style='skew',
+        bg='#090e17', surface='#0c121e', surface_alpha=246,
+        tile='#172234', tile_alpha=235, border='#00e5ff', border_alpha=120,
+        fg='#e6f7ff', muted='#8cb4cc', faint='#7fa8c2', dim='#20314a',
+        accent='#2ce6ff', live='#2df0a0', ok='#2df0a0', warn='#ffc145', danger='#ff6b8b',
+        green='#22e698', series2='#ffb838', series3='#e27aff', track='#233349',
+        hover_bg='#2ce6ff', hover_alpha=26, tooltip_bg='#070b12', pixel_digits=False,
+        quota=dict(abundant=('#2df0a0', '#5cffbc'), surplus=('#7adbb4', '#96ebca'),
+                   critical=('#ff94ad', '#ffa8bd'), severe=('#ff5c7c', '#ff738f')),
+    ),
+    'industrial': dict(
+        name='精密工业', dark=False, acrylic=False, acrylic_abgr=0,
+        shell='industrial', tile_style='keycap', digit_style='din', chart_style='impulse', gauge_style='vu',
+        bg='#eceef1', surface='#f4f5f7', surface_alpha=255,
+        tile='#e1e5eb', tile_alpha=245, border='#222730', border_alpha=175,
+        fg='#14181f', muted='#4b5360', faint='#555e6c', dim='#cfd5de',
+        accent='#b83b06', live='#13683e', ok='#13683e', warn='#854d08', danger='#ad241d',
+        green='#167546', series2='#b84309', series3='#5b4699', track='#d5dbe3',
+        hover_bg='#14181f', hover_alpha=16, tooltip_bg='#181c24', pixel_digits=False,
+        quota=dict(abundant=('#0f5e36', '#0b4d2b'), surplus=('#246e46', '#1e633e'),
+                   critical=('#a6363c', '#9c2e34'), severe=('#b51515', '#9e0e0e')),
+    ),
+    'pop': dict(
+        name='波普贴纸', dark=False, acrylic=False, acrylic_abgr=0,
+        shell='pop', tile_style='sticker', digit_style='heavy', chart_style='pop', gauge_style='candy',
+        bg='#eef2ff', surface='#f5f7ff', surface_alpha=255,
+        tile='#e1e7fc', tile_alpha=255, border='#161822', border_alpha=240,
+        fg='#141622', muted='#474d66', faint='#525875', dim='#cbd3f0',
+        accent='#4338ca', live='#0f6b45', ok='#0f6b45', warn='#8a4b06', danger='#b41c38',
+        green='#11784d', series2='#b54408', series3='#7e22ce', track='#d5dcf6',
+        hover_bg='#4338ca', hover_alpha=18, tooltip_bg='#141622', pixel_digits=False,
+        quota=dict(abundant=('#0d5e3c', '#094d30'), surplus=('#1f6e4c', '#196343'),
+                   critical=('#a82c48', '#9c243f'), severe=('#b81432', '#a10d28')),
+    ),
 }
+
+SKINS = {key: '跟随系统' if key == 'system' else HUD_THEMES[key]['name']
+         for _, keys in SKIN_GROUPS for key in keys}
 
 
 def system_dark_mode():

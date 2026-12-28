@@ -44,7 +44,7 @@
 
 ### 界面预览
 
-右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换主题，也可在「设置与更新」直接选用墨韵、青瓷等主题。以下均为演示数据。
+右键浮窗 → **视图** 切换四种尺寸，点半月图标轮换，或右键 → **外观主题** 选择 9 款主题与 2 种自动模式。以下均为演示数据。
 
 ![完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-zh.png)
 
@@ -131,7 +131,7 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 ### UI Preview
 
-Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or choose Sumi, Celadon and other themes in Settings & updates. All screenshots below display demo data.
+Right-click the HUD → **View** to choose a size. Cycle themes with the half-moon icon or right-click → **Theme** for nine themes and two automatic modes. All screenshots below display demo data.
 
 ![Full panel, Compact card, Floating pill, and Input strip in English UI](https://cdn.jsdelivr.net/gh/zhaotingding/Astra_Take_me_away@a0bf6b6/docs/images/astra-views-en.png)
 

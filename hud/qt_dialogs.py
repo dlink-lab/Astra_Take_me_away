@@ -41,12 +41,14 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from skin_art import dialog_edge
 from qt_controls import HelpDot, Switch, ThemeCheckBox, control_styles, setting_row, swatch_icon
 from accounts import GUARD_ACTIONS, GUARD_PERIODS, POLL_SECONDS
 from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, GREEN, PACE_LABELS, PHRASE_LIMIT, VIEW_MODES,
                        display_options, quota_color, short_duration, trend_color)
 from native_window import configure_hwnd
 from durable import read_snapshot
+from skins import SKINS, SKIN_GROUPS
 from ui_language import LANGUAGES
 import release
 
@@ -70,6 +72,7 @@ class _TooltipBubble(QWidget):
         self._bg = '#0f1114'
         self._fg = '#f2f3f5'
         self._border = '#3a3f46'
+        self._radius = 7
         font = QFont('Microsoft YaHei UI')
         font.setPixelSize(12)
         self.setFont(font)
@@ -83,6 +86,7 @@ class _TooltipBubble(QWidget):
         self._bg = theme.get('tooltip_bg', '#0f1114')
         self._fg = '#f2f3f5'
         self._border = theme.get('border', '#ffffff')
+        self._radius = 4 if theme.get('shell') in ('chamfer','industrial') else 7
         screen = QApplication.screenAt(anchor_global) or QApplication.primaryScreen()
         avail = screen.availableGeometry().adjusted(6, 6, -6, -6)
         fm = QFontMetricsF(self.font())
@@ -128,7 +132,7 @@ class _TooltipBubble(QWidget):
         p.setRenderHint(QPainter.TextAntialiasing, True)
         rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         path = QPainterPath()
-        path.addRoundedRect(rect, 7.0, 7.0)
+        path.addRoundedRect(rect, self._radius, self._radius)
         p.fillPath(path, _qcolor(self._bg, 236))
         p.setPen(QPen(_qcolor(self._border, 46), 1.0))
         p.drawPath(path)
@@ -380,7 +384,8 @@ class _ChatPickerDialog(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         path = QPainterPath()
-        path.addRoundedRect(rect, 14.0, 14.0)
+        radius = 4 if self._theme['shell'] in ('chamfer','industrial') else 14
+        path.addRoundedRect(rect, radius, radius)
         p.fillPath(path, _qcolor(self._theme['surface'], 242))
         p.setPen(QPen(_qcolor(self._theme['border'], max(42, self._theme['border_alpha'])), 1.0))
         p.drawPath(path)
@@ -577,7 +582,7 @@ class QuotaGuardDialog(_ScrollableSettings):
     def apply_theme(self):
         t = self.hud._active_theme()
         self.setStyleSheet(self.scroll_style(t) + f"""
-            QDialog {{background:{t['surface']}}}
+            QDialog {{background:{t['surface']};{dialog_edge(t)}}}
             QLabel, QPushButton {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
             QLabel#title {{font-size:15px;font-weight:600;color:{t['fg']}}}
             QLabel#name {{font-size:13px;font-weight:600;color:{t['fg']}}}
@@ -821,7 +826,7 @@ class DisplayDialog(_ScrollableSettings):
     def apply_theme(self):
         t = self.hud._active_theme()
         self.setStyleSheet(self.scroll_style(t) + f"""
-            QDialog {{background:{t['surface']}}}
+            QDialog {{background:{t['surface']};{dialog_edge(t)}}}
             QLabel, QPushButton, QLineEdit, QSpinBox {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
             QLabel#heading {{color:{t['fg']};font-size:13px;font-weight:600}}
             QPushButton, QLineEdit {{border:1px solid {t['dim']};border-radius:6px;
@@ -1153,6 +1158,17 @@ class DialogActions:
             view_sub.addAction(act)
         view_sub.addSeparator()
         view_sub.addAction('恢复默认位置').triggered.connect(self.redock)
+        themes = menu.addMenu('外观主题')
+        for title, keys in SKIN_GROUPS:
+            if themes.actions():
+                themes.addSeparator()
+            heading = themes.addAction(self.ui(title))
+            heading.setEnabled(False)
+            for key in keys:
+                action = themes.addAction(self.ui(SKINS[key]))
+                action.setCheckable(True)
+                action.setChecked(key == self.skin)
+                action.triggered.connect(lambda checked=False, skin=key: self.set_skin(skin))
         menu.addAction('解锁位置' if self.pin else '锁定位置').triggered.connect(self.toggle_pin)
         menu.addSeparator()
         menu.addAction('重新读取对话').triggered.connect(self.retry_read)

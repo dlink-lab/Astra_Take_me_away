@@ -76,10 +76,12 @@ class SkinTests(unittest.TestCase):
                 self.assertEqual(hud_theme('frosted')['bg'], '#f4f5f6')
 
     def test_all_modern_and_classic_skins_have_complete_tokens(self):
-        for key in ('system', 'obsidian', 'sumi', 'frosted', 'celadon', 'transparent', 'cream', 'forest'):
+        self.assertEqual(set(SKINS), {'system','transparent','obsidian','sumi','frosted','celadon',
+                                      'cream','forest','cyber','industrial','pop'})
+        for key in SKINS:
             self.assertIn(key, SKINS)
             theme = hud_theme(key)
-            for token in ('bg', 'surface', 'tile', 'border', 'fg', 'muted', 'faint', 'dim', 'accent', 'live', 'warn', 'danger'):
+            for token in ('shell','tile_style','digit_style','chart_style','gauge_style','bg', 'surface', 'tile', 'border', 'fg', 'muted', 'faint', 'dim', 'accent', 'live', 'warn', 'danger'):
                 self.assertIn(token, theme, (key, token))
 
     def test_theme_contrast_and_priority(self):

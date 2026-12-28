@@ -28,6 +28,7 @@ from hud_model import CONTEXT_ROW, TOP_COLORS, context_rows, context_segments, c
 from hud_model import HUD_NAME, cost_buttons
 from pixel import GLYPHS, digit_cells
 from skins import SKINS
+import skin_art
 import release
 
 WRAPPED_TEXT = Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWrapAnywhere
@@ -119,13 +120,15 @@ class HUDPainting:
     def _draw_pixel_number(self, p: QPainter, x: float, y: float, text: str, step: float, color_hex: str):
         p.save()
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(color_hex))
         cur_x = x
+        ghost = _qcolor(color_hex, 20)
+        solid = QColor(color_hex)
         for ch in str(text).upper():
             glyph = GLYPHS.get(ch, GLYPHS['-'])
             for r, bits in enumerate(glyph):
                 for c, bit in enumerate(bits):
-                    if bit == '1':
+                    if bit == '1' or (step >= 3 and ch.isdigit()):
+                        p.setBrush(solid if bit == '1' else ghost)
                         p.drawRoundedRect(
                             QRectF(cur_x + c * step, y + r * step, step - 0.4, step - 0.4), 0.7, 0.7
                         )
@@ -161,22 +164,7 @@ class HUDPainting:
         p.restore()
 
     def _draw_card_shell(self, p: QPainter, w: float, h: float, radius: float, theme: dict):
-        rect = QRectF(0.6, 0.6, w - 1.2, h - 1.2)
-        path = QPainterPath()
-        path.addRoundedRect(rect, radius, radius)
-
-        # Translucent frosted glass base with subtle top-to-bottom depth gradient
-        top_c = _qcolor(theme['surface'], theme['surface_alpha'])
-        bot_c = _qcolor(theme['bg'], 255 if theme['surface_alpha'] == 255 else min(252, theme['surface_alpha'] + 14))
-        grad = QLinearGradient(0, 0, 0, h)
-        grad.setColorAt(0.0, top_c)
-        grad.setColorAt(1.0, bot_c)
-        p.fillPath(path, QBrush(grad))
-
-        # 1px 边框
-        p.setPen(QPen(_qcolor(theme['border'], theme['border_alpha']), 1.0))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(path)
+        skin_art.shell(p, w, h, radius, theme)
 
     def _draw_toolbar(self, p: QPainter, w: float, y: float, theme: dict):
         items = [
@@ -591,7 +579,8 @@ class HUDPainting:
         # 有读数时预留符号位；提示词在固定起点绘制，位数变化只影响速度列。
         if speed and activity:
             left += max(icon, 13 if narrow else 16)
-        font = _inline_speed_font()
+        style = self._active_theme()['digit_style']
+        font = _inline_speed_font() if style == 'sans' else skin_art.number_font(style, 15, '88.8 tok/s', 78, bold=False)
         speed_slot = QFontMetricsF(font).horizontalAdvance('88.8 tok/s') if speed else 0
         pace_width = 0
         if pace or (speed and not narrow and 'pace' not in hidden):
@@ -610,6 +599,9 @@ class HUDPainting:
         if not badge:
             left = max(left, right - speed_slot)
         available = right-left
+        # 等宽与重黑体在窄栏中优先回退到宿主字体，字号缩至下限后才简写单位。
+        if narrow and style in ('seven_seg', 'pixel', 'heavy') and QFontMetricsF(font).horizontalAdvance(speed) > available:
+            font = _inline_speed_font()
         while font.pixelSize() > 10 and QFontMetricsF(font).horizontalAdvance(speed) > available:
             font.setPixelSize(font.pixelSize()-1)
         metrics = QFontMetricsF(font)
@@ -675,7 +667,12 @@ class HUDPainting:
                 p.setFont(self._fit_font(text, space, 14, medium=True, mono=True))
                 p.setPen(QColor(theme['fg']))
                 p.drawText(QRectF(left,0,space,h), Qt.AlignVCenter | Qt.AlignLeft, text)
-            elif theme.get('pixel_digits'):
+            elif skin_art.use_segments(theme, speed):
+                skin_art.seven_segment(p, QRectF(left, cy-8, space-30, 16), speed, ink)
+                p.setFont(self._fit_font(unit,28,10,mono=True))
+                p.setPen(QColor(theme['muted']))
+                p.drawText(QRectF(sep_x-31, 0, 28, h), Qt.AlignVCenter | Qt.AlignLeft, unit)
+            elif theme.get('pixel_digits') and (space-30) >= 2*digit_cells(speed):
                 step = min(2.4, (space-30) / max(1, digit_cells(speed)))
                 self._draw_pixel_number(p, left, cy - 7 * step / 2.0, speed, step, ink)
                 p.setFont(self._fit_font(unit,28,10,mono=True))
@@ -683,7 +680,8 @@ class HUDPainting:
                 p.drawText(QRectF(sep_x-31, 0, 28, h), Qt.AlignVCenter | Qt.AlignLeft, unit)
             else:
                 text = speed + ' ' + unit
-                font = _inline_speed_font()
+                style = theme['digit_style']
+                font = _inline_speed_font() if style == 'sans' else skin_art.number_font(style, 15, text, space)
                 while font.pixelSize() > 9 and QFontMetricsF(font).horizontalAdvance(text) > space:
                     font.setPixelSize(font.pixelSize()-1)
                 p.setFont(font)
@@ -738,7 +736,8 @@ class HUDPainting:
             message = QFontMetricsF(p.font()).elidedText(notice, Qt.ElideRight, rect.width())
             p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, message)
             return
-        p.setFont(self._fit_font(HUD_NAME, rect.width(), 11 if self._display_state == 'compact' else 12, bold=True))
+        size = 11 if self._display_state == 'compact' else 12
+        p.setFont(skin_art.number_font(theme['digit_style'], size, HUD_NAME, rect.width()))
         p.setPen(QColor(theme['muted']))
         p.drawText(rect, Qt.AlignVCenter | Qt.AlignLeft, HUD_NAME)
 
@@ -767,12 +766,14 @@ class HUDPainting:
             ink = theme['muted'] if active else theme['fg']
             left, sx = 37, 118
             self._paint_speed_marker(p, 14, 55, 20, theme, snap['turn'], ink)
-            if theme.get('pixel_digits'):
+            if skin_art.use_segments(theme, speed):
+                skin_art.seven_segment(p, QRectF(left, 42, sx-left-4, 26), speed, ink, right=True)
+            elif theme.get('pixel_digits'):
                 step = min(4.2, (sx-left-4) / max(1, digit_cells(speed)))
                 self._draw_pixel_number(p, sx-5-digit_cells(speed)*step, 56-3.5*step, speed, step, ink)
             else:
-                p.setFont(self._fit_font(speed, sx-left-4, 28, bold=True, mono=True))
-                p.setPen(QColor(ink))
+                p.setFont(skin_art.number_font(theme['digit_style'], 28, speed, sx-left-4))
+                p.setPen(QColor(theme['accent'] if theme['digit_style']=='din' and not active else ink))
                 p.drawText(QRectF(left, 38.0, sx-left-4, 34.0), Qt.AlignVCenter | Qt.AlignRight, speed)
             self._hit_regions.append((QRectF(12,38,158,36),'rate-info',self._rate_tip(snap['turn'])))
             p.setFont(self._font(11.5, mono=True))
@@ -837,7 +838,7 @@ class HUDPainting:
         expanded = self.context_open and bool(ctx)
         rows = context_rows(snap, theme['dark'], theme)
         mix = snap.get('context_mix')
-        self._draw_rounded_box(p, box, 9, fill)
+        skin_art.tile(p, box, theme, fill or _qcolor(theme["tile"], theme["tile_alpha"]))
         p.save()
         x, y, width = box.x()+10, box.y(), box.width()-20
         title = self.ui('上下文窗口')
@@ -1013,35 +1014,9 @@ class HUDPainting:
     def _paint_reset_clock(self, p, box, percent, text, theme, ticks):
         """从十二点顺时针显示至重置的剩余时间。"""
         p.save()
-        p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(theme['track']), 2.7))
-        p.drawEllipse(box)
-        # 每格扣掉刻度宽度后再按时间填充，平头端点不会吞掉小缺口。
+        skin_art.dial(p, box, percent, ticks, theme)
         center = box.center()
-        radius = box.width()/2
-        separator = 1.7
-        step = 360 / ticks
-        gap = math.degrees(separator / radius)
-        remaining = (percent or 0) * ticks / 100
         green = theme['green']
-        p.setPen(QPen(QColor(green), 2.7, Qt.SolidLine, Qt.FlatCap))
-        for i in range(ticks):
-            fraction = min(1, remaining-i)
-            if fraction <= 0:
-                break
-            start = 90 - i*step - gap/2
-            p.drawArc(box, round(start*16), -round((step-gap)*fraction*16))
-        for i in range(ticks):
-            angle = math.tau*i/ticks
-            direction = QPointF(math.sin(angle), -math.cos(angle))
-            p.setPen(QPen(QColor(theme['surface']), separator, Qt.SolidLine, Qt.FlatCap))
-            p.drawLine(center+direction*(radius-2.3), center+direction*(radius+2.3))
-            p.setPen(QPen(QColor(theme['fg']), 1.25, Qt.SolidLine, Qt.RoundCap))
-            p.drawLine(center+direction*(radius+1.6), center+direction*(radius+3.2))
-        p.setPen(QPen(QColor(theme['muted']), 2.3, Qt.SolidLine, Qt.RoundCap))
-        for direction in (-1, 1):
-            x, y = box.center().x(), box.top()
-            p.drawLine(QPointF(x+direction*10, y-1), QPointF(x+direction*14, y+2))
         # 天/小时和小时/分钟都以首段为主，第二个单位用次要文字色。
         secondary = theme['muted']
         pieces = re.findall(r'\d+[dhms]', text) or [text]
@@ -1058,7 +1033,7 @@ class HUDPainting:
     def _paint_trend(self, p, box, samples, theme, *, show_latest):
         """按所选测速方式绘制已结束轮次，默认选中最新一轮。"""
         p.save()
-        self._draw_rounded_box(p, box, 9, _qcolor(theme['tile'], theme['tile_alpha']))
+        skin_art.tile(p, box, theme, _qcolor(theme['tile'], theme['tile_alpha']))
         if not samples:
             p.setFont(self._font(12))
             p.setPen(QColor(theme['muted']))
@@ -1126,32 +1101,7 @@ class HUDPainting:
             fraction = (item['rate'] - floor) / (ceiling - floor)
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
             runs[-1].append((idx, dot))
-        fade = QLinearGradient(0, top, 0, bottom)
-        fade.setColorAt(0, _qcolor(line_color, 30))
-        fade.setColorAt(1, _qcolor(line_color, 2))
-        for run in runs:
-            line = QPainterPath(run[0][1])
-            for (_, a), (_, b) in zip(run, run[1:]):
-                mid = (a.x()+b.x())/2
-                line.cubicTo(mid, a.y(), mid, b.y(), b.x(), b.y())
-            area = QPainterPath(line)
-            area.lineTo(run[-1][1].x(), bottom)
-            area.lineTo(run[0][1].x(), bottom)
-            area.closeSubpath()
-            p.fillPath(area, QBrush(fade))
-            p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(line_color), 2))
-            p.drawPath(line)
-            for idx, dot in run:
-                if idx == selected:
-                    p.setPen(QPen(QColor(line_color), 2))
-                    p.setBrush(QColor(theme['surface']))
-                    radius = 3.8
-                else:
-                    p.setPen(Qt.NoPen)
-                    p.setBrush(QColor(line_color))
-                    radius = 1.8
-                p.drawEllipse(dot, radius, radius)
+        skin_art.plot(p, runs, selected, top, bottom, line_color, theme)
         p.restore()
 
     # --- State 3: Expanded Frosted-Glass Detail HUD ---
@@ -1232,7 +1182,7 @@ class HUDPainting:
         edge = _qcolor(theme['accent'], 128) if hovered else None
         if mismatch:
             edge = _qcolor(ink, 220)
-        self._draw_rounded_box(p, bar, 9, fill, edge)
+        skin_art.tile(p, bar, theme, fill, edge, primary=True)
         # 先留出档位空间，长模型名从中间省略，悬停可核对完整 ID。
         left = bar.left() + 10
         available = lamp_x - left - 19
@@ -1319,7 +1269,8 @@ class HUDPainting:
         prefix = '≈' if timing.get('approximate') and latency != '—' else ''
         status_pill = snap['header']['status_label']
         p.setFont(self._fit_font(status_pill, sw-6, 12, medium=True))
-        self._draw_rounded_box(p, srect, 9, _qcolor(dot_color, 34))
+        self._draw_rounded_box(p, srect, 9, _qcolor(dot_color, 34),
+                               QColor(theme['border']) if theme['shell']=='pop' else None)
         p.setPen(QColor(dot_color))
         p.drawText(srect, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(status_pill, Qt.ElideRight, sw-4))
         mode = snap['cost'].get('speed_mode')
@@ -1358,17 +1309,14 @@ class HUDPainting:
             p.setPen(QColor(theme['fg']))
             p.setFont(self._fit_font(turn['wait_text'],pad+128-wait_left,38 if timer else 30,bold=True,mono=True))
             p.drawText(QRectF(wait_left,y,pad+128-wait_left,45),Qt.AlignVCenter | Qt.AlignLeft,turn['wait_text'])
+        elif skin_art.use_segments(theme, speed):
+            skin_art.seven_segment(p, QRectF(digits_left, y, digits_width, 36), speed, ink)
         elif theme.get('pixel_digits'):
             step = min(5.4, digits_width / max(1, digit_cells(speed)))
             self._draw_pixel_number(p, digits_left, y + 19 - 3.5*step, speed, step, ink)
         else:
-            digits = QFont(self._fit_font(speed, digits_width, 46, bold=True, mono=True))
-            digits.setFamilies(['Segoe UI Variable Display', 'Segoe UI', 'Microsoft YaHei UI'])
-            digits.setLetterSpacing(QFont.PercentageSpacing, 99)
-            while digits.pixelSize() > 9 and QFontMetricsF(digits).horizontalAdvance(speed) > digits_width:
-                digits.setPixelSize(digits.pixelSize()-1)
-            p.setFont(digits)
-            p.setPen(QColor(ink))
+            p.setFont(skin_art.number_font(theme['digit_style'], 46, speed, digits_width))
+            p.setPen(QColor(theme['accent'] if theme['digit_style']=='din' and not active else ink))
             p.drawText(QRectF(digits_left, y-7, digits_width+2, 49), Qt.AlignVCenter | Qt.AlignLeft, speed)
         p.setFont(self._font(12, mono=True))
         p.setPen(QColor(theme['muted']))
@@ -1412,7 +1360,7 @@ class HUDPainting:
         y = layout.timing.top
         if layout.timing.height:
             box = QRectF(pad, y, w-2*pad, layout.timing.height)
-            self._draw_rounded_box(p, box, 9, tile_fill)
+            skin_art.tile(p, box, theme, tile_fill)
             average = f"近 {timing.get('average_count') or 10} 轮均时"
             entries = [('本轮', timing.get('elapsed_ms', turn['duration_ms'])),
                        (average, timing.get('average_ms')),
@@ -1563,23 +1511,7 @@ class HUDPainting:
                 track_y = y + 24
                 track_w = w - pad - left
                 p.save()
-                p.setPen(Qt.NoPen)
-                p.setBrush(QColor(theme['track']))
-                p.drawRoundedRect(QRectF(left, track_y, track_w, 5.5), 2.75, 2.75)
-                rem = q['remaining_percent']
-                if rem is not None and rem > 0:
-                    fw = max(1.0, track_w * min(100.0, rem) / 100.0)
-                    p.setBrush(QColor(qcolor))
-                    p.drawRoundedRect(QRectF(left, track_y, fw, 5.5), 2.75, 2.75)
-                # 横条两端就是边界，N 等分只需要 N−1 道内线。
-                for tick in range(1, segments):
-                    fraction = tick / segments
-                    x = left + track_w * fraction
-                    color = theme['fg']
-                    if rem and fraction * 100 <= rem:
-                        color = '#101820' if theme['dark'] else '#ffffff'
-                    p.setPen(QPen(_qcolor(color, 155), 1.1))
-                    p.drawLine(QPointF(x, track_y+.4), QPointF(x, track_y+5.1))
+                skin_art.quota_bar(p, left, track_y, track_w, q['remaining_percent'], qcolor, segments, theme)
                 self._hit_regions.append((QRectF(left, y+1, track_w, 33), f'quota-{i}', tip))
                 p.restore()
 
