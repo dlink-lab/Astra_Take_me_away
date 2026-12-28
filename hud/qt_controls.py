@@ -215,8 +215,8 @@ def control_styles(t):
     extra = ''
     if t['shell']=='cosmos':
         extra = '''
-        QPushButton, QComboBox {border-color:rgba(172,131,87,0.42)}
-        QToolButton#help {border:1px solid #987850; color:#e0d9c9; border-radius:9px;}
+        QPushButton, QComboBox {border-color:rgba(133,167,220,0.42)}
+        QToolButton#help {border:1px solid #729ad4; color:#d1e1f9; border-radius:9px;}
         QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {color:#070a12;}
         '''
     if t['shell']=='ocean':

@@ -26,8 +26,7 @@ from skin_scene import LayerScene, remaining_arcs, tint
 ROW_HEIGHT = 82
 COST_INSET = 4
 SILVER = '#9cb0cc'
-ICE = '#bf9d70'
-GOLD = '#b9a681'
+ICE = '#85a7dc'
 SKY = '#050609'
 
 
@@ -87,7 +86,7 @@ def walnut():
     rng = Random(962)
     image = QImage(768, 384, QImage.Format_RGB32)
     image.setDevicePixelRatio(2)
-    image.fill(QColor('#311e16'))
+    image.fill(QColor('#112654'))
     with QPainter(image) as p:
         p.setRenderHint(QPainter.Antialiasing)
         # Long fibres bow around two elongated knots. Vary the stain in bands.
@@ -100,46 +99,46 @@ def walnut():
             grain.cubicTo(156, y + bow * 0.33, 190, y - 5, 234, y + ridge * 0.44)
             grain.cubicTo(298, y + ridge * 1.08, 314, y - ridge * 0.2, 386, y + 2 * sin(y * 0.29))
             value = 12 * sin(y * 0.48) + 8 * sin(y * 1.33) + rng.uniform(-28, 22)
-            ink = '#c08353' if value > 0 else '#090404'
+            ink = '#4f84cd' if value > 0 else '#020306'
             p.strokePath(
-                grain, stroke(tint(ink, abs(value) * (0.95 if value > 0 else 2.25)), rng.uniform(0.35, 1.5))
+                grain, stroke(tint(ink, abs(value) * (1.06 if value > 0 else 2.25)), rng.uniform(0.35, 1.5))
             )
         for _ in range(1550):
             x, y = rng.uniform(0, 384), rng.uniform(0, 192)
-            p.setPen(stroke(tint(rng.choice(('#080303', '#d89b62')), rng.randint(10, 48)), 0.48))
+            p.setPen(stroke(tint(rng.choice(('#020306', '#4f84cd')), rng.randint(10, 48)), 0.48))
             line(p, x, y, x + rng.uniform(0.6, 6), y + rng.uniform(-0.4, 0.4))
     return QBrush(image)
 
 
 def tile(p, box, t, fill, edge):
-    # Varnished walnut behind the readings with a narrow inlaid brass rim.
+    # Midnight blue wood grain with a narrow silver-blue inlay.
     path = QPainterPath()
     path.addRoundedRect(box, 7, 7)
     p.fillPath(path, walnut())
     shade = QLinearGradient(box.topLeft(), box.bottomLeft())
-    shade.setColorAt(0, tint('#c08a59', 25))
-    shade.setColorAt(0.08, tint('#100b0a', 78))
-    shade.setColorAt(0.85, tint('#100b0a', 60))
-    shade.setColorAt(1, tint('#040303', 157))
+    shade.setColorAt(0, tint('#4f84cd', 25))
+    shade.setColorAt(0.08, tint('#030610', 78))
+    shade.setColorAt(0.85, tint('#030610', 60))
+    shade.setColorAt(1, tint('#020306', 157))
     p.fillPath(path, shade)
     if fill.alpha() != t['tile_alpha']:
         p.fillPath(path, fill)
     p.strokePath(path, stroke(edge or tint(t['border'], 126), 0.9))
     p.setBrush(Qt.NoBrush)
-    p.setPen(stroke(tint('#170c07', 195), 0.9))
+    p.setPen(stroke(tint('#030610', 195), 0.9))
     p.drawRoundedRect(box.adjusted(1.45, 1.45, -1.45, -1.45), 5.8, 5.8)
     for pt in (box.topRight() + P(-4.6, 4.6), box.bottomLeft() + P(4.6, -4.6)):
-        star(p, pt, 3, tint(GOLD, 130))
+        star(p, pt, 3, tint(ICE, 130))
 
 
 def walnut_frame(p, outer, w, h, radius):
     inner = QPainterPath()
     inner.addRoundedRect(QRectF(6, 6, w - 12, h - 12), radius - 5, radius - 5)
     p.fillPath(outer.subtracted(inner), walnut())
-    p.strokePath(outer, stroke('#806143', 1.2))
-    p.strokePath(inner, stroke('#806040', 0.85))
+    p.strokePath(outer, stroke('#416095', 1.2))
+    p.strokePath(inner, stroke('#416095', 0.85))
     p.setBrush(Qt.NoBrush)
-    p.setPen(stroke('#180f0b', 1))
+    p.setPen(stroke('#030610', 1))
     p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), radius - 1.6, radius - 1.6)
     # Mirror the engraved corner flourishes without taking space from the controls.
     for x, y, sx, sy in ((0, 0, 1, 1), (w, 0, -1, 1), (0, h, 1, -1), (w, h, -1, -1)):
@@ -150,12 +149,12 @@ def walnut_frame(p, outer, w, h, radius):
             scroll = QPainterPath(P(8, 8))
             scroll.cubicTo(14, 7, 16, 2, 20, 4)
             scroll.cubicTo(21, 6, 16, 6, 17.5, 4.4)
-            p.strokePath(scroll, stroke('#aa8559', 0.8))
-            p.setPen(stroke('#886447', 0.65))
+            p.strokePath(scroll, stroke('#729ad4', 0.8))
+            p.setPen(stroke('#416095', 0.65))
             line(p, 21, 4, 36, 4)
             p.rotate(90)
             p.scale(1, -1)
-        star(p, P(8.2, 8.2), 3.35, '#c2a175')
+        star(p, P(8.2, 8.2), 3.35, ICE)
         p.restore()
 
 
@@ -262,7 +261,7 @@ def shell(p, w, h, t, pill, compact, stops):
             if i % 3 == 0:
                 x = rng.uniform(7, 14) if i % 2 else w - rng.uniform(7, 14)
             y = rng.uniform(38, max(39, stars_bottom))
-            color = ('#dbeafe', 'white', '#fde68a')[0 if i % 20 < 10 else 1 if i % 20 < 17 else 2]
+            color = ('#dbeafe', 'white', '#d1e1f9')[0 if i % 20 < 10 else 1 if i % 20 < 17 else 2]
             alpha = rng.randint(65, 158) if x < 15 or x > w - 15 else rng.randint(40, 84)
             disk(p, P(x, y), rng.uniform(0.6, 1.15), tint(color, alpha))
         if not compact:
@@ -636,12 +635,12 @@ def constellation_bar(p, box, percent, ticks, band, t):
     points = sky_points(box, ticks)
     color = t['quota_bar'][band]
     p.setBrush(QColor(SKY))
-    p.setPen(stroke('#493828', 1))
+    p.setPen(stroke('#112654', 1))
     p.drawRoundedRect(box, 6, 6)
     p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
     line(p, box.left() + 6, box.center().y(), box.right() - 6, box.center().y())
     p.setFont(font(9))
-    p.setPen(QColor('#ad9576'))
+    p.setPen(QColor('#a2bce1'))
     caption = {5: 'Cassiopeia', 7: 'Ursa Major'}.get(ticks, '')
     if points and points[0].x() - box.left() > 58:
         p.drawText(box.adjusted(5, 0, 0, -4), Qt.AlignLeft | Qt.AlignBottom, caption)
@@ -722,7 +721,7 @@ def polar_dial(p, box, percent, ticks, text, t, rise=1):
         # Place the bead on the inner edge of the arc, independent of text length.
         pt = P(15.8 * cos(angle), -15.8 * sin(angle))
         disk(p, pt, 2.85, t['surface'])
-        disk(p, pt, 2.25, t['accent'] if ticks == 5 else t['star_gold'])
+        disk(p, pt, 2.25, t['accent'])
     f = font(11, True)
     p.setFont(f)
     p.setPen(QColor(t['fg'] if percent is not None else t['muted']))
@@ -749,7 +748,7 @@ def spectrum_bar(p, box, percent, t):
     for i in range(1, 64):
         x = box.x() + box.width() * i / 64
         line(p, x, box.bottom() - 1, x, box.bottom() - (5 if i % 4 == 0 else 3))
-    p.setPen(stroke(t['danger'] if percent >= 95 else '#735b41', 1))
+    p.setPen(stroke(t['danger'] if percent >= 95 else '#416095', 1))
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(box, 4, 4)
     if percent >= 95:
@@ -888,7 +887,7 @@ def icon(p, kind, center, size, ink, now=0):
         shadow = QPainterPath()
         shadow.addEllipse(P(3.4, -2.8), 6.7, 6.7)
         p.fillPath(moon.subtracted(shadow), QColor(ink))
-        star(p, P(5, -4), 2.75, GOLD)
+        star(p, P(5, -4), 2.75, ICE)
     elif kind == 'settings':
         p.drawEllipse(P(), 7.3, 7.3)
         p.rotate(45)
