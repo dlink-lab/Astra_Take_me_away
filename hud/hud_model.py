@@ -944,7 +944,7 @@ class DetailLayout:
 
 
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
-                  amount_height=18, note_height=0, breakdown_height=0, context_open=False, has_context=False,
+                  amount_height=18, inline_cost=False, note_height=0, breakdown_height=0, context_open=False, has_context=False,
                   metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
@@ -970,8 +970,8 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     context = section('context', CONTEXT_HEIGHT + extra, 11)
     quota_title = section('quota', 22, 18 if context.height else 21)
     quotas = section('quota', QUOTA_ROW_HEIGHT * quota_count if quota_count else 22)
-    cost_title = section('cost', 19, 0 if quotas.height else 10)
-    amounts = section('cost', amount_height)
+    cost_title = section('cost', amount_height if inline_cost else 19, 0 if quotas.height else 10)
+    amounts = cost_title if inline_cost else section('cost', amount_height)
     detail = section('cost', breakdown_height, 2)
     basis = section('cost', 14 if breakdown_height else 0)
     note = section('cost', note_height)

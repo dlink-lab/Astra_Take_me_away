@@ -1728,29 +1728,49 @@ class HUDPainting:
         p.drawEllipse(QPointF(4.3, 0), 3.3, 3.15)
         p.restore()
 
+    @staticmethod
+    def _inline_cost_cells(width):
+        # The title and AntTrail keep their own columns. Never compress a price to make it fit.
+        start, end = 62, width-36
+        split = start + round((end-start)*.46)
+        return ((start, split-start-2), (split, end-split-2))
+
+    def _cost_fits_row(self, width, amounts):
+        metrics = QFontMetricsF(self._font(13, medium=True, family='rounded'))
+        for (_, label), (_, space) in zip(amounts, self._inline_cost_cells(width)):
+            text = self.ui(label).lstrip('▸▾▴▶▼ ')
+            if metrics.horizontalAdvance(text) > space-18:
+                return False
+        return True
+
     def _paint_cost(self, p, w, snap, theme, layout, pad, breakdown):
         cost = snap['cost']
         y = layout.cost_title.top
+        amounts = cost_buttons(cost, self.cost_scope)
+        cells = self._inline_cost_cells(w-2*pad) if layout.amounts.top == y else None
+        row_height = layout.cost_title.height if cells else 17
         p.setFont(self._section_font(theme['shell']=='paper'))
         p.setPen(QColor(theme['fg']))
-        p.drawText(QRectF(pad, y, 150, 17), Qt.AlignVCenter, self.ui('费用估算'))
-        self._paint_anttrail(p, QRectF(w-pad-34, y-1, 34, 19), theme)
-        for i, (scope, label) in enumerate(cost_buttons(cost, self.cost_scope)):
+        p.drawText(QRectF(pad, y, 62 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
+        self._paint_anttrail(p, QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19), theme)
+        for i, (scope, label) in enumerate(amounts):
             label = self.ui(label)
             col = (w-2*pad)/2
             action = 'cost-' + scope
-            rect = QRectF(pad+i*col, layout.amounts.top, col-2, layout.amounts.height)
+            left, width = cells[i] if cells else (i*col, col-2)
+            rect = QRectF(pad+left, layout.amounts.top, width, layout.amounts.height)
             selected = self.cost_scope == scope
             if selected or self._hover_target == action:
                 self._draw_rounded_box(p, rect, 4, _qcolor(theme['accent'], 24))
-            p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
             p.setPen(QColor(theme['accent'] if selected or self._hover_target == action else theme['fg']))
             if theme['shell']=='ocean':
-                ocean.icon(p,'coin',QPointF(rect.left()+8,rect.top()+9),10)
+                ocean.icon(p,'coin',QPointF(rect.left()+8,rect.center().y()),10)
                 label=label.lstrip('▸▾▴▶▼ ')
-                p.setFont(self._fit_font(label,rect.width()-20,13,medium=True,family=theme['numeric']))
-                rect_text=rect.adjusted(16,0,-4,0)
+                right_pad = 2 if cells else 4
+                p.setFont(self._fit_font(label,rect.width()-16-right_pad,13,medium=True,family=theme['numeric']))
+                rect_text=rect.adjusted(16,0,-right_pad,0)
             else:
+                p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
                 rect_text=rect.adjusted(4,0,-4,0)
             p.drawText(rect_text, WRAPPED_TEXT, label)
             self._hit_regions.append((rect, action, '收起费用明细' if selected else '展开费用明细'))

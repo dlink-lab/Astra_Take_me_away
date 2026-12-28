@@ -15,7 +15,7 @@ SKIN_GROUPS = (
 )
 
 DEFAULT_SKIN = 'ocean'
-# The retired system option already mapped to Obsidian before new installs switched to Ocean.
+# Retired names can still appear in an imported theme selection.
 LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}
 DEFAULT_VIEW_MODE = 'expanded'
 
@@ -266,8 +266,9 @@ def read_preferences(path):
             result['language'] = value['language']
         if isinstance(value.get('display'), dict):
             result['display'] = display_options(value['display'])
-        # Respect the old light/dark choice independently of Windows. Persist on next save.
-        skin = value.get('skin')
+        # Pre-Ocean preferences have no marker. Read them as Ocean without touching the file
+        # during installation/rollback. Every normal save persists the choice across releases.
+        skin = value.get('skin') if value.get('ocean_default_applied') is True else 'ocean'
         if isinstance(skin, str):
             skin = LEGACY_SKINS.get(skin, skin)
             if skin in SKINS:
@@ -308,6 +309,7 @@ def write_preferences(path, skin, minimal, compact, pin=False, position=None, sc
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(
         skin=skin,
+        ocean_default_applied=True,
         minimal=bool(minimal),
         compact=bool(compact),
         pin=bool(pin),

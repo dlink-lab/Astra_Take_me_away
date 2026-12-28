@@ -626,6 +626,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         cost = snap['cost']
         col_width = (width - 32) / 2 - 3
         amounts = cost_buttons(cost, self.cost_scope)
+        inline_cost = self.skin == 'ocean' and self._cost_fits_row(width-32, amounts)
         if breakdown is None:
             breakdown = self._cost_detail(cost, width)
         timing = bool(snap['turn']['timing'])
@@ -640,6 +641,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._ready_sections = timing, trend, context, note_height
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
+            inline_cost=inline_cost,
             amount_height=max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22) for _, value in amounts),
             note_height=note_height,
             breakdown_height=breakdown.height,

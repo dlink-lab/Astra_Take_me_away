@@ -78,7 +78,7 @@ class SkinTests(unittest.TestCase):
             file = Path(folder)/'ui-settings.json'
             for old, expected in [('sumi','obsidian'), ('celadon','frosted'),
                                   ('system','obsidian'), ('transparent','transparent')]:
-                data = dict(skin=old, view_mode='floating', panel_open=False, scale=1.25,
+                data = dict(skin=old, ocean_default_applied=True, view_mode='floating', panel_open=False, scale=1.25,
                             position=[25,50], position_locked=True, language='en',
                             display=dict(trend_color='#9972ff'))
                 file.write_text(json.dumps(data))
@@ -88,6 +88,32 @@ class SkinTests(unittest.TestCase):
                     self.assertEqual(saved[k], data[k])
                 self.assertTrue(saved['pin'])
                 self.assertEqual(saved['display']['trend_color'], '#9972ff')
+
+    def test_legacy_install_uses_ocean_once_then_follows_saved_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'ui-settings.json'
+            for old in [*SKINS,'sumi','celadon','system','unknown',None]:
+                with self.subTest(previous=old):
+                    data = dict(view_mode='floating', panel_open=False, position_locked=True,
+                                position=[-80,120], scale=1.25, language='en',
+                                display=dict(full=['trend'], trend_color='#aa1256'))
+                    if old is not None:
+                        data['skin'] = old
+                    path.write_text(json.dumps(data))
+                    before = path.read_bytes()
+                    prefs = read_preferences(path)
+                    self.assertEqual(prefs['skin'],'ocean')
+                    self.assertEqual(path.read_bytes(),before)
+                    self.assertTrue(prefs['pin'])
+                    for key in ('position','scale','language','view_mode','panel_open'):
+                        self.assertEqual(prefs[key],data[key])
+                    self.assertEqual(prefs['display']['full'],['trend'])
+                    for choice in ('forest','transparent','obsidian','ocean','cream'):
+                        write_preferences(path,choice,True,False,view_mode='floating')
+                        self.assertTrue(json.loads(path.read_text())['ocean_default_applied'])
+                        self.assertEqual(read_preferences(path)['skin'],choice)
+                        self.assertEqual(read_preferences(path)['language'],'en')
+                        self.assertEqual(read_preferences(path)['display']['trend_color'],'#aa1256')
 
     def test_ocean_data_colors_tide_progress_and_digit_pitch(self):
         from skin_ocean import advance, tide_fractions, SEALIFE_GLYPHS
@@ -134,7 +160,12 @@ class SkinTests(unittest.TestCase):
             self.assertLessEqual(39,middle)
             self.assertLessEqual(middle,reef)
             self.assertLessEqual(reef,sand)
-            self.assertEqual(sand,layout.cost_title.top-2 if layout.cost_title.height else layout.height-10)
+            if layout.cost_title.height:
+                self.assertEqual(sand, layout.amounts.top)
+                self.assertGreaterEqual(sand, layout.cost_title.bottom)
+                self.assertEqual(sand - (layout.cost_title.top - 2), 21)
+            else:
+                self.assertEqual(sand,layout.height-10)
 
     def test_sticker_contrast_on_every_card(self):
         from transparent import contrast

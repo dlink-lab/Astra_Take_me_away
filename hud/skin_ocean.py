@@ -90,9 +90,12 @@ def depth_stops(h, layout, compact):
     """Keep the shallows, reef and sand aligned with visible rows even when the panel is cropped."""
     if compact or layout is None:
         return 38, max(44, h * 0.74), h - 7
-    bed = layout.cost_title.top - 2 if layout.cost_title.height else h - 10
+    # Start the beach at the amounts row without moving the cost or AntTrail targets.
+    bed = layout.amounts.top if layout.cost_title.height else h - 10
     bed = max(42, min(bed, h - 10))
     reef = layout.quota_title.top - 10 if layout.quota_title.height else bed
+    if not layout.quota_title.height and layout.cost_title.height:
+        reef = layout.cost_title.top - 5
     middle = next((section.top - 5 for section in (layout.trend, layout.context) if section.height), reef)
     reef = min(bed, max(40, reef))
     return min(reef, max(39, middle)), reef, bed
@@ -151,9 +154,10 @@ def reef_edge(p, w, y, depth):
 
 
 def seabed(p, w, h, y, t):
-    sand = QPainterPath(P(-1, y - 4))
-    sand.cubicTo(w * 0.18, y + 1, w * 0.28, y - 6, w * 0.52, y)
-    sand.cubicTo(w * 0.71, y + 4, w * 0.87, y - 10, w + 1, y - 4)
+    crest = 1.5 if h - y >= 32 else 4
+    sand = QPainterPath(P(-1, y - crest))
+    sand.cubicTo(w * 0.18, y + crest * .25, w * 0.28, y - crest * 1.5, w * 0.52, y)
+    sand.cubicTo(w * 0.71, y + crest, w * 0.87, y - crest * 2.5, w + 1, y - crest)
     p.strokePath(sand, stroke('#fff8d3', 3))
     grad = QLinearGradient(0, y, 0, h)
     grad.setColorAt(0, QColor('#fff4d5'))
@@ -264,7 +268,7 @@ def shell(p, w, h, t, pill, compact, stops):
                     wave(w + 50, 4, 79).translated(-10 * i, 44 + i * 5), stroke(tint('white', 95), 1.1)
                 )
             p.restore()
-            if bed - reef > 32:
+            if bed - reef > 18:
                 wash = QLinearGradient(0, 0, w, 0)
                 for stop, opacity in ((0, 5), (0.05, 224), (0.25, 232), (0.75, 225), (0.95, 227), (1, 6)):
                     wash.setColorAt(stop, tint('#e1f7ff', opacity))

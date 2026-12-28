@@ -458,7 +458,11 @@ def exercise(recovery, server, missing_base):
     process.wait(timeout=120)
     instance = wait('instance.json', lambda s: s['version'] == NEW and s['pid'] != process.pid, 55)
     assert Path(instance['exe']).resolve() == EXE
-    assert instance['theme'] == 'forest' and Path(instance['data']).resolve() == prefs.parent.resolve() and prefs.read_bytes() == before
+    # An older profile starts in Ocean once. A selection saved by an Ocean-aware version wins.
+    expected_theme = 'forest' if json.loads(before).get('ocean_default_applied') is True else 'ocean'
+    assert instance['theme'] == expected_theme, (instance['theme'], expected_theme)
+    assert Path(instance['data']).resolve() == prefs.parent.resolve() and prefs.read_bytes() == before
+    print(f'PASS theme: forest -> {expected_theme}, previous preference file unchanged')
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG) as key:
         assert winreg.QueryValueEx(key, 'DisplayVersion')[0] == NEW
     state = wait('state.json', lambda s: s.get('pid') == instance['pid'] and s.get('version') == NEW
@@ -468,6 +472,7 @@ def exercise(recovery, server, missing_base):
     if (DEST/'app/dubias/runtime').exists():
         assert not (DEST/'app/dubias/node.exe').exists()
         assert not (DEST/'app/dubias/node_modules').exists()
+    assert state['theme'] == expected_theme
     assert state['pending_probe'] == '更新抽检'
     assert Channel.downloads == (attempts if missing_base else attempts[:1]), Channel.downloads
     print('PASS successful transfer:', Channel.downloads)

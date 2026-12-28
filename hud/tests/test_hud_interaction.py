@@ -1824,6 +1824,38 @@ class HUDInteractionTests(unittest.TestCase):
                 else:
                     toast.assert_called_once()
 
+    def test_ocean_cost_fits_one_row_and_preserves_separate_targets(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('ocean')
+        for language in ('zh', 'en'):
+            w.set_language(language)
+            w.cost.update(turn='$15.68',session='$394.03')
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            layout = w._expanded_parts(w._paint_snapshot)[0]
+            self.assertEqual(layout.cost_title, layout.amounts)
+            rects = {key:rect for rect,key,_ in w._hit_regions}
+            self.assertLess(rects['cost-turn'].right(), rects['cost-session'].left())
+            self.assertLess(rects['cost-session'].right(), rects['anttrail'].left())
+            w.cost.update(session='$1,234,567.89')
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            wrapped = w._expanded_parts(w._paint_snapshot)[0]
+            self.assertEqual(wrapped.cost_title.bottom, wrapped.amounts.top)
+            self.assertEqual(wrapped.height-layout.height,19)
+            rects = {key:rect for rect,key,_ in w._hit_regions}
+            self.assertLess(rects['anttrail'].bottom(), rects['cost-session'].top())
+            self.assertEqual(layout.quotas,wrapped.quotas)
+        w.set_skin('forest')
+        w.cost.update(turn='$15.68',session='$394.03')
+        w.draw()
+        self.finish_animation()
+        unchanged = w._expanded_parts(w._paint_snapshot)[0]
+        self.assertEqual(unchanged.cost_title.bottom, unchanged.amounts.top)
+
     def test_anttrail_previews_locally_and_only_opens_the_explicit_link(self):
         self.use_pill()
         from PySide6.QtCore import QUrl
@@ -1834,7 +1866,8 @@ class HUDInteractionTests(unittest.TestCase):
         self.expand()
         height = w.logical_height
         rects = {action: rect for rect, action, _ in w._hit_regions}
-        self.assertLess(rects['anttrail'].bottom(), rects['cost-session'].top())
+        self.assertGreater(rects['anttrail'].left(), rects['cost-session'].right())
+        self.assertFalse(rects['anttrail'].intersects(rects['cost-session']))
         self.assertLessEqual(rects['anttrail'].width(), 36)
         self.mouse(QEvent.MouseMove, self.hit('anttrail'))
         self.assertIn('AntTrail · 蚁径', w._tooltip._text)
