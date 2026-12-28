@@ -151,6 +151,53 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertTrue(dlg.sealife_buttons[False].isChecked())
         dlg.accept()
 
+    def test_fresh_ocean_wait_tool_and_running_keep_overlays_local(self):
+        w = self.w
+        self.assertEqual(w.skin, 'ocean')
+        w._init_demo_data()
+        w._apply_demo_state('running')
+        w._toast_text = ''
+        w._toast_until = 0
+        snap = w.hud_snapshot()
+        with patch('skin_ocean.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
+            for mode in ('expanded','compact','floating'):
+                w.set_view_mode(mode)
+                w.panel_open = False
+                for first, tool in ((True,False), (False,True), (False,False)):
+                    snap['turn'].update(first_wait=first,tool_active=tool,wait_text='1.7s',output_state=None)
+                    snap['turn']['timing'].update(tool_names=['exec'] if tool else [],tool_count=int(tool),
+                                                  tool_elapsed_ms=500 if tool else 0)
+                    w.draw()
+                    self.finish_animation()
+                    w.grab()
+                    self.assertTrue(w._activity_timer.isActive(), (mode,first,tool))
+                    regions = list(w._hit_regions)
+                    with patch.object(w, '_paint_expanded', wraps=w._paint_expanded) as full:
+                        w.repaint(w._ocean.region)
+                        full.assert_not_called()
+                    self.assertEqual(w._hit_regions, regions)
+            w.display_options['ocean_motion'] = False
+            w.grab()
+            self.assertFalse(w._activity_timer.isActive())
+
+    def test_ocean_lamp_is_on_the_result_side_and_retains_status_colors(self):
+        from skin_ocean import angler
+        w = self.w
+        theme = w._active_theme()
+        def lamp(signal):
+            image=QImage(40,40,QImage.Format_ARGB32)
+            image.fill(Qt.transparent)
+            with QPainter(image) as p:
+                angler(p,QPointF(20,20),signal,w._lamp_color(signal,theme))
+            self.assertGreater(image.pixelColor(28,11).alpha(),0)
+            self.assertEqual(image.pixelColor(11,11).alpha(),0)
+            return image.pixelColor(30,12)
+        green,red,yellow = lamp('match'),lamp('mismatch'),lamp('uncertain')
+        self.assertGreater(green.green(),green.red())
+        self.assertGreater(red.red(),red.green())
+        self.assertGreater(min(yellow.red(),yellow.green()),yellow.blue())
+        self.assertGreater(lamp('idle').blue(),220)
+
     def test_ocean_animation_is_local_and_respects_motion_and_quota_reset(self):
         w = self.w
         w._init_demo_data()
@@ -491,6 +538,7 @@ class HUDInteractionTests(unittest.TestCase):
         from composer import ComposerStrip
         from datetime import datetime, timezone
         w = self.w
+        w.set_skin('obsidian')
         w.loading = w.follow = False
         w.thread = w.load_target = 'one'
         tail = SessionTelemetry(Path('unused'),'one')
@@ -707,6 +755,7 @@ class HUDInteractionTests(unittest.TestCase):
     def test_wait_styles_motion_and_persisted_dragon_palette(self):
         from PySide6.QtGui import QColor
         w = self.w
+        w.set_skin('obsidian')
         w._init_demo_data()
         w._apply_demo_state('running')
         w.rate = None
@@ -810,6 +859,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_wrench_repaints_only_its_box_and_stops_on_resume(self):
         w = self.w
+        w.set_skin('obsidian')
         w._init_demo_data()
         w._apply_demo_state('running')
         w.performance.update(output_tokens=200,tokens_per_second=20,model_tokens_per_second=50)
@@ -844,6 +894,7 @@ class HUDInteractionTests(unittest.TestCase):
         from PySide6.QtGui import QColor
         from hud_model import GREEN, GREEN_LIGHT, reset_percent, reset_clock_text
         w = self.w
+        w.set_skin('obsidian')
         theme = w._active_theme()
         now = 1700000000
         for ticks, seconds, elapsed in [(7,86400,4*3600), (7,86400,5*3600), (5,3600,600)]:
@@ -1117,6 +1168,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_plus_dual_clocks_are_independent_and_clear_on_pro(self):
         w = self.w
+        w.set_skin('obsidian')
         now = time.time()
         w.loading = False
         w.account_boundary.not_before = now - 60
@@ -1313,6 +1365,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_pulse_avoids_remeasuring_expanded_card_and_preserves_hits(self):
         w = self.w
+        w.set_skin('obsidian')
         self.expand()
         w._toast_text = ''
         with patch.object(w, '_cost_detail', wraps=w._cost_detail) as measure:
@@ -1335,6 +1388,7 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_small_card_pulse_preserves_hits_and_skips_full_repaint(self):
         w = self.w
+        w.set_skin('obsidian')
         for mode, painter in [('compact', '_paint_compact'), ('floating', '_paint_pill')]:
             w.set_view_mode(mode)
             self.finish_animation()
@@ -1726,14 +1780,14 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_fresh_expanded_panel_uses_fixed_skin_and_live_theme_changes(self):
         w = self.w
-        self.assertEqual((w.view_mode, w._display_state, w.skin), ('expanded','expanded','obsidian'))
+        self.assertEqual((w.view_mode, w._display_state, w.skin), ('expanded','expanded','ocean'))
         w._set_hover(False, force=True)
         w._commit_hover_collapse()
         self.finish_animation()
         self.assertEqual(w._display_state, 'expanded')
         self.assertTrue(any(key == 'collapse' and tip == '收起到小浮窗' for _,key,tip in w._hit_regions))
         w.show_settings()
-        self.assertEqual(w.settings_dialog.theme.currentData(), 'obsidian')
+        self.assertEqual(w.settings_dialog.theme.currentData(), 'ocean')
         w.show_model_watch()
         from skins import hud_theme
         for name in ('frosted','obsidian','ocean'):

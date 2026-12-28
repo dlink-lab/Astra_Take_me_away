@@ -14,7 +14,9 @@ SKIN_GROUPS = (
     ('浅色主题', ('frosted', 'cream', 'industrial', 'pop', 'ocean')),
 )
 
-DEFAULT_SKIN = 'obsidian'
+DEFAULT_SKIN = 'ocean'
+# The retired system option already mapped to Obsidian before new installs switched to Ocean.
+LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}
 DEFAULT_VIEW_MODE = 'expanded'
 
 VIEW_MODE_KEYS = ('auto', 'floating', 'compact', 'expanded')
@@ -233,7 +235,7 @@ SKINS = {key: HUD_THEMES[key]['name'] for _, keys in SKIN_GROUPS for key in keys
 
 
 def hud_theme(skin):
-    return dict(HUD_THEMES.get(skin, HUD_THEMES[DEFAULT_SKIN]))
+    return dict(HUD_THEMES.get(LEGACY_SKINS.get(skin, skin), HUD_THEMES[DEFAULT_SKIN]))
 
 
 def fixed_palette(skin):
@@ -267,7 +269,7 @@ def read_preferences(path):
         # Respect the old light/dark choice independently of Windows. Persist on next save.
         skin = value.get('skin')
         if isinstance(skin, str):
-            skin = {'system': DEFAULT_SKIN, 'sumi': 'obsidian', 'celadon': 'frosted'}.get(skin, skin)
+            skin = LEGACY_SKINS.get(skin, skin)
             if skin in SKINS:
                 result['skin'] = skin
         result['scale'] = normalize_scale(value.get('scale', 1.0))

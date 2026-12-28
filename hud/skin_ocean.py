@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QPixmap,
     QPolygonF,
     QRegion,
+    QRadialGradient,
 )
 from skin_art import tint
 
@@ -743,47 +744,75 @@ def draw_number(p, rect, text, ink, right=False, scene=None):
 def angler(p, center, state, color, phase=None):
     p.save()
     p.translate(center)
+    # Light stays on the result side. The mouth, eye and eyelid are drawn
+    # in the final orientation so that the question mark and z read normally.
+    strength = 1 if phase is None else 0.76 + 0.24 * math.sin(TAU * phase / 1.6)
+    tail = 1.6 * math.sin(TAU * phase) if phase is not None else 0
+    lit = state != 'idle' or phase is not None
     p.setPen(stroke(NAVY, 1.25))
-    p.setBrush(QColor('#68cadc'))
-    tail = 1.7 * math.sin(TAU * phase) if phase is not None else 0
-    p.drawPolygon(poly((6, 3), (13, -1 + tail), (12, 4 + tail), (13, 8 + tail)))
-    p.drawEllipse(P(-0.5, 4), 9.4, 7.8)
+    p.setBrush(QColor('#60c6de'))
+    p.drawPolygon(poly((-6, 3), (-13, -1 + tail), (-12, 4 + tail), (-13, 8 + tail)))
+    p.drawEllipse(P(0.2, 4), 9.55, 7.8)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor('#fff3cc'))
-    p.drawEllipse(P(-1, 8), 5.3, 2.7)
+    p.setBrush(QColor('#fff2c9'))
+    p.drawEllipse(P(0.8, 8.1), 5.6, 2.7)
     p.setPen(stroke(NAVY, 1.25))
     p.setBrush(Qt.NoBrush)
-    curve(p, 2, -2, 4, -11, -5, -16, -9, -10)
+    curve(p, -2, -3.5, -4, -12, 6.4, -15.4, 8.1, -9)
     if state in ('mismatch', 'likely_mismatch'):
-        line(p, -7, -2, -2, 0)
+        line(p, 2, -1, 7, 0.4)
         p.setBrush(QColor(NAVY))
-        p.drawEllipse(P(-6, 7), 3.2, 2.5)
+        p.drawEllipse(P(6, 7), 3.25, 2.55)
+        p.setPen(Qt.NoPen)
+        p.setBrush(Qt.white)
         for i in range(3):
-            p.setPen(Qt.NoPen)
-            p.setBrush(Qt.white)
-            p.drawPolygon(poly((-9 + i * 2, 5), (-8 + i * 2, 7), (-7 + i * 2, 5)))
+            p.drawPolygon(poly((3 + i * 2, 5), (4 + i * 2, 7), (5 + i * 2, 5)))
     elif state == 'idle':
-        curve(p, -7, 1, -6, 3, -4, 3, -3, 1)
-        p.drawPolyline(poly((4, 1), (7, 1), (4, 4), (7, 4)))
+        curve(p, 3, 1, 4, 3, 6, 3, 7, 1)
+        p.drawPolyline(poly((-6, 1), (-3, 1), (-6, 4), (-3, 4)))
     else:
-        curve(p, -9, 6, -8, 8, -5, 9, -3, 6)
+        curve(p, 3, 6, 5, 9, 8, 8, 9, 5.5)
     if state in ('uncertain', 'retry'):
         p.setBrush(Qt.NoBrush)
-        curve(p, -7, 0, -7, -3, -1, 0, -5, 2)
-        disk(p, -5, 3, 0.7, NAVY)
+        curve(p, 2.2, 0, 2.5, -3, 8.8, -0.7, 5, 1.6)
+        disk(p, 5, 3.5, 0.8, NAVY)
     elif state != 'idle':
-        disk(p, -5, 2, 2.6, 'white')
-        disk(p, -5.4, 2, 1.5, NAVY)
-    lamp = QColor(color)
-    if phase is not None:
-        lamp.setAlphaF(0.72 + 0.27 * math.sin(TAU * phase / 1.6))
-    lit = state != 'idle' or phase is not None
+        disk(p, 4.8, 2.15, 2.7, 'white')
+        disk(p, 5.35, 2.25, 1.72, NAVY)
+        disk(p, 5.85, 1.55, 0.59, 'white')
+    if state in ('match', 'likely_match'):
+        p.setPen(stroke('#ef8573', 1))
+        line(p, 1, 4.7, 2.5, 5)
+    pt = P(8.25, -8.7)
     if lit:
-        disk(p, -9, -9, 5.9, tint(lamp, 48))
-    p.setBrush(lamp if lit else QColor('#eefaff'))
-    p.setPen(stroke(lamp, 1.2))
-    p.drawEllipse(P(-9, -9), 3.4, 3.4)
-    disk(p, -10, -10, 1, 'white')
+        bright = {
+            'match': '#00ec78',
+            'likely_match': '#9ce8ac',
+            'mismatch': '#ff3347',
+            'likely_mismatch': '#ff999d',
+            'uncertain': '#ffd12f',
+            'retry': '#ffd12f',
+        }.get(state, '#38cff1')
+        radius = 7.55
+        halo = QRadialGradient(pt, radius)
+        for stop, alpha in ((0, 240), (0.56, 165), (0.78, 65), (1, 0)):
+            halo.setColorAt(stop, tint(bright, alpha * strength))
+        p.setBrush(halo)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(pt, radius, radius)
+        lens = QRadialGradient(pt, 4.6, pt + P(-0.85, -0.95))
+        lens.setColorAt(0, QColor('#ffffee'))
+        lens.setColorAt(0.38, QColor(bright).lighter(122))
+        lens.setColorAt(0.77, QColor(bright))
+        lens.setColorAt(1, QColor(color))
+        p.setBrush(lens)
+        p.setPen(stroke(color, 0.95))
+        p.drawEllipse(pt, 4.05, 4.05)
+        disk(p, pt.x() - 1.1, pt.y() - 1.35, 1.12, '#fffff7')
+    else:
+        p.setBrush(QColor('#eefaff'))
+        p.setPen(stroke(color, 1.2))
+        p.drawEllipse(pt, 3.4, 3.4)
     p.restore()
 
 
@@ -863,19 +892,44 @@ def wave_chart(p, runs, top, bottom, ink, t, selected, hovering, latest):
         return None
     dot = runs[-1][-1][1]
     delta = runs[-1][-2][1].y() - dot.y() if len(runs[-1]) > 1 else 0
+    # The timeline always advances to the right. Pitch follows the last segment;
+    # the nose, gaze and lead hand remain forward. All spray goes behind the tail.
+    pitch = max(-16, min(16, -delta))
     p.save()
     p.translate(dot)
-    p.rotate(max(-17, min(17, -delta)))
-    p.setPen(stroke(CORAL, 2.6))
-    line(p, -8, -1, 6, -1)
-    p.setPen(stroke(NAVY, 1.45))
-    lean = 2 if delta >= 0 else -2
-    p.drawPolyline(poly((-5, -2), (-1, -5), (4, -2)))
-    line(p, -1, -5, lean, -10)
-    line(p, lean - 5, -9, lean + 4, -8)
-    disk(p, lean, -12, 2.1, '#e67830')
+    p.rotate(pitch)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke('#ffffff', 1.25))
+    curve(p, -5, 0, -10, -1, -9, -5, -13, -3.5)
+    line(p, -8, 0.25, -13, 0.25)
     if dot == peak:
-        icon(p, 'crest', P(7, -5), 7, BLUE)
+        icon(p, 'crest', P(-10, -3.2), 6, BLUE)
+    board = QPainterPath(P(-8, -1.4))
+    board.lineTo(4.4, -1.4)
+    board.quadTo(7, -1.4, 8.3, -3.3)
+    board.quadTo(8.1, 0.4, 4, 0.65)
+    board.lineTo(-7, 0.65)
+    board.closeSubpath()
+    p.setPen(stroke('#ae431c', 0.65))
+    p.setBrush(QColor('#ff8544'))
+    p.drawPath(board)
+    # Bent knees on the descent; keep the head in front of the hip.
+    down = delta < 0
+    shoulder = 0 if down else 1
+    sy = -7.7 if down else -8.7
+    p.setPen(stroke(NAVY, 1.55))
+    p.setBrush(Qt.NoBrush)
+    p.drawPolyline(poly((-5.5, -1.8), (-2, -4.9), (2.6, -4.9), (4.4, -1.8)))
+    line(p, -2, -4.9, shoulder, sy)
+    line(p, shoulder, sy, shoulder + 5.3, sy - 1)
+    line(p, shoulder, sy, -5.7, sy + 1.9)
+    p.setPen(stroke('#08658c', 2.55))
+    line(p, -1.9, -5.5, shoulder, sy)
+    head = shoulder + 1.1
+    disk(p, head, sy - 2.6, 2.17, '#ffb15e')
+    p.setPen(stroke('#c8421f', 1.45))
+    line(p, head - 1.5, sy - 4, head + 2.5, sy - 4)
+    disk(p, head + 1.05, sy - 2.65, 0.54, NAVY)
     p.restore()
     return dot, delta
 
@@ -894,62 +948,128 @@ def shark(p, center, phase, depth):
 
 
 def tide_fractions(percent, count):
-    """Elapsed time empties the leading arc clockwise from twelve o'clock."""
+    """Elapsed time empties the leading arc counterclockwise from twelve o'clock."""
     elapsed = count * (1 - min(100, max(0, percent or 0)) / 100)
     return [max(0, min(1, i + 1 - elapsed)) for i in range(count)]
 
 
-def tide(p, box, percent, text, t, count, rise=1):
+def turtle(p, x, y, angle, side=10.5, flap=0):
+    # Top view: the nose points to the left on the starting line.
+    p.save()
+    p.translate(x, y)
+    p.rotate(angle + 180)
+    p.scale(side / 30, side / 30)
+    dark = '#093f46'
+    head = '#a2e55b'
+    for rim in (True, False):
+        p.setPen(stroke('#f9ffff' if rim else dark, 5.2 if rim else 1.9))
+        p.setBrush(QColor('white' if rim else head))
+        for sign in (-1, 1):
+            p.save()
+            # Keep the inner flipper out of the time label at 3 and 9 o'clock.
+            p.scale(1, sign * (0.78 if sign == 1 else 1))
+            p.translate(2, -5)
+            p.rotate(flap)
+            path = QPainterPath(P(-4, 0))
+            path.cubicTo(-3, -5.2, 2, -9, 6.8, -9.7)
+            path.cubicTo(10, -8, 6, -3.5, 3.2, 0.3)
+            path.closeSubpath()
+            p.drawPath(path)
+            p.restore()
+            p.drawEllipse(P(-9, 6.2 * sign), 3.65, 2.8)
+        p.drawPolygon(poly((-11, -2), (-14, 0), (-11, 2)))
+        p.drawEllipse(P(9.4, 0), 5.7, 5.1)
+        p.setBrush(QColor('white' if rim else '#08765e'))
+        p.drawEllipse(P(-2.6, 0), 9.65, 8.4)
+    p.setPen(stroke('#6ef2b2', 1.05))
+    for i in range(6):
+        a = i * math.pi / 3
+        line(p, -2.6 + 4.3 * math.cos(a), 3.7 * math.sin(a), -2.6 + 8.5 * math.cos(a), 7.3 * math.sin(a))
+    p.setBrush(QColor('#36bf7b'))
+    p.drawPolygon(
+        poly(*[(-2.6 + 5 * math.cos(i * math.pi / 3), 4.5 * math.sin(i * math.pi / 3)) for i in range(6)])
+    )
+    p.setBrush(Qt.NoBrush)
+    p.setPen(stroke('#d5ffcd', 1.25))
+    curve(p, -9, -2.6, -8, -4.9, -5, -6, -2, -6)
+    for sign in (-1, 1):
+        disk(p, 11.5, sign * 2.6, 1.55, NAVY)
+        disk(p, 12, sign * 2.3, 0.48, 'white')
+    p.restore()
+
+
+def turtle_angle(percent):
+    return -360 * (1 - max(0, min(100, percent)) / 100)
+
+
+def tide(p, box, percent, text, t, count, rise=1, phase=0):
     p.save()
     p.translate(box.center())
-    radius = box.width() / 2 - 1
-    inner = radius - 2.2
-    face = QPainterPath()
-    face.addEllipse(P(), inner, inner)
-    p.fillPath(face, QColor('#f8feff'))
+    radius = box.width() / 2 - 1.5
+    p.setPen(Qt.NoPen)
+    grad = QLinearGradient(0, -15, 0, 15)
+    grad.setColorAt(0, QColor('#fafdff'))
+    grad.setColorAt(1, QColor('#d7f3fa'))
+    p.setBrush(grad)
+    p.drawEllipse(P(), radius - 1.4, radius - 1.4)
+    r = QRectF(-radius, -radius, 2 * radius, 2 * radius)
     if percent is not None:
+        inner = radius - 1.8
         p.save()
-        p.setClipPath(face, Qt.IntersectClip)
-        fraction = min(1, max(0, percent / 100)) * rise
-        # The two endpoints must be completely dry/full, regardless of the wave phase.
-        height = inner * (1 - 2 * fraction)
-        amplitude = min(0.9, inner - abs(height))
-        level = wave(2 * inner, amplitude, 15).translated(-inner, height)
-        water = QPainterPath(level)
-        water.lineTo(inner + 16, inner + 1)
+        mask = QPainterPath()
+        mask.addEllipse(P(), inner, inner)
+        p.setClipPath(mask, Qt.IntersectClip)
+        level = inner * (1 - 2 * min(1, max(0, percent / 100)) * rise)
+        surface = wave(2 * inner, min(0.88, inner - abs(level)), 14).translated(-inner, level)
+        water = QPainterPath(surface)
+        water.lineTo(inner + 18, inner + 1)
         water.lineTo(-inner, inner + 1)
         p.fillPath(water, QColor(t['tide_water']))
-        if 0 < fraction < 1:
-            p.strokePath(level, stroke(tint('#2188ae', 115), .85))
+        if abs(level) < inner:
+            p.strokePath(surface, stroke(tint('#2188ae', 95), 0.8))
         p.restore()
-    # Fixed gap in degrees per section. Clip the flat-ended fill rather than rounding it.
-    bounds = QRectF(-radius, -radius, 2 * radius, 2 * radius)
     step = 360 / count
-    sweep = step - math.degrees(2 / radius)
-    base = QPen(QColor('#a1c5d5'), 2.6, Qt.SolidLine, Qt.FlatCap)
-    active = QPen(QColor(t['tide_ring']), 2.8, Qt.SolidLine, Qt.FlatCap)
-    for i, amount in enumerate(tide_fractions(percent, count)):
-        start = 90 - i * step - (step - sweep) / 2
-        p.setPen(base)
-        p.drawArc(bounds, round(16 * start), -round(16 * sweep))
-        if amount:
-            fill = amount * min(1, max(0, count * rise - i))
-            if fill > 0:
-                p.setPen(active)
-                p.drawArc(bounds, round(16 * (start - (1 - amount) * sweep)), -round(16 * sweep * fill))
-    # The moon is an external index mark. Its position never displaces the label.
-    disk(p, 0, -radius - 1, 4.45, NAVY)
-    disk(p, -0.4, -radius - 0.8, 3.05, '#ffdf8d')
-    disk(p, 0.9, -radius - 1.8, 2.8, NAVY)
-    font = QFont('Segoe UI')
-    font.setWeight(QFont.DemiBold)
-    font.setPixelSize(11 if len(text) > 5 else 12)
-    width = QFontMetricsF(font).horizontalAdvance(text)
-    if width > 2 * inner - 3:
-        font.setStretch(max(65, int(100 * (2 * inner - 3) / width)))
-    p.setFont(font)
+    gap = math.degrees(2 / radius)
+    sweep = step - gap
+    for i, f in enumerate(tide_fractions(percent, count)):
+        a = 90 + i * step + gap / 2
+        p.setPen(QPen(QColor('#91b8cb'), 2.65, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(r, round(a * 16), round(sweep * 16))
+        filled = f * min(1, max(0, rise * count - i))
+        if filled:
+            p.setPen(QPen(QColor(t['tide_ring']), 2.85, Qt.SolidLine, Qt.FlatCap))
+            p.drawArc(r, round((a + sweep * (1 - f)) * 16), round(sweep * filled * 16))
+    if percent is not None:
+        # Finish gate at 12, then a single wave rolls out on refill.
+        if 0 < rise < 1:
+            p.setBrush(Qt.NoBrush)
+            p.setPen(stroke(tint('#139eca', 210 * (1 - rise)), 1.55))
+            p.drawEllipse(P(), radius + 3 * rise, radius + 3 * rise)
+        else:
+            p.setPen(stroke(BLUE, 1.2))
+            line(p, 0, -radius - 2.4, 0, -radius + 2.4)
+        a = turtle_angle(percent)
+        if rise < 1:
+            a = a + 10 * (1 - min(1, rise * 2))
+        for delay, offset, b in ((24, 0, 1.05), (33, 0.7, 0.7)):
+            rad = math.radians(a + delay)
+            disk(p, (radius + offset) * math.sin(rad), -(radius + offset) * math.cos(rad), b, '#fbffff')
+        turtle(
+            p,
+            radius * math.sin(math.radians(a)),
+            -radius * math.cos(math.radians(a)),
+            a,
+            flap=15 * math.sin(phase * math.tau),
+        )
+    f = QFont('Segoe UI')
+    f.setWeight(QFont.DemiBold)
+    f.setPixelSize(11 if len(text) > 5 else 12)
+    span = QFontMetricsF(f).horizontalAdvance(text)
+    stretch = min(1, 24.6 / max(1, span))
+    p.scale(stretch, 1)
+    p.setFont(f)
     p.setPen(QColor(NAVY if percent is not None else t['muted']))
-    p.drawText(QRectF(-18, -9, 36, 18), Qt.AlignCenter, text)
+    p.drawText(QRectF(-20, -9, 40, 18), Qt.AlignCenter, text)
     p.restore()
 
 
@@ -1194,10 +1314,11 @@ class Scene:
                 t,
                 count,
                 min(1, (now - start) / 0.4) if reset else 1,
+                phase=now if self.moving or reset else 0,
             )
 
-        if reset:
-            self.add(box.adjusted(-4, -4, 4, 4), clock, start + 0.5)
+        if reset or (self.moving and row['time_left_percent'] is not None):
+            self.add(box.adjusted(-6, -6, 6, 6), clock, math.inf if self.moving else start + 0.5)
         else:
             clock(p, self.last)
         if fish is None:

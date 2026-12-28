@@ -55,7 +55,7 @@ class SkinTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'ui-settings.json'
             prefs = read_preferences(path)
-            self.assertEqual((prefs['view_mode'], prefs['skin']), ('expanded','obsidian'))
+            self.assertEqual((prefs['view_mode'], prefs['skin']), ('expanded','ocean'))
             self.assertFalse(prefs['minimal'] or prefs['compact'] or prefs['pin'])
             for mode in ('auto','compact','expanded','floating'):
                 write_preferences(path, 'transparent', mode in ('auto','floating'), mode=='compact', view_mode=mode)
@@ -106,6 +106,16 @@ class SkinTests(unittest.TestCase):
             self.assertEqual(quota_alert_level(gap),level)
             self.assertGreaterEqual(contrast(t['quota_text'][level], t['bg']),4.5)
             self.assertGreaterEqual(contrast(t['quota_bar'][level], t['track']),3)
+
+    def test_ocean_timer_runs_counterclockwise_and_tracks_the_remaining_arc(self):
+        from skin_ocean import turtle_angle, tide_fractions
+        for left,expected in ((100,0), (75,-90), (50,-180), (25,-270), (0,-360)):
+            self.assertAlmostEqual(turtle_angle(left),expected)
+        self.assertAlmostEqual(turtle_angle(100*(1-4/168)), -360/42)
+        for count in (5,7):
+            for left in range(101):
+                filled = sum(tide_fractions(left,count))
+                self.assertAlmostEqual((1+turtle_angle(left)/360)*count,filled)
 
     def test_ocean_depth_tracks_visible_modules_and_keeps_quota_legible(self):
         from hud_model import detail_layout
