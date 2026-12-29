@@ -10,6 +10,23 @@ from skins import DEFAULT_SKIN, SKINS, hud_theme, motion_cells, read_preferences
 
 
 class SkinTests(unittest.TestCase):
+    def test_new_full_panel_and_explicit_selections_across_upgrades(self):
+        from hud_model import DISPLAY_GROUPS, display_options
+        defaults = display_options()
+        self.assertEqual(set(DISPLAY_GROUPS['full']) - set(defaults['full']), {'fingerprint', 'speed'})
+        self.assertEqual((defaults['mini'], defaults['card'], defaults['limit']), ([], [], 0))
+        self.assertEqual(display_options({'rate_mode': 'total'})['full'], defaults['full'])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'ui-settings.json'
+            for beta in (False, True):
+                for hidden in ([], ['cost'], ['fingerprint', 'quota', 'timing']):
+                    with self.subTest(beta=beta, hidden=hidden):
+                        path.write_text(json.dumps(dict(display=dict(full=hidden, limit=2), beta_updates=beta)))
+                        write_preferences(path, 'cosmos', False, False, beta_updates=not beta)
+                        saved = read_preferences(path)['display']
+                        self.assertEqual(saved['full'], hidden)
+                        self.assertEqual(saved['limit'], 2)
+
     def test_preferences_survive_restart_and_ignore_untrusted_fields(self):
         with tempfile.TemporaryDirectory() as folder:
             p = Path(folder) / 'ui-settings.json'
@@ -479,6 +496,41 @@ class SkinTests(unittest.TestCase):
 
 
 class QtViewModeStateTests(unittest.TestCase):
+    def test_new_install_checks_only_fingerprint_and_speed_then_remembers_all(self):
+        import importlib.util
+        if not importlib.util.find_spec('PySide6'):
+            self.skipTest('PySide6 not installed')
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QApplication
+        from hud_qt import QtHUDWindow
+        from hud_model import DISPLAY_GROUPS
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for first in (True, False):
+                w = QtHUDWindow(home=root/'home', data=root/'data', start_services=False)
+                try:
+                    w.show_display_options()
+                    dialog = w.display_dialog
+                    buttons = {k: dialog.buttons['full', k] for k in DISPLAY_GROUPS['full']}
+                    selected = {k for k, button in buttons.items() if button.isChecked()}
+                    self.assertEqual(selected, {'fingerprint', 'speed'} if first else set(buttons))
+                    if first:
+                        for button in buttons.values():
+                            if not button.isChecked():
+                                button.click()
+                        self.assertEqual(w.display_options['full'], [])
+                    else:
+                        dialog.reset()
+                        self.assertEqual({k for k, b in buttons.items() if b.isChecked()}, {'fingerprint', 'speed'})
+                    dialog.accept()
+                finally:
+                    w.close()
+                    w.meter.db.close()
+                    w.deleteLater()
+                    app.sendPostedEvents(None, QEvent.DeferredDelete)
+
     def test_qt_view_modes_preserve_bound_chat_telemetry_and_display_options(self):
         import importlib.util
         if not importlib.util.find_spec('PySide6'):

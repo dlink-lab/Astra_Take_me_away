@@ -1089,7 +1089,9 @@ class Scene(LayerScene):
         return self.rng.uniform(6, 14) if self.active_motion else self.rng.uniform(20, 45)
 
     def scenery(self, p, w, h, t, pill, compact, layout):
-        top = layout.cost_title.top if layout and layout.cost_title.height else h
+        top = h
+        if layout:
+            top = layout.cost_title.top if layout.cost_title.height else layout.ant_footer.top
         self.draw_backdrop(p, w, h, t, pill, compact, (min(h - 6, top + 25), top), shell)
         bands = meteor_bands(w, h, layout) if self.enabled and not pill and h >= 80 else []
         if not bands:

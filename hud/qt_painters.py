@@ -1486,6 +1486,10 @@ class HUDPainting:
             self._paint_quotas(p, w, snap, theme, layout, pad)
         if layout.cost_title.height:
             self._paint_cost(p, w, snap, theme, layout, pad, breakdown)
+        elif layout.ant_footer.height:
+            ant = layout.ant_footer
+            width = 42 if theme['shell'] == 'cosmos' else 34
+            self._paint_anttrail(p, QRectF(w-28-width, ant.top, width, ant.height), theme)
         if layout.note.bottom == layout.toolbar.bottom and not layout.feedback.height:
             p.setFont(self._font(12))
             p.setPen(QColor(theme['muted']))
@@ -2014,14 +2018,14 @@ class HUDPainting:
                 self._hit_regions.append((QRectF(left, y+1, track_w, 77 if sky else 33), f'quota-{i}', tip))
                 p.restore()
 
-    def _paint_anttrail(self, p, rect, theme):
+    def _paint_anttrail(self, p, rect, theme, *, stamped=False):
         self._hit_regions.append((rect, 'anttrail', 'AntTrail · 蚁径  —  点击查看简介'))
         # 彩蛋平时用次要色，避免在数据区抢眼。
         hovered = self._hover_target == 'anttrail'
         ink = QColor(theme['accent'] if hovered else theme['faint'])
         if hovered:
             self._draw_rounded_box(p, rect, 6, _qcolor(ink, 38))
-        if theme['shell']=='industrial':
+        if stamped:
             return  # The stamped ant is part of the steel plate.
         p.save()
         if theme['shell']=='forest':
@@ -2088,7 +2092,7 @@ class HUDPainting:
             cells = cosmos.price_cells(w)
         else:
             ant = QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19)
-        self._paint_anttrail(p, ant, theme)
+        self._paint_anttrail(p, ant, theme, stamped=theme['shell']=='industrial')
         for i, (scope, label) in enumerate(amounts):
             label = self.ui(label)
             col = (w-2*pad)/2

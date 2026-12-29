@@ -668,6 +668,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
                                                  else skin_ocean.COST_INSET if self.skin=='ocean' else 6 if self.skin in ('forest','industrial') else 0),
             quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
+            ant_height=41 if self.skin == 'cosmos' else 25 if self.skin == 'forest' else 20,
             amount_height=amount_height,
             note_height=note_height,
             breakdown_height=breakdown.height,

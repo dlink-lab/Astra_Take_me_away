@@ -82,13 +82,13 @@
 
 #### 额度守护
 
-点击完整面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
+在 **显示设置 → 显示 → 完整面板** 勾选 **账户额度**，点击面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
 
 ![四个主题中的额度守护设置，分别选择 HELLO、独立抽检和轮询间隔](docs/images/astra-quota-guard-zh.webp)
 
 #### 面板自定义
 
-点浮窗右上角 **齿轮 → 显示设置…**。在 **显示** 中勾选模块，在 **外观** 中调整曲线颜色、数字样式和动效，在 **提醒** 中设置上下文压缩阈值与五档额度提示词。设置自动保存，升级后保留。
+新用户的完整面板默认只显示 **模型指纹** 和 **实时速度**。点浮窗右上角 **齿轮 → 显示设置…**。在 **显示** 中勾选模块，在 **外观** 中调整曲线颜色、数字样式和动效，在 **提醒** 中设置上下文压缩阈值与五档额度提示词。设置自动保存，升级后保留。
 
 ![四个主题的显示设置，隐藏费用估算、切换曲线颜色并查看提醒选项](docs/images/astra-customize-zh.webp)
 
@@ -191,13 +191,13 @@ Right-click the HUD and choose **View** to switch between the full panel, compac
 
 #### Quota Guard
 
-Click **Guard** on the full panel. Choose what happens when each quota resets (5 hours or 7 days), set the polling interval and click **Save**. Quota Guard is off by default. Automatic messages use quota.
+Enable **Quota** under **Display settings → Display → Full panel**, then click **Guard** on the panel. Choose what happens when each quota resets (5 hours or 7 days), set the polling interval and click **Save**. Quota Guard is off by default. Automatic messages use quota.
 
 ![Quota Guard in all four themes with separate reset actions and a polling interval](docs/images/astra-quota-guard-en.webp)
 
 #### Panel Customization
 
-Open **Gear → Display settings…**. Choose modules under **Display**, adjust chart colors, digit styles and animations under **Appearance**, and set compaction thresholds and quota hints under **Alerts**. Settings save automatically and persist across updates.
+For new users, the full panel initially shows only **Fingerprints** and **Live speed**. Open **Gear → Display settings…**. Choose modules under **Display**, adjust chart colors, digit styles and animations under **Appearance**, and set compaction thresholds and quota hints under **Alerts**. Settings save automatically and persist across updates.
 
 ![Display settings in all four themes with the cost estimate hidden, the chart color changed and alerts shown](docs/images/astra-customize-en.webp)
 

@@ -34,6 +34,8 @@ class HUDInteractionTests(unittest.TestCase):
         self.addCleanup(self.w.meter.db.close)
         self.addCleanup(self.dispose_window)
         w = self.w
+        # 交互用例默认覆盖全部可选模块，新装默认值另用空资料目录验证。
+        w.display_options['full'] = []
         # Keep the synthetic monitor away from real screens so Windows cannot change the test window's DPI.
         host_height = 1104
         host_top = min(screen.geometry().top() for screen in self.app.screens()) - 2 * host_height
@@ -1234,6 +1236,8 @@ class HUDInteractionTests(unittest.TestCase):
         self.choose_swatch(dialog, 'trend_color', '#26bd76')
         self.assertTrue(contains('#26bd76'))
         dialog.reset()
+        self.assertFalse(dialog.buttons['full', 'trend'].isChecked())
+        QTest.mouseClick(dialog.buttons['full', 'trend'], Qt.LeftButton)
         self.assertTrue(contains('#6ef087'))
         self.assertNotIn('trend_color', w.display_options)
         self.assertEqual(dialog.color_buttons['trend_color'].toolTip(), w._active_theme()['green'].upper())
@@ -2723,6 +2727,29 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         unchanged = w._expanded_parts(w._paint_snapshot)[0]
         self.assertEqual(unchanged.cost_title.bottom, unchanged.amounts.top)
+
+    def test_anttrail_survives_hidden_cost_and_height_limit_in_every_theme(self):
+        from skins import SKINS
+        w = self.w
+        w._init_demo_data()
+        w.set_view_mode('expanded')
+        for skin in SKINS:
+            w.set_skin(skin)
+            for hidden, limit in ((['cost'], 0), ([], 2)):
+                with self.subTest(skin=skin, hidden=hidden, limit=limit):
+                    w.display_options.update(full=hidden, limit=limit)
+                    w.draw()
+                    self.finish_animation()
+                    w.grab()
+                    rects = {key: rect for rect, key, _ in w._hit_regions}
+                    self.assertNotIn('cost-turn', rects)
+                    self.assertNotIn('cost-session', rects)
+                    self.assertIn('anttrail', rects)
+                    ant = rects['anttrail']
+                    self.assertEqual(w._hit_test(ant.center())[0], 'anttrail')
+                    self.assertFalse(ant.intersects(rects['resize-bottom']))
+                    self.assertFalse(ant.intersects(rects['resize-se']))
+                    self.assertGreaterEqual(ant.top(), w._expanded_parts(w._paint_snapshot)[0].feedback.bottom)
 
     def test_anttrail_previews_locally_and_only_opens_the_explicit_link(self):
         self.use_pill()

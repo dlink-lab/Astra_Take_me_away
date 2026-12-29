@@ -298,6 +298,7 @@ DISPLAY_GROUPS = {
     'mini': dict(fingerprint='模型判定', speed='实时速度', pace='额度提示'),
     'card': dict(speed='实时速度', status='本轮状态', rounds='完成轮数', quota='账户额度'),
 }
+DEFAULT_FULL_MODULES = ('fingerprint', 'speed')
 PHRASE_LIMIT = 12
 
 
@@ -307,6 +308,9 @@ def display_options(raw=None):
     for group, modules in DISPLAY_GROUPS.items():
         hidden = raw.get(group)
         keys = [k for k in modules if k in hidden] if isinstance(hidden, list) else []
+        # full=[] 表示用户已选择全部模块，只有缺失或无效配置才使用初始值。
+        if group == 'full' and (not isinstance(hidden, list) or len(keys) == len(modules)):
+            keys = [k for k in modules if k not in DEFAULT_FULL_MODULES]
         options[group] = keys if len(keys) < len(modules) else []
     limit = raw.get('limit')
     options['limit'] = limit if type(limit) is int and 0 < limit < len(DISPLAY_GROUPS['full']) else 0
@@ -935,6 +939,7 @@ class DetailLayout:
     basis: Section
     note: Section
     feedback: Section
+    ant_footer: Section
     height: int
 
     @property
@@ -953,7 +958,7 @@ class DetailLayout:
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
                   amount_height=18, inline_cost=False, cost_inset=0, note_height=0, breakdown_height=0, context_open=False, has_context=False,
                   metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0,
-                  quota_row_height=QUOTA_ROW_HEIGHT, speed_height=SPEED_HEIGHT):
+                  quota_row_height=QUOTA_ROW_HEIGHT, speed_height=SPEED_HEIGHT, ant_height=0):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
     selected = [k for k in DISPLAY_GROUPS['full'] if k not in hidden and available.get(k, True)]
@@ -990,8 +995,12 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     feedback = Section(y + (6 if has_feedback else 0), 28 if has_feedback else 0)
     # Wrapped notes and feedback still need their full clearance above the resize handle.
     footer = 14 if note.height or detail.height or feedback.height else 14 - inset
+    # 费用栏可见时与它共用一行，收起时单独留出蚁径入口和底部拖动区。
+    ant_footer = Section(feedback.bottom + 2, 0 if cost_title.height else ant_height)
+    # 底部拖动区高 10，另留 2 像素吸收非整数缩放的取整误差。
+    height = ant_footer.bottom + 12 if ant_footer.height else feedback.bottom + footer
     return DetailLayout(toolbar, fingerprint, turn_heading, speed, timing, trend, context, quota_title,
-                        quotas, cost_title, amounts, detail, basis, note, feedback, feedback.bottom+footer)
+                        quotas, cost_title, amounts, detail, basis, note, feedback, ant_footer, height)
 
 
 def hud_dimensions(display_state, quota_count, has_feedback, has_sparkline=False):
