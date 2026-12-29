@@ -63,7 +63,7 @@ class SkyTests(unittest.TestCase):
             image.fill(Qt.transparent)
             with QPainter(image) as p:
                 paint_sky(p,width,height)
-            # 三处都有星点和连续底色，密集文字区不能出现接近不透明的光斑。
+            # 侧栏星点之间应完全透出原生背景，正文和输入区保留微光。
             for name, x, y, w, h in (('sidebar', .05, .34, .11, .22),
                                       ('text', .30, .20, .40, .48),
                                       ('input', .32, .78, .42, .12)):
@@ -71,7 +71,10 @@ class SkyTests(unittest.TestCase):
                     crop = image.copy(int(width*x), int(height*y), int(width*w), int(height*h))
                     alpha = bytes(crop.constBits())[3::4]
                     floor = min(alpha)
-                    self.assertGreater(floor, 0)
+                    if name == 'sidebar':
+                        self.assertGreater(alpha.count(0), len(alpha)*.90)
+                    else:
+                        self.assertGreater(floor, 0)
                     self.assertLessEqual(max(alpha), 85 if name == 'sidebar' else 64)
                     self.assertGreater(sum(a > floor+9 for a in alpha), len(alpha)//1500)
             # 底部仍有星空，不能出现连续的月面或亮边。

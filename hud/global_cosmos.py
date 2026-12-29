@@ -6,7 +6,7 @@ import os
 from random import Random
 import time
 
-from PySide6.QtCore import QEasingCurve, QPointF as P, QRectF, QRect, Qt, QTimeLine
+from PySide6.QtCore import QEasingCurve, QLineF, QPointF as P, QRectF, QRect, Qt, QTimeLine
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -57,6 +57,12 @@ def _nebula():
     cloud.fill(tint('#000003', 8))
     with QPainter(cloud) as q:
         night_glow(q, cloud.width())
+        # 左侧导航只留星点，微光在对话区渐入，避免铺一整层底色。
+        fade = QLinearGradient(cloud.width()*.22, 0, cloud.width()*.31, 0)
+        fade.setColorAt(0, Qt.transparent)
+        fade.setColorAt(1, Qt.black)
+        q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        q.fillRect(cloud.rect(), fade)
     return cloud
 
 
@@ -120,6 +126,31 @@ def _bright_stars(p, w, h, tile, points):
                     star(p, center, 3.9, tint('#ffffff', 95*light))
 
 
+def _conversation_stars(p, w, h):
+    # 两组星图错开分布。坐标按同一比例缩放，避免窄窗压扁星座、侵入输入框。
+    span = min(w*.115, h*.155, 146.)
+    orion = ((-.32,-.34), (.02,-.51), (.27,-.28), (.11,-.04),
+             (.01,.01), (-.09,.06), (-.23,.48), (.31,.38))
+    cygnus = ((.38,-.34), (.15,-.14), (-.07,.11), (-.43,.38),
+              (-.42,-.38), (-.14,-.28), (.38,.08), (.52,.29))
+    for cx, cy, points, lines in (
+        (.41, .245, orion, ((0,1,2,3,4,5,0), (5,6,7,3))),
+        (.66, .57, cygnus, ((0,1,2,3), (4,5,1,6,7))),
+    ):
+        dots = [P(w*cx+span*x, h*cy+span*y) for x,y in points]
+        # 在节点处给星芯留白，防止几条线交汇时叠亮。
+        p.setPen(stroke(tint('#98c8ff', 24), .8))
+        for line in lines:
+            for a, b in zip(line, line[1:]):
+                segment = QLineF(dots[a], dots[b])
+                gap = min(.4, 2.2/segment.length())
+                p.drawLine(segment.pointAt(gap), segment.pointAt(1-gap))
+        for i, dot in enumerate(dots):
+            r = 1.55 if i in (0, 3, 7) else 1.05
+            glow(p, dot, 5*r, '#76b7ff', 9)
+            disk(p, dot, r, tint('#e2efff', 34))
+
+
 def paint_sky(p, w, h):
     """Paint the static layer only when Qt invalidates the window."""
     p.save()
@@ -139,7 +170,8 @@ def paint_sky(p, w, h):
     p.fillRect(QRect(0,split,w,h-split), stars)
     p.restore()
     _bright_stars(p, w, h, tile, bright)
-    for x, y, dx, dy in ((0,0,side,0), (w,0,-side,0), (0,0,0,cap)):
+    _conversation_stars(p, w, h)
+    for x, y, dx, dy in ((w,0,-side,0), (0,0,0,cap)):
         wash = QLinearGradient(x,y,x+dx,y+dy)
         for f, color, strength in ((0,'#01030a',58),(.15,'#051026',22),
                                    (.54,'#0a1a37',9),(1,'#10204a',0)):
