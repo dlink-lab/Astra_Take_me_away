@@ -125,10 +125,20 @@ namespace AstraDot
         {
             var test=new Target { Id=Id, Model="gpt-6.3-astra", Effort="High", Exe=exe, Independent="暂无可用的独立抽检" };
             var current=test;
-            var p=new Panel(Home,()=>current,s=>copied=s);
+            bool blocked=true;
+            var p=new Panel(Home,()=>current,s=>{
+                if (blocked) throw new System.Runtime.InteropServices.COMException("clipboard busy");
+                copied=s;
+            });
             p.Window.ShowActivated=false;
             p.Window.Show();
             Snapshot(p,"DotPanel");
+            Click(p,"Copy");
+            Until(()=>p.Element<Button>("Copy").IsEnabled);
+            var question=p.Element<TextBox>("Question");
+            Require(question!=null && question.IsVisible && question.Text.Contains("355"),"clipboard fallback");
+            var first=question.Text;
+            blocked=false;
             for (int i=1;i<=3;i++)
             {
                 copied=null;
@@ -136,6 +146,7 @@ namespace AstraDot
                 Until(()=>copied!=null);
                 if (i==1)
                 {
+                    Require(copied==first,"retry keeps the original question");
                     current=new Target { Id=Guid.NewGuid().ToString(), Exe=exe };
                     p.Tick();
                     Require(!p.Element<Button>("Copy").IsEnabled,"foreign chat paused");

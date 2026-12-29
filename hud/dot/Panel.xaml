@@ -56,6 +56,9 @@
           </StackPanel>
         </Border>
         <TextBlock Name="Hint" MinHeight="47" Margin="0,14,0,0" LineHeight="21" Foreground="#FFD498"/>
+        <TextBox Name="Question" Visibility="Collapsed" TextWrapping="Wrap" IsReadOnly="True"
+                 Padding="10,7" Margin="0,0,0,8" FontSize="13" Background="#1B2638" BorderBrush="#344058"
+                 Foreground="#E3EDF9" AutomationProperties.Name="当前取样题"/>
         <DockPanel Margin="0,4,0,0">
           <Button Name="Reset" Content="清空并跟随" DockPanel.Dock="Right" Margin="10,0,0,0"/>
           <Button Name="Retry" Content="重新计分" DockPanel.Dock="Right" Margin="10,0,0,0" Visibility="Collapsed"/>

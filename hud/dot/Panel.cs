@@ -12,7 +12,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Astra Dot 对话指纹")]
 [assembly: AssemblyProduct("Astra Dot")]
-[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.1.1.0")]
 
 namespace AstraDot
 {
@@ -88,7 +88,11 @@ namespace AstraDot
                 "    已用数字 "+String.Join(" / ",batch.Samples.Select(s=>s.Count.ToString())));
             Text("Results",results ?? "还没有本批排名");
             string note=feedback ?? "先切到要测的 Dot 对话，核对上方模型，复制第一题后锁定会话。";
-            if (pending!=null) note="已复制第 "+(count+1)+" 题。请在锁定的对话里单独发送，等待最终回复。";
+            var question=Element<TextBox>("Question");
+            question.Visibility=pending==null ? Visibility.Collapsed : Visibility.Visible;
+            if (question.Text!=(pending==null ? "" : pending.Question))
+                question.Text=pending==null ? "" : pending.Question;
+            if (pending!=null && feedback==null) note="已复制第 "+(count+1)+" 题。请在锁定的对话里单独发送，等待最终回复。";
             if (count>0 && SameTarget() && !String.IsNullOrEmpty(live.Model) && live.Model!=batch.Samples[0].Model &&
                 !busy && pending==null && retry.Visibility!=Visibility.Visible)
                 note="浮窗模型和已收样本不同。请核对后再测，模型不同的样本不会合并。";
@@ -107,7 +111,6 @@ namespace AstraDot
             if (ex is InvalidDataException) return ex.Message;
             if (ex is IOException || ex is UnauthorizedAccessException) return "无法读取本地文件，请检查 Astra 是否运行以及日志是否可用。";
             if (ex is System.ComponentModel.Win32Exception) return "无法访问 Astra 进程，请核对安装和运行权限。";
-            if (ex is ExternalException) return "剪贴板忙，请重新复制。";
             return "读取失败（"+ex.GetType().Name+"），请检查本机 Astra 版本和状态。";
         }
 
@@ -128,12 +131,19 @@ namespace AstraDot
                     var check=current();
                     if (check.Id!=target.Id || check.Pid!=target.Pid)
                         throw new InvalidDataException("目标已更改，请核对会话后重新复制。");
-                    sendToClipboard(request.Question);
+                    // 先固定日志游标。剪贴板被占用时仍可手动选择同一道题。
                     pending=request;
                     locked=target;
                 }
-                else sendToClipboard(pending.Question);
-                feedback=null;
+                try
+                {
+                    sendToClipboard(pending.Question);
+                    feedback=null;
+                }
+                catch (ExternalException)
+                {
+                    feedback="剪贴板忙，已锁定题目。可选中下方完整题目手动复制，或点击再次复制。";
+                }
             }
             catch (Exception ex) { feedback=Problem(ex); }
             finally { busy=false; Draw(feedback); }
@@ -215,7 +225,7 @@ namespace AstraDot
             var app=new Application();
             var home=Environment.GetEnvironmentVariable("CODEX_HOME");
             if (String.IsNullOrEmpty(home)) home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
-            var panel=new Panel(home,Target.Current,Clipboard.SetText);
+            var panel=new Panel(home,Target.Current,s=>System.Windows.Forms.Clipboard.SetDataObject(s,true,6,65));
             return app.Run(panel.Window);
         }
     }

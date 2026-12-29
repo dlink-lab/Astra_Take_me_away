@@ -14,7 +14,7 @@ if (!$AstraApp) {
 }
 $icon=(Resolve-Path -LiteralPath "$AstraApp/_internal/astra.ico").Path
 $fw=Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
-$refs=@('System','System.Core','System.Xaml','System.Xml','System.Web.Extensions',
+$refs=@('System','System.Core','System.Xaml','System.Xml','System.Web.Extensions','System.Windows.Forms',
     'WPF/WindowsBase','WPF/PresentationCore','WPF/PresentationFramework') |
     ForEach-Object { '/reference:'+(Join-Path $fw "$_.dll") }
 
