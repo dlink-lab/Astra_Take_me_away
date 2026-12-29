@@ -921,7 +921,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._collapse_timer.stop()
         self.panel_open = False
         self._hold_pill = self.minimal and self.hover_opens_panel
-        self._morph_to_state(self._target_display_state())
+        if self.minimal:
+            # 手动收起直接切到输入栏或胶囊，不让过渡动画阻塞下一帧归位。
+            self._sync_size_immediate()
+            self.update()
+        else:
+            self._morph_to_state(self._target_display_state())
         self._show_toast(f'视图：{VIEW_MODES[self.view_mode].split("（")[0]}')
 
     def _ui_scale_changed(self):
@@ -1044,7 +1049,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             speed, pace, waiting = snap['composer']
             self.update_composer_dots(waiting)
             badge = self._small_probe_badge()
-            key = (self.composer_strip.logical_width, self.render_scale, self.composer_background,
+            key = (self.composer_strip.logical_width, self.render_scale, self.composer_background, self.skin,
                    self.update_available and self.update_available['version'],
                    tuple(self.display_options['mini']), badge, bool((badge or self.update_available) and waiting),
                    speed, pace, snap['turn'].get('output_state'), snap['turn'].get('tool_active'), snap['turn'].get('first_wait'),
@@ -1407,15 +1412,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.save_preferences()
             self._morph_to_state('expanded')
         elif action == 'collapse':
-            if self.view_mode == 'expanded':
-                self.set_view_mode('auto')
-                return
-            self.composer_clicked = False
-            self._hold_pill = True
-            self._expand_timer.stop()
-            self.panel_open = False
-            self.save_preferences()
-            self._morph_to_state('pill')
+            self.set_view_mode('floating' if self.view_mode == 'floating' else 'auto')
 
     def reset_account(self):
         if self._scene:

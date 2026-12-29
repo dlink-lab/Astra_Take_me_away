@@ -109,6 +109,28 @@ class CaptureRecoveryTests(unittest.TestCase):
         self.assertIsNone(w.capture)
         self.assertEqual([w.q.get_nowait()[0] for _ in range(3)],['capture_lost','frames','capture_lost'])
 
+    def test_collapse_interrupts_one_capture_wait_and_rechecks_view_mode(self):
+        w = self.widget()
+        w._composer_wake = Mock()
+        w.view_mode = 'auto'
+        w.composer_clicked = True
+        def wait(seconds):
+            if w._composer_wake.wait.call_count == 2:
+                w.composer_clicked = False
+                return True
+            return False
+        w._composer_wake.wait.side_effect = wait
+        lines = [json.dumps(dict(frames=[], next_ms=n))+'\n' for n in (650,650,650,1500)]
+        child = Mock(stdout=io.StringIO(''.join(lines)), returncode=0)
+        child.poll.return_value = 0
+        with patch('runtime.subprocess.Popen', return_value=child) as launch:
+            w.capture_loop()
+        launch.assert_called_once()
+        self.assertEqual([c.args[0] for c in w._composer_wake.wait.call_args_list], [.65,.65,.65,1.5])
+        w._composer_wake.clear.assert_called_once()
+        self.assertEqual([c.args[0] for c in child.stdin.write.call_args_list],
+                         ['now basic\n'] + ['now basic composer\n']*3)
+
     def test_pipe_failure_terminates_only_owned_process(self):
         w=self.widget()
         pipe=Mock();pipe.__iter__=Mock(side_effect=UnicodeError('decode'))

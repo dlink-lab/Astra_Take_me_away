@@ -188,17 +188,20 @@ class ComposerWindowTests(unittest.TestCase):
                         texts.clear()
                         with Measure(sample) as painter:
                             w._paint_composer_strip(painter, *w.composer_strip.size, snap)
-                        self.assertEqual(set(texts), {'28.8 tok/s', hint, '模型不一致'})
+                        self.assertEqual(set(texts), {'28.8 tok/s', hint})
                         pos, font = texts['28.8 tok/s']
                         self.assertEqual(font.family(), 'Segoe UI')
                         self.assertEqual(font.weight(), 400)
                         self.assertEqual(font.pixelSize(), 15)
                         box, hint_font = texts[hint]
                         self.assertEqual(hint_font.weight(), 400)
-                        self.assertAlmostEqual(box.left() - pos.x() - QFontMetricsF(font).horizontalAdvance('28.8 tok/s'), 4)
-                        self.assertGreaterEqual(box.width(), QFontMetricsF(hint_font).horizontalAdvance(hint))
-                        self.assertAlmostEqual(pos.x() - texts['模型不一致'][0].right(), 4)
-                        self.assertLessEqual(box.right(), w.composer_strip.logical_width)
+                        self.assertAlmostEqual(box.x() - pos.x() - QFontMetricsF(font).horizontalAdvance('28.8 tok/s'), 4)
+                        lamp = next(r for r,k,tip in w._hit_regions if tip=='模型不一致')
+                        self.assertAlmostEqual(pos.x() - lamp.right(), 4)
+                        self.assertLessEqual(box.x()+QFontMetricsF(hint_font).horizontalAdvance(hint), w.composer_strip.logical_width)
+                        for point, face, value in ((pos, font, '28.8 tok/s'), (box, hint_font, hint)):
+                            center = point.y() + QFontMetricsF(face).tightBoundingRect(value).center().y()
+                            self.assertAlmostEqual(center, lamp.center().y(), delta=0.5)
             finally:
                 self.close_qt_window(app, w)
 
@@ -238,17 +241,14 @@ class ComposerWindowTests(unittest.TestCase):
                 self.close_qt_window(app,w)
 
     @unittest.skipUnless(importlib.util.find_spec('PySide6'), 'Qt HUD requires PySide6')
-    def test_small_probe_uses_only_contrasting_text_on_strip_and_pill(self):
+    def test_small_probe_draws_theme_lamps_without_verdict_text(self):
         from types import SimpleNamespace
         from PySide6.QtGui import QImage, QPainter
         from PySide6.QtWidgets import QApplication
         from hud_qt import QtHUDWindow
         from transparent import contrast
-
-        class Capture(QPainter):
-            def drawText(self, rect, flags, text):
-                # 只拦截文字，剩下的画布应完全透明。
-                self.ink = self.pen().color().name()
+        from composer import probe_ink
+        from skins import SKINS
 
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as folder:
@@ -256,21 +256,26 @@ class ComposerWindowTests(unittest.TestCase):
             try:
                 blank = QImage(120, 28, QImage.Format_ARGB32_Premultiplied)
                 blank.fill(0)
-                for inline, bg in ((True, '#363636'), (True, '#fafafa'), (True, '#808080'),
-                                   (False, '#010108'), (False, '#e3f2f9')):
-                    w.composer_background = bg
-                    colors = set()
-                    for state in ('match', 'likely_match', 'mismatch', 'likely_mismatch', 'uncertain', 'retry'):
-                        probe = SimpleNamespace(lamp=state)
-                        with patch.object(w, '_latest_probe', return_value=probe):
-                            badge = w._small_probe_badge()
-                        image = blank.copy()
-                        with patch.object(w, '_active_theme', return_value=dict(surface=bg, shell='glass', chip_style='pill')), Capture(image) as p:
-                            w._paint_small_probe(p, badge, 1, 14, inline=inline)
-                        self.assertEqual(image, blank)
-                        self.assertGreaterEqual(contrast(p.ink, bg), 4.5)
-                        colors.add(p.ink)
+                for bg in ('#363636', '#fafafa', '#808080'):
+                    colors = {probe_ink(bg,s) for s in ('match','likely_match','mismatch','likely_mismatch','retry')}
                     self.assertEqual(len(colors), 5)
+                    self.assertTrue(all(contrast(c,bg) >= 4.5 for c in colors))
+                for skin in SKINS:
+                    w.set_skin(skin)
+                    for inline in (True, False):
+                        frames = set()
+                        for state in ('match', 'likely_match', 'mismatch', 'likely_mismatch', 'uncertain', 'retry'):
+                            with patch.object(w, '_latest_probe', return_value=SimpleNamespace(lamp=state)):
+                                badge = w._small_probe_badge()
+                            image = blank.copy()
+                            w._hit_regions.clear()
+                            with QPainter(image) as p:
+                                w._paint_small_probe(p, badge, 1, 14, inline=inline)
+                            self.assertNotEqual(image, blank)
+                            self.assertEqual(w._hit_regions[-1][1:], ('expand-pill',badge[0]))
+                            self.assertEqual(image.copy(32,0,88,28), blank.copy(32,0,88,28))
+                            frames.add(bytes(image.constBits()))
+                        self.assertGreaterEqual(len(frames), 5, skin)
             finally:
                 self.close_qt_window(app, w)
 
@@ -336,8 +341,9 @@ class ComposerWindowTests(unittest.TestCase):
                         self.assertEqual('慢点用' in texts, gap==440)
                         self.assertFalse(any('累计' in t for t in texts))
                         self.assertIn('~22.8 tok/s', texts)
-                        self.assertIn(label, texts)
-                        self.assertLess(texts[label][1], texts['~22.8 tok/s'][0])
+                        self.assertNotIn(label, texts)
+                        lamp = next(r for r,k,tip in reversed(w._hit_regions) if tip==label)
+                        self.assertLess(lamp.right(), texts['~22.8 tok/s'][0])
                         regions = sorted(texts.values())
                         self.assertTrue(all(a[1] <= b[0] for a,b in zip(regions, regions[1:])))
                         self.assertLessEqual(regions[-1][1], strip.logical_width)
@@ -640,6 +646,54 @@ class ComposerWindowTests(unittest.TestCase):
             finally:
                 w.close()
                 w.meter.db.close()
+
+    @unittest.skipUnless(importlib.util.find_spec('PySide6'), 'Qt HUD requires PySide6')
+    def test_click_collapse_immediately_keeps_pill_until_input_slot_returns(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtTest import QTest
+        from hud_qt import QtHUDWindow
+        app = QApplication.instance() or QApplication([])
+        for mode in ('expanded', 'auto', 'floating'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                w = QtHUDWindow(home=Path(folder)/'home', data=Path(folder)/'data', start_services=False)
+                try:
+                    w.resident = True
+                    w.follow = w.loading = False
+                    w.set_view_mode(mode)
+                    w.panel_open = w.composer_clicked = mode != 'expanded'
+                    missing = self.frame(440)
+                    missing['frames'][0]['composer_controls'] = []
+                    with patch.object(w.desktop_colors, 'foreground_covers', return_value=False) as covered:
+                        w.accept_frames(missing)
+                        w._sync_size_immediate()
+                        w.grab()
+                        target = next(r for r,k,_ in w._hit_regions if k=='collapse')
+                        QTest.mouseClick(w, Qt.LeftButton, pos=(target.center()*w.render_scale).toPoint())
+                        self.assertEqual(w._display_state, 'pill')
+                        self.assertEqual(w.geometry().height(), round(42*w.render_scale))
+                        self.assertTrue(w.isVisible())
+                        self.assertEqual(w._composer_wake.is_set(), mode != 'floating')
+                        saved = w.preferences_path.read_bytes()
+                        for frame in (missing, self.frame(55), missing):
+                            w.accept_frames(frame)
+                            self.assertTrue(w.isVisible())
+                            self.assertIsNone(w.composer_strip)
+                        covered.return_value = True
+                        w.accept_frames(missing)
+                        self.assertFalse(w.isVisible())
+                        covered.return_value = False
+                        w.accept_frames(missing)
+                        self.assertTrue(w.isVisible())
+                        w.accept_frames(self.frame(440))
+                        if mode == 'floating':
+                            self.assertIsNone(w.composer_strip)
+                        else:
+                            self.assertEqual(w.geometry().width(), 212)
+                            self.assertEqual(w.geometry().height(), 24)
+                        self.assertEqual(w.preferences_path.read_bytes(), saved)
+                finally:
+                    self.close_qt_window(app, w)
 
     @unittest.skipUnless(importlib.util.find_spec('PySide6'), 'Qt HUD requires PySide6')
     def test_resident_reattaches_to_reopened_host_even_without_composer(self):

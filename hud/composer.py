@@ -7,7 +7,7 @@ from hud_model import quota_color
 from transparent import contrast, luminance, mix
 
 
-# 深色背景用亮色字，浅色背景用深色字。强判定比同方向的弱判定更鲜明。
+# 输入栏的小灯随宿主底色调整明暗，强判定比同方向的弱判定更鲜明。
 PROBE_INKS = {
     'match': ('#40df91', '#006b3b'),
     'likely_match': ('#a0edbb', '#397a50'),

@@ -41,6 +41,12 @@ import release
 WRAPPED_TEXT = Qt.AlignLeft | Qt.AlignVCenter | Qt.TextWrapAnywhere
 
 
+@lru_cache(maxsize=128)
+def _optical_baseline(font, sample):
+    # 收起视图以可见字形的中心对齐。数字用固定样本，避免读数更新时上下跳动。
+    return -QFontMetricsF(font).tightBoundingRect(sample).center().y()
+
+
 def _qcolor(hex_str, alpha=255):
     c = QColor(hex_str)
     c.setAlpha(max(0, min(255, int(alpha))))
@@ -376,23 +382,26 @@ class HUDPainting:
                  'likely_mismatch': '疑似不一致', 'retry': '可重试', 'uncertain': '模型存疑'}[state]
         return self.ui(label), state
 
-    def _badge_width(self, narrow):
-        # 两种宽度都按最长判定留位。
-        fm = QFontMetricsF(self._font(9 if narrow else 11, bold=True))
-        widest = max(fm.horizontalAdvance(self.ui(t)) for t in ('模型不一致', '疑似不一致', '模型存疑'))
-        return math.ceil(widest) + (4 if narrow else 5)
+    @staticmethod
+    def _badge_width(narrow):
+        return 22 if narrow else 28
 
     def _paint_small_probe(self, p, badge, left, cy, narrow=False, *, inline=False):
         text, state = badge
-        p.save()
-        p.setFont(self._font(9 if narrow else 11, bold=True))
         width = self._badge_width(narrow)
-        rect = QRectF(left, cy-8.5, width, 17)
-        background = self.composer_background if inline else self._active_theme()['surface']
-        p.setPen(QColor(probe_ink(background, state)))
-        p.drawText(rect, Qt.AlignCenter, text)
+        height = 20 if narrow else 22 if inline else 28
+        rect = QRectF(left, cy-height/2, width, height)
+        theme = self._active_theme()
+        color = probe_ink(self.composer_background, state) if inline else self._lamp_color(state, theme)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing, theme['shell'] != 'forest')
+        p.translate(rect.center())
+        extent = {'industrial': 38, 'forest': 32, 'ocean': 30, 'cosmos': 26}.get(theme['shell'], 25)
+        scale = min(height / extent, width / 32 if theme['shell'] == 'cosmos' else 1)
+        p.scale(scale, scale)
+        self._paint_probe_lamp(p, QPointF(), state, theme, color)
         p.restore()
-        return rect.right()
+        self._hit_regions.append((rect, 'expand-pill', text))
 
     def _paint_update_notice(self, p, rect):
         if self.skin=='industrial' and not (self.composer_strip and self._display_state=='pill'):
@@ -827,11 +836,12 @@ class HUDPainting:
                     self._paint_speed_marker(p,x-icon,h/2,icon-1,inline_theme,turn,primary)
             if turn:
                 self._hit_regions.append((QRectF(x-icon,0,speed_width+icon,h),'expand-pill',self._rate_tip(turn)))
-            p.drawText(QPointF(x, (h+metrics.ascent()-metrics.descent())/2), speed)
+            baseline = h/2 + _optical_baseline(font, '88.8 tok/s')
+            p.drawText(QPointF(x, baseline), speed)
         if pace:
             p.setFont(pace_font)
             p.setPen(QColor(pace_ink(self.composer_background, snap['lowest_quota'], self._active_theme())))
-            p.drawText(QRectF(right+gap, 0, pace_width+1, h), Qt.AlignVCenter | Qt.AlignLeft, pace)
+            p.drawText(QPointF(right+gap, h/2 + _optical_baseline(pace_font, pace)), pace)
         if waiting:
             p.setFont(self._font(12))
             p.setPen(QColor(secondary))
@@ -901,7 +911,8 @@ class HUDPainting:
                     font.setPixelSize(font.pixelSize()-1)
                 p.setFont(font)
                 p.setPen(QColor(ink))
-                p.drawText(QRectF(left, 0, space+1, h), Qt.AlignVCenter | Qt.AlignLeft, text)
+                top = cy + _optical_baseline(font, '88.8 tok/s') - QFontMetricsF(font).ascent()
+                p.drawText(QRectF(left, top, space+1, h), Qt.AlignTop | Qt.AlignLeft, text)
             self._hit_regions.append((QRectF(start,0,sep_x-start,h),'expand-pill',self._rate_tip(snap['turn'])))
         sec = snap['pill_secondary']
         quota = snap['lowest_quota']
@@ -928,7 +939,8 @@ class HUDPainting:
             p.setFont(self._fit_font(sec['text'], chip_rect.width()-2, 12, medium=bool(sec.get('action'))))
             p.setPen(QColor(ink if sec['tone'] != 'muted' else theme['muted']))
             elided = QFontMetricsF(p.font()).elidedText(sec['text'], Qt.ElideRight, int(chip_rect.width()-2))
-            p.drawText(chip_rect, Qt.AlignCenter, elided)
+            top = cy + _optical_baseline(p.font(), elided) - QFontMetricsF(p.font()).ascent()
+            p.drawText(chip_rect.translated(0, top - chip_rect.top()), Qt.AlignTop | Qt.AlignHCenter, elided)
 
         # Subtle expand chevron on right
         chev_rect = QRectF(w - 26.0, 8.0, 18.0, h - 16.0)
@@ -1210,9 +1222,17 @@ class HUDPainting:
             state = 'retry'
         return colors[state][0 if theme['dark'] else 1] if state in colors else theme['muted']
 
-    def _paint_match_lamp(self, p, center, state, theme):
+    def _paint_probe_lamp(self, p, center, state, theme, color, now=None):
+        lamp = {'industrial': steam.lamp, 'forest': forest.mushroom,
+                'cosmos': cosmos.binary_star, 'ocean': ocean.angler}.get(theme['shell'])
+        if lamp:
+            lamp(p, center, state, color, now)
+        else:
+            self._paint_match_lamp(p, center, state, theme, color)
+
+    def _paint_match_lamp(self, p, center, state, theme, color=None):
         lit = state in ('match', 'mismatch', 'likely_match', 'likely_mismatch', 'retry', 'uncertain')
-        color = self._lamp_color(state, theme)
+        color = color or self._lamp_color(state, theme)
         if theme['icon_style'] == 'pixel':
             skin_art.pixel_icon(p, 'lit' if lit else 'lamp', center, 20, color)
             return
@@ -1471,16 +1491,12 @@ class HUDPainting:
                 p.setPen(QColor(ink if theme['shell']=='cosmos' else theme['fg'] if signal in ('match','likely_match') else ink))
         p.drawText(badge, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(title, Qt.ElideRight, label_w-4))
         center = QPointF(lamp_x, bar.center().y()+1)
-        if theme['shell'] in ('ocean','cosmos','forest','industrial'):
-            lamp = {'industrial':steam.lamp,'forest':forest.mushroom,'cosmos':cosmos.binary_star,'ocean':ocean.angler}[theme['shell']]
-            if same_target and self._scene.enabled:
-                extent=21 if theme['shell']=='industrial' else 17
-                self._scene.add(QRectF(lamp_x-extent,center.y()-extent,extent*2,extent*2),
-                                lambda painter,now:lamp(painter,center,signal,ink,now))
-            else:
-                lamp(p,center,signal,ink)
+        if same_target and self._scene and self._scene.enabled:
+            extent = 21 if theme['shell']=='industrial' else 17
+            self._scene.add(QRectF(lamp_x-extent,center.y()-extent,extent*2,extent*2),
+                            lambda painter,now: self._paint_probe_lamp(painter,center,signal,theme,ink,now))
         else:
-            self._paint_match_lamp(p, center, signal, theme)
+            self._paint_probe_lamp(p, center, signal, theme, ink)
         signal_tip = '当前对话暂无新版三组抽检结果。旧版记录只在历史中显示。'
         if testing:
             signal_tip = f'{running.reason}中 · 并发 {PROBE_COUNT} 组，可在抽检设置中停止本次。'

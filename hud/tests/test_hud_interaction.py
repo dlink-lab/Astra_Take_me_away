@@ -3533,13 +3533,16 @@ class HUDInteractionTests(unittest.TestCase):
                     w.draw()
                     w.grab()
                     update = next(r for r,k,_ in w._hit_regions if k == 'update-notice')
-                    self.assertEqual('模型一致' in texts, 'fingerprint' not in hidden)
+                    self.assertNotIn('模型一致', texts)
+                    lamps = [rect for rect,_,tip in w._hit_regions if tip == '模型一致']
+                    self.assertEqual(len(lamps), int('fingerprint' not in hidden))
                     self.assertEqual(any('42.2' in t for t in texts), 'speed' not in hidden)
                     if 'pace' in hidden:
                         self.assertFalse(any('这条' in t for t in texts))
                     elif width != 155 or 'speed' in hidden:
                         self.assertTrue(any(t.startswith('这条') for t in texts), texts)
-                    self.assertLessEqual(max(texts.values()), update.left()+1, texts)
+                    edges = [*texts.values(), *(r.right() for r in lamps)]
+                    self.assertLessEqual(max(edges), update.left()+1, texts)
 
     def test_hover_switch_controls_tips_and_only_closes_temporary_panel(self):
         w = self.w

@@ -334,8 +334,11 @@ public static class AstraCapture {
                     failures.Add("uia");
                 }
             }
+            idle = adaptive && visible.Length == 0 ? idle + 1 : 0;
+            int delay = idle >= 8 ? 1500 : interval;
             Console.WriteLine(json.Serialize(new {
                 at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                next_ms = delay,
                 foreground_hwnd = foreground.ToInt64(),
                 foreground_pid = foregroundPid,
                 frames,
@@ -349,9 +352,10 @@ public static class AstraCapture {
                 deep = mode.Contains("deep");
                 progress = mode.Contains("progress");
                 composer = mode.Contains("composer");
-                idle = visible.Length == 0 ? idle + 1 : 0;
+                // 新客户端在原采集线程中等待，点击收起可提前唤醒。旧客户端仍由此处限频。
+                if (mode.StartsWith("now ", StringComparison.Ordinal)) continue;
             }
-            Thread.Sleep(idle >= 8 ? 1500 : interval);
+            Thread.Sleep(delay);
         }
     }
 

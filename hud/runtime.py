@@ -149,6 +149,8 @@ class RuntimeEngine:
         self.capture_diagnostic = {'state': 'starting', 'backend': capture_command()[0]}
         self.capture_stop = threading.Event()
         self.capture_wake = threading.Event()
+        self._composer_wake = threading.Event()
+        self._returning_to_strip = False
         self.stalled_capture = None
         self.sessions = []
         self.durable_sessions = {}
@@ -450,17 +452,25 @@ class RuntimeEngine:
                         continue
                     if not isinstance(value, dict) or not isinstance(value.get('frames'), list):
                         continue
+                    self.capture_heartbeat = time.monotonic()
+                    self._post_route_event('frames', value)
+                    delay = 1
+                    # 原轮询间隔只等待一次。收起时唤醒现有线程，按最新视图请求下一帧。
+                    interval = value.get('next_ms')
+                    paced = type(interval) is int and 0 < interval <= 1500
+                    if paced:
+                        if self._composer_wake.wait(interval / 1000):
+                            self._composer_wake.clear()
+                        if self.closed or self.capture_stop.is_set():
+                            break
                     # 采集器只需要模式标记，不传回对话标题、正文或 ID。
                     mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
                     if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
                         mode += ' composer'
                     if getattr(self, '_watch_output', False):
                         mode += ' progress'
-                    process.stdin.write(mode + '\n')
+                    process.stdin.write(('now ' if paced else '') + mode + '\n')
                     process.stdin.flush()
-                    self.capture_heartbeat = time.monotonic()
-                    self._post_route_event('frames', value)
-                    delay = 1
                 if not self.closed and process.poll() is None:
                     # 标准输出可能略早于进程退出。先取真实退出码，再处理卡住的子进程。
                     try:
@@ -576,6 +586,7 @@ class RuntimeEngine:
     def _detach_desktop(self):
         # 最后一个宿主窗口退出。保留设置和额度任务，清除旧窗口锚点和对话归属。
         self.host = self.composer_strip = None
+        self._returning_to_strip = False
         self._last_composer_slot = self._last_composer_slot_meta = None
         self.missing_slot_since = None
         self.current_view = None
@@ -671,10 +682,13 @@ class RuntimeEngine:
                             != (frame.get('hwnd'), frame.get('pid')))
         if host_changed:
             self.missing_slot_since = None
+            self._returning_to_strip = False
             if self.host.get('pid') != frame.get('pid') and getattr(self, 'resident', False):
                 self._detach_desktop()
+        fresh_slot = bool(frame.get('composer_slot'))
         if 'composer_controls' in frame:
             slot = free_composer_slot(frame['composer_controls'])
+            fresh_slot = bool(slot)
             now = time.monotonic()
             host_key = (frame.get('hwnd'), frame.get('pid'), frame.get('x'), frame.get('y'), frame.get('width'), frame.get('height'))
             if slot:
@@ -710,7 +724,10 @@ class RuntimeEngine:
         if 'composer_slot' in frame and self.view_mode == 'auto':
             # 已展开的面板有自己的停靠位置；启动时暂缺输入栏，不能把整块面板隐藏。
             resident = getattr(self, 'resident', False)
-            fallback = resident and self.composer_clicked
+            # 临时胶囊不改用户的视图偏好。只有本轮确实定位到可用输入栏后才结束过渡。
+            if self.composer_strip and fresh_slot:
+                self._returning_to_strip = False
+            fallback = self._returning_to_strip or (resident and self.composer_clicked)
             if self.composer_strip or fallback:
                 self.missing_slot_since = None
             elif resident:
@@ -1537,6 +1554,9 @@ class RuntimeEngine:
             return
         self.view_mode = mode
         self.composer_clicked = False
+        self._returning_to_strip = mode == 'auto'
+        if self._returning_to_strip:
+            self._composer_wake.set()
         self.minimal = mode in ('auto', 'floating')
         self._hold_pill = False
         self.refresh_composer_strip()
@@ -1565,6 +1585,7 @@ class RuntimeEngine:
         self.log_pool.shutdown(wait=False, cancel_futures=True)
         self.capture_stop.set()
         self.capture_wake.set()
+        self._composer_wake.set()
         if getattr(self, 'monitor', None):
             self.monitor.close()
         process = self.capture
