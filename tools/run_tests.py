@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--root', type=Path, help='新建的隔离安装验收目录')
     parser.add_argument('--recovery', action='store_true', help='在隔离目录验证安装失败恢复')
     parser.add_argument('--missing-base', action='store_true', help='隔离验证复用文件缺失时自动回退完整包')
+    parser.add_argument('--missing-registration', action='store_true', help='隔离验证旧安装登记恢复和文件清单校验')
     args = parser.parse_args()
     if not __debug__:
         parser.error('请勿以 -O 关闭测试断言')
@@ -43,8 +44,10 @@ def main():
             command.append('--recovery')
         if args.missing_base:
             command.append('--missing-base')
+        if args.missing_registration:
+            command.append('--missing-registration')
         return subprocess.call(command, cwd=ROOT)
-    if args.old or args.new or args.root or args.recovery or args.missing_base:
+    if args.old or args.new or args.root or args.recovery or args.missing_base or args.missing_registration:
         parser.error('安装参数需要 --group installer')
 
     loader = unittest.TestLoader()

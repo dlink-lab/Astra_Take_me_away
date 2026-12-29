@@ -315,16 +315,73 @@ internal static class InstallTransaction
         return Convert.ToBase64String(File.ReadAllBytes(file));
     }
 
+    static Dictionary<string,string> Registration(string root, string installed)
+    {
+        return new Dictionary<string,string> {
+            {"DisplayName", "s"+id}, {"Publisher", "szhaotingding"}, {"DisplayVersion", "s"+installed},
+            {"DisplayIcon", "s"+At(App(root), Exe)}, {"InstallLocation", "s"+root},
+            {"UninstallString", "s\"" + At(root, "Uninstall.exe") + "\""},
+            {"NoModify", "d1"}, {"NoRepair", "d1"}
+        };
+    }
+
+    // MSIX 私有视图可能有安装记录，普通桌面进程却读不到。启动回执仅用于定位，
+    // 必须由目录身份、当前用户保护的文件清单和逐文件校验共同确认旧安装。
+    static int RepairRegistration(string candidate, bool auto)
+    {
+        string location = Value("InstallLocation");
+        if (location != null && location != "s")
+        {
+            Require(location.StartsWith("s", StringComparison.Ordinal));
+            candidate = location.Substring(1);
+        }
+        else if (auto)
+        {
+            string receipt = At(At(Environment.GetEnvironmentVariable("LOCALAPPDATA"), id), "instance.json");
+            if (Regular(receipt, false))
+            {
+                var info = Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(receipt));
+                object exe, pid;
+                if (info != null && info.TryGetValue("exe", out exe) && exe is string &&
+                    info.TryGetValue("pid", out pid) && pid is int && (int)pid > 0 && Running((string)exe, (int)pid))
+                {
+                    candidate = Path.GetDirectoryName(Path.GetDirectoryName((string)exe));
+                    Require(Paths.Equals((string)exe, At(App(candidate), Exe)));
+                }
+            }
+        }
+        CheckRoot(candidate);
+        string dir = App(candidate), identity = Identity(dir);
+        Require(identity != null && Regular(At(candidate, "Uninstall.exe"), false) &&
+                Regular(At(candidate, "astra.ini"), false) &&
+                File.ReadAllLines(At(candidate, "astra.ini")).Contains("id="+id));
+        string files = ReadInventory(dir, identity);
+        Require(Entries(files).Any(e => Paths.Equals(e.Name, Exe)));
+        string installed = FileVersionInfo.GetVersionInfo(At(dir, Exe)).FileVersion;
+        Require(!String.IsNullOrEmpty(installed));
+        Verify(dir, new State { IncomingId = identity, Files = files, Version = installed });
+
+        // 不覆盖指向其他安装的登记，也不在修复阶段排队抽检。
+        var fields = Registration(candidate, installed);
+        var before = fields.Keys.ToDictionary(k => k, Value);
+        foreach (var pair in fields)
+            Require(before[pair.Key] == null || before[pair.Key] == "s" || Paths.Equals(before[pair.Key], pair.Value)
+                    || pair.Key == "DisplayVersion" && before[pair.Key].StartsWith("s", StringComparison.Ordinal));
+        foreach (var pair in fields)
+            if (before[pair.Key] != pair.Value)
+            {
+                Require(Value(pair.Key) == before[pair.Key]);
+                SetValue(pair.Key, pair.Value);
+            }
+        return 0;
+    }
+
     static void Snapshot(State s)
     {
         // Only these values belong to setup. Preserve other values, including
         // an absent PendingProbe that the previous instance has already consumed.
-        s.Changes = new Dictionary<string,string> {
-            {"DisplayName", "s"+id}, {"Publisher", "szhaotingding"}, {"DisplayVersion", "s"+s.Version},
-            {"DisplayIcon", "s"+At(App(s.Target), Exe)}, {"InstallLocation", "s"+s.Target},
-            {"UninstallString", "s\"" + At(s.Target, "Uninstall.exe") + "\""},
-            {"NoModify", "d1"}, {"NoRepair", "d1"}, {"PendingProbe", s.Old == "" ? "sinstall" : "supdate"}
-        };
+        s.Changes = Registration(s.Target, s.Version);
+        s.Changes.Add("PendingProbe", s.Old == "" ? "sinstall" : "supdate");
         var files = new Dictionary<string,string> {
             {At(s.Target, "astra.ini"), "astra.ini"}, {At(s.Target, "Uninstall.exe"), "Uninstall.exe"},
             {At(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), id + ".lnk"), "Desktop.lnk"},
@@ -712,6 +769,7 @@ internal static class InstallTransaction
                     switch (args[0])
                     {
                         case "recover": return Recover();
+                        case "repair": return RepairRegistration(args[1], args[2] == "1");
                         case "begin": error = Conflict; return Begin(args[1], args[2], args[3] == "1");
                         case "activate": error = InvalidPayload; return Activate(Load(), args.Length > 1 ? args[1] : null);
                         case "commit": error = RegisterFailed; return Commit(Load());
