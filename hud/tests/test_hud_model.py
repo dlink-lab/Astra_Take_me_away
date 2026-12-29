@@ -401,6 +401,7 @@ class QtHUDSmokeTests(unittest.TestCase):
             try:
                 w.view_mode = 'expanded'
                 w.display_options['full'] = []  # 本例需要费用、额度和速度曲线同时参与排版。
+                w.cost_scope = 'session'  # 长说明在展开明细时完整展示。
                 w.sessions = [dict(id='chat', name='核对统计刷新过程中的状态栏以及费用估算完整显示的情况')]
                 w.thread = 'chat'
                 snap = w.hud_snapshot()

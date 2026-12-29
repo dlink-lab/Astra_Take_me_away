@@ -36,7 +36,7 @@ from composer import pace_ink
 from dubias_local import PROBE_COUNT, TurnRanking, guard_subscription, native_codex
 from auto_probe import AutoProbe, INSTALL_REASONS, REVIEW
 from hud_model import (
-    DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_buttons, cost_detail_layout,
+    DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_detail_layout,
     detail_layout, hud_dimensions,
 )
 from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
@@ -326,7 +326,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
         self._expanded_cache = None
         self._idle_frame = None
-        self._ready_sections = (False, False, False, 0)
+        self._ready_sections = (False, False, False)
         self._apply_skin_palette()
         self._sync_size_immediate()
         self.hide()
@@ -631,28 +631,20 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             return max(minimum, math.ceil(bounds.height()))
 
         cost = snap['cost']
-        col_width = (width - 32) / 2 - 3
-        amounts = cost_buttons(cost, self.cost_scope)
-        inline_cost = self.skin == 'ocean' and self._cost_fits_row(width-32, amounts)
-        if self.skin == 'cosmos':
-            font = self._font(9, medium=True, family='sans')
-            amount_height = max(text_height(font, self.ui(label).lstrip('▸▾▴▶▼ '), cell-15, 22)
-                                for (_, label), (_, cell) in zip(amounts, skin_cosmos.price_cells(width)))
-        else:
-            amount_height = max(text_height(self._font(11, medium=True), self.ui(value), col_width-8, 22)
-                                for _, value in amounts)
+        # 汇总栏固定列宽和行高，只有手动展开才为说明及明细分配空间。
+        inline_cost = self.skin == 'ocean'
         if breakdown is None:
             breakdown = self._cost_detail(cost, width)
         timing = bool(snap['turn']['timing'])
         trend = bool(snap['turn']['sparkline'] or (not self.loading and snap['turn']['active'] and timing))
         context = bool(snap.get('context_window') or timing)
-        note_height = text_height(self._font(9.5), cost['note'], width-34, 14) if cost['note'] else 0
+        note_height = text_height(self._font(9.5), cost['note'], width-34, 14) if breakdown.height and cost['note'] else 0
         # 切换时仅保留模块占位，绝不沿用旧会话的数值、曲线和交互区域。
         if (snap['header']['status_code'] == 'loading' and not snap['feedback']['visible']
-                and not (timing or trend or context or note_height)):
-            timing, trend, context, note_height = self._ready_sections
+                and not (timing or trend or context)):
+            timing, trend, context = self._ready_sections
         elif not self.loading and not self.error:
-            self._ready_sections = timing, trend, context, note_height
+            self._ready_sections = timing, trend, context
         return detail_layout(
             len(snap['quotas']), snap['feedback']['visible'], trend,
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
@@ -661,7 +653,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             ant_height={'cosmos': 40, 'industrial': 38, 'forest': 25}.get(self.skin, 20),
             # 海洋的常规底景容纳单行金额，其余精选主题还留出标题行。
             scenery_height={'ocean': 38, 'forest': 57, 'industrial': 57, 'cosmos': 57}.get(self.skin, 0),
-            amount_height=amount_height,
+            amount_height=22,
             note_height=note_height,
             breakdown_height=breakdown.height,
             context_open=self.context_open and bool(snap.get('context_window')),
@@ -935,6 +927,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._show_toast(f'缩放：{self.scale:.0%}')
 
     def _ui_pin_changed(self):
+        if self.display_dialog:
+            self.display_dialog.pin_toggle.setChecked(self.pin)
         self._show_toast('位置已锁定' if self.pin else '位置已解锁（可拖动）')
 
     def _sync_pulse_timer(self, active):
@@ -1402,6 +1396,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._show_toast('正在重新读取日志…')
         elif action in ('cost-turn', 'cost-session'):
             self.toggle_cost_detail(action.removeprefix('cost-'))
+        elif action == 'cost-collapse' and self.cost_scope:
+            self.toggle_cost_detail(self.cost_scope)
+        elif action == 'cost-notice':
+            self.toggle_cost_detail(self.cost_scope or 'session')
         elif action.startswith('cost-round-'):
             self.navigate_cost_rounds(action)
         elif action == 'expand-pill':
@@ -1418,7 +1416,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self._scene:
             self._scene = type(self._scene)()
         self._idle_frame = None
-        self._ready_sections = (False, False, False, 0)
+        self._ready_sections = (False, False, False)
         self.context_open = False
         if self.guard_dialog:
             self.guard_dialog.reject()

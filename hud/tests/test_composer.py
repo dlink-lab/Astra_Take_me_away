@@ -634,6 +634,10 @@ class ComposerWindowTests(unittest.TestCase):
                 snap['cost'] = dict(turn='$37.28', session='$123,456,789.99（部分）', currency='USD', note=note)
                 with patch.object(w, 'hud_snapshot', return_value=snap):
                     w.set_panel_open(True)
+                    closed_height = w.logical_height
+                    self.assertNotIn(note, painted())
+                    w.button_actions['cost-session']()
+                    self.assertIn('收起明细 ▴', painted())
                     for scale in (.75, 1, 1.5):
                         w.set_scale(scale)
                         item = next(i for i in w.canvas.find_all()
@@ -641,6 +645,10 @@ class ComposerWindowTests(unittest.TestCase):
                         box = w.canvas.bbox(item)
                         self.assertLessEqual(box[2], w.width)
                         self.assertLessEqual(box[3], w.height-round(8*w.render_scale))
+                    w.button_actions['cost-collapse']()
+                    self.assertIsNone(w.cost_scope)
+                    self.assertEqual(w.logical_height, closed_height)
+                    self.assertNotIn(note, painted())
                 w.accept_frames(self.frame(55))
                 self.assertFalse(w.visible)
             finally:

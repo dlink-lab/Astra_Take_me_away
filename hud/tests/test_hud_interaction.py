@@ -2064,7 +2064,7 @@ class HUDInteractionTests(unittest.TestCase):
                                          event(now-10,week)+'{bad}\n', encoding='utf8')
         def refresh_from_menu():
             menu = self.app.activePopupWidget()
-            next(a for a in menu.actions() if a.text() == '刷新额度').trigger()
+            next(a for a in menu.actions() if a.text() == '刷新对话与额度').trigger()
             menu.close()
 
         QTimer.singleShot(0, refresh_from_menu)
@@ -2173,7 +2173,7 @@ class HUDInteractionTests(unittest.TestCase):
         before = targets()
         self.assertIn('version', before)
         self.assertIn('cost-turn', before)
-        w._show_toast('视图：大 UI')
+        w._show_toast('视图：常驻完整面板')
         self.assertEqual(targets(), before)
 
     def test_pulse_avoids_remeasuring_expanded_card_and_preserves_hits(self):
@@ -2707,12 +2707,12 @@ class HUDInteractionTests(unittest.TestCase):
             w.draw()
             self.finish_animation()
             w.grab()
-            wrapped = w._expanded_parts(w._paint_snapshot)[0]
-            self.assertEqual(wrapped.cost_title.bottom, wrapped.amounts.top)
-            self.assertEqual(wrapped.height-layout.height,19)
+            longer = w._expanded_parts(w._paint_snapshot)[0]
+            self.assertEqual(longer.height, layout.height)
+            self.assertEqual(longer.amounts, layout.amounts)
             rects = {key:rect for rect,key,_ in w._hit_regions}
-            self.assertLess(rects['anttrail'].bottom(), rects['cost-session'].top())
-            self.assertEqual(layout.quotas,wrapped.quotas)
+            self.assertLess(rects['cost-session'].right(), rects['anttrail'].left())
+            self.assertEqual(layout.quotas, longer.quotas)
         w.set_skin('forest')
         w.cost.update(turn='$15.68',session='$394.03')
         w.draw()
@@ -2841,6 +2841,42 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertFalse(w._menu_open)
                 self.assertIsNone(w.cost_scope)
                 self.assertEqual(w.logical_height, height)
+
+    def test_cost_summary_stays_fixed_and_explicit_collapse_restores_height(self):
+        from skins import SKINS
+        w = self.w
+        w._init_demo_data()
+        w.set_view_mode('expanded')
+        for skin in SKINS:
+            w.set_skin(skin)
+            for language in ('zh', 'en'):
+                with self.subTest(skin=skin, language=language):
+                    w.set_language(language)
+                    w.cost.update(turn='$7.64', session='$186.08', note='')
+                    w.draw()
+                    self.finish_animation()
+                    height = w.logical_height
+                    original = {k:r for r,k,_ in w._hit_regions if k in ('cost-turn','cost-session','anttrail')}
+                    w.cost.update(turn='—', session='$45.36（部分）', note='用量记录不完整')
+                    w.draw()
+                    w.grab()
+                    rects = {k:r for r,k,_ in w._hit_regions}
+                    self.assertEqual(w.logical_height, height)
+                    self.assertNotIn('cost-note', rects)
+                    self.assertNotIn('cost-collapse', rects)
+                    self.assertEqual(original, {k:rects[k] for k in original})
+                    self.assertIn('部分' if language=='zh' else 'partial',
+                                  next(t for _,k,t in w._hit_regions if k=='cost-session'))
+                    for scope in ('turn', 'session'):
+                        w._trigger_action('cost-'+scope)
+                        w.grab()
+                        self.assertGreater(w.logical_height, height)
+                        self.assertIn('cost-note', {k for _, k, _ in w._hit_regions})
+                        point = self.hit('cost-collapse')
+                        self.mouse(QEvent.MouseButtonPress, point)
+                        self.mouse(QEvent.MouseButtonRelease, point)
+                        self.assertIsNone(w.cost_scope)
+                        self.assertEqual(w.logical_height, height)
 
     def test_amount_click_toggles_and_switches_scopes_and_survives_a_live_refresh(self):
         w = self.w
@@ -3196,6 +3232,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertIn('No model calls', ui('检测页加载超时，已重试一次，未请求模型。'))
 
     def test_gear_and_right_click_share_picker_lock_and_update_actions(self):
+        import release
         w = self.w
         menus = []
         def run_menu(label, gear=False):
@@ -3218,16 +3255,31 @@ class HUDInteractionTests(unittest.TestCase):
         with patch.object(w, 'choose') as choose:
             run_menu('切换或跟随对话', gear=True)
             choose.assert_called_once()
-        run_menu('锁定位置')
+        run_menu('显示设置…')
         self.assertEqual(menus[0], menus[1])
-        self.assertEqual(len([x for x in menus[0] if x]), 12)
-        self.assertIn('参加内测', menus[0])
-        self.assertNotIn('固定完整面板', menus[0])
-        self.assertIn('外观主题', menus[0])
-        self.assertTrue({'退出 Astra', '视图', '显示设置…', '刷新额度', '重新读取对话'} <= set(menus[0]))
+        self.assertEqual(menus[0], [
+            '模型指纹…', '额度守护…', '',
+            '显示设置…', '外观主题', '视图', '',
+            '切换或跟随对话…', '刷新对话与额度', '',
+            '设置与更新 · v' + release.VERSION, '关于本插件', '加入内测', '', '退出 Astra'])
+        toggle = w.display_dialog.pin_toggle
+        self.assertFalse(toggle.isChecked())
+        QTest.mouseClick(toggle, Qt.LeftButton)
         self.assertTrue(w.pin)
-        run_menu('解锁位置', gear=True)
+        self.assertTrue(read_preferences(w.preferences_path)['pin'])
+        w.display_dialog.accept()
+        run_menu('显示设置…', gear=True)
+        self.assertTrue(toggle.isChecked())
+        QTest.mouseClick(toggle, Qt.LeftButton)
+        w.display_dialog.accept()
         self.assertFalse(read_preferences(w.preferences_path)['pin'])
+        with patch.object(w,'retry_read') as reload_chat, patch.object(w,'request_quota_refresh') as refresh:
+            run_menu('刷新对话与额度')
+            reload_chat.assert_called_once_with()
+            refresh.assert_called_once_with()
+        with patch.object(w,'_open_homepage') as about:
+            run_menu('关于本插件')
+            about.assert_called_once_with()
         with patch('updates.check', side_effect=OSError('offline')) as check:
             run_menu('设置与更新')
             QTest.qWait(80)
@@ -3341,7 +3393,7 @@ class HUDInteractionTests(unittest.TestCase):
                 if action.isSeparator():
                     break
                 view_labels.append(action.text())
-                if action.text() == '大 UI':
+                if action.text() == '常驻完整面板':
                     action.trigger()
             menu.close()
         QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
@@ -3351,7 +3403,7 @@ class HUDInteractionTests(unittest.TestCase):
         QTimer.singleShot(0, select_full)
         QTest.mouseClick(w, Qt.RightButton, pos=QPoint(40, 20))
         self.finish_animation()
-        self.assertEqual(view_labels, ['小 UI', '悬浮胶囊', '大 UI'])
+        self.assertEqual(view_labels, ['输入栏统计条', '独立悬浮胶囊', '常驻完整面板'])
         self.assertEqual(w.view_mode, 'expanded')
         self.assertEqual(w.geometry(), expanded)
         click_header()
@@ -3380,10 +3432,72 @@ class HUDInteractionTests(unittest.TestCase):
             if action:
                 QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
             menu.close()
-        with patch.object(w, 'close') as close:
+        with patch.object(w, 'close') as close, patch.object(w, '_confirm_exit') as confirm:
             QTimer.singleShot(0, quit_from_menu)
             QTest.mouseClick(w, Qt.RightButton, pos=QPoint(40,20))
-            close.assert_called_once_with(manual=True)
+            confirm.assert_called_once_with()
+            close.assert_not_called()
+
+    def test_exit_confirmation_requires_explicit_acceptance(self):
+        from PySide6.QtWidgets import QPushButton
+        w = self.w
+        for lang in ('zh', 'en'):
+            w.set_language(lang)
+            for choice in ('escape', 'cancel', 'return', 'close', 'quit'):
+                with self.subTest(lang=lang, choice=choice), patch.object(w, 'close') as close:
+                    observed = []
+                    def pick():
+                        dialog = self.app.activeModalWidget()
+                        try:
+                            buttons = dialog.findChildren(QPushButton)
+                            quit_button = next(b for b in buttons if b.objectName() == 'quit')
+                            cancel = next(b for b in buttons if b.isDefault())
+                            observed.append((cancel.text(), quit_button.text()))
+                            if choice == 'close':
+                                dialog.close()
+                            elif choice in ('escape', 'return'):
+                                QTest.keyClick(dialog, Qt.Key_Escape if choice == 'escape' else Qt.Key_Return)
+                            else:
+                                QTest.mouseClick(quit_button if choice == 'quit' else cancel, Qt.LeftButton)
+                        finally:
+                            if dialog and dialog.isVisible():
+                                dialog.reject()
+                    QTimer.singleShot(0, pick)
+                    w._confirm_exit()
+                    self.assertEqual(observed, [(w.ui('取消'), w.ui('退出 Astra'))])
+                    if choice == 'quit':
+                        close.assert_called_once_with(manual=True)
+                    else:
+                        close.assert_not_called()
+
+    def test_menu_icons_and_groups_follow_the_active_theme(self):
+        from skins import SKINS
+        w = self.w
+        themes = set()
+        for skin in SKINS:
+            w.set_skin(skin)
+            for lang in ('zh', 'en'):
+                w.set_language(lang)
+                w.beta_updates = lang == 'en'
+                menu = w._build_context_menu()
+                try:
+                    actions = [a for a in menu.actions() if not a.isSeparator()]
+                    self.assertEqual(len(actions), 11)
+                    self.assertEqual(actions[0].text(), w.ui('模型指纹…'))
+                    self.assertEqual(actions[-2].text(), w.ui('已加入内测' if w.beta_updates else '加入内测'))
+                    if lang == 'en':
+                        self.assertTrue(all(not any('一' <= ch <= '龥' for ch in a.text()) for a in actions), [a.text() for a in actions])
+                    pixels = []
+                    for action in actions:
+                        self.assertFalse(action.icon().isNull(), (skin, action.text()))
+                        img = action.icon().pixmap(20,20).toImage()
+                        self.assertTrue(any(img.pixelColor(x,y).alpha() for x in range(img.width())
+                                            for y in range(img.height())), (skin, action.text()))
+                        pixels.append(bytes(img.constBits()))
+                    themes.add(tuple(pixels))
+                finally:
+                    menu.deleteLater()
+        self.assertEqual(len(themes), len(SKINS))
 
     def test_top_left_resizes_on_first_move_and_keeps_opposite_corner(self):
         w = self.w

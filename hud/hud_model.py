@@ -16,13 +16,14 @@ from round_history import RoundCell, effort_name, request_layout, round_layout, 
 
 
 VIEW_MODES = {
-    'auto': '小 UI',
-    'floating': '悬浮胶囊',
-    'expanded': '大 UI',
+    'auto': '输入栏统计条',
+    'floating': '独立悬浮胶囊',
+    'expanded': '常驻完整面板',
 }
 
 HUD_NAME = 'Astra-Take-me-away'
 DETAIL_WIDTH = 348
+COST_DETAIL_HEADER = 22
 SPEED_HEIGHT = 59
 TREND_HEIGHT = 80
 QUOTA_ROW_HEIGHT = 47
@@ -992,7 +993,7 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     footer_gap = cost_inset + (0 if quotas.height else 10)
     cost_title = section('cost', amount_height if inline_cost else 19, footer_gap)
     amounts = cost_title if inline_cost else section('cost', amount_height)
-    detail = section('cost', breakdown_height, 2)
+    detail = section('cost', breakdown_height, 2 + (COST_DETAIL_HEADER if breakdown_height else 0))
     basis = section('cost', 14 if breakdown_height else 0)
     note = section('cost', note_height)
     if not shown and not has_feedback:
@@ -1047,7 +1048,7 @@ def anchored_morph_position(x, y, old_w, old_h, new_w, new_h, bounds=None):
 def normalize_view_mode(value, minimal=False, compact=False):
     if isinstance(value, str) and value in VIEW_MODES:
         return value
-    # 旧精简卡改用大 UI，保留已有的完整面板模块选择。
+    # 旧精简卡改用常驻完整面板，保留已有的模块选择。
     if value == 'compact' or compact:
         return 'expanded'
     if minimal:

@@ -27,7 +27,7 @@ from auto_probe import REVIEW, INSTALL_REASONS, PROBE_COUNT, probe_time
 from hud_model import COMPACTION_LIMITS, QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
 from hud_model import short_duration, speed_label, trend_bounds
 from hud_model import CONTEXT_ROW, TOP_COLORS, context_rows, context_segments, context_tooltip, trend_color
-from hud_model import HUD_NAME, cost_buttons
+from hud_model import COST_DETAIL_HEADER, HUD_NAME, cost_buttons
 from pixel import GLYPHS, digit_cells
 from skins import SKINS, hud_theme
 import skin_art
@@ -1747,27 +1747,21 @@ class HUDPainting:
             self._paint_context(p, QRectF(pad, layout.context.top, w-2*pad, layout.context.height),
                                 snap, theme, tile_fill, tile_border)
 
-    def _paint_guard(self, p, rect, theme):
-        auto = self.auto_probe
-        guard = auto.guard
-        color = (theme['warn'] if guard.error or auto.guard_batch else
-                 theme['fg'] if theme['shell']=='industrial' else theme['ok'] if guard.enabled else theme['accent'])
-        hover = self._hover_target == 'quota-guard'
-        if hover:
-            self._draw_rounded_box(p, rect, 6, _qcolor(color, 40))
+    @staticmethod
+    def _draw_guard_icon(p, center, theme, color):
         if theme['shell']=='industrial':
-            steam.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),16)
+            steam.icon(p,'guard',center,16)
         elif theme['shell']=='forest':
-            forest.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),18)
+            forest.icon(p,'guard',center,18)
         elif theme['shell']=='cosmos':
-            cosmos.icon(p,'guard',QPointF(rect.left()+13,rect.center().y()),17,color)
+            cosmos.icon(p,'guard',center,17,color)
         elif theme['shell']=='ocean':
-            ocean.lifebuoy(p,QPointF(rect.left()+13,rect.center().y()),16)
+            ocean.lifebuoy(p,center,16)
         elif theme['icon_style'] == 'pixel':
-            skin_art.pixel_icon(p, 'shield', QPointF(rect.left()+13, rect.top()+10), 16, color)
+            skin_art.pixel_icon(p, 'shield', center, 16, color)
         else:
             p.save()
-            p.translate(rect.left()+5, rect.top()+1)
+            p.translate(center.x()-8, center.y()-9)
             shield = QPainterPath()
             shield.moveTo(8, 1)
             shield.quadTo(11, 3, 14, 3)
@@ -1782,6 +1776,16 @@ class HUDPainting:
                 bolt.lineTo(*point)
             p.fillPath(bolt, QColor(color))
             p.restore()
+
+    def _paint_guard(self, p, rect, theme):
+        auto = self.auto_probe
+        guard = auto.guard
+        color = (theme['warn'] if guard.error or auto.guard_batch else
+                 theme['fg'] if theme['shell']=='industrial' else theme['ok'] if guard.enabled else theme['accent'])
+        hover = self._hover_target == 'quota-guard'
+        if hover:
+            self._draw_rounded_box(p, rect, 6, _qcolor(color, 40))
+        self._draw_guard_icon(p, QPointF(rect.left()+13, rect.center().y()), theme, color)
         p.setFont(self._font(12, medium=True))
         p.setPen(QColor(color))
         p.drawText(rect.adjusted(24, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft, self.ui('额度守护'))
@@ -1919,15 +1923,15 @@ class HUDPainting:
                 p.restore()
 
     def _paint_anttrail(self, p, w, theme, layout, pad):
-        # 切换费用可见性时保留底景中的位置，较长的金额换行时让出第二行。
+        # 切换费用可见性时保留底景中的位置。
         y = layout.scenery_top
         shell = theme['shell']
         if shell == 'industrial':
             rect = QRectF(w-pad-35, y, 34, 39)
         elif shell == 'cosmos':
             rect = QRectF(w-70, y, 42, 41)
-        elif shell == 'ocean' and layout.amounts.top == layout.cost_title.top:
-            rect = QRectF(w-pad-34, y, 34, layout.cost_title.height or 22)
+        elif shell == 'ocean':
+            rect = QRectF(w-pad-34, y, 34, 22)
         elif shell == 'forest' or layout.cost_title.height:
             rect = QRectF(w-pad-34, y-1, 34, 19)
         else:
@@ -1978,18 +1982,10 @@ class HUDPainting:
 
     @staticmethod
     def _inline_cost_cells(width):
-        # The title and AntTrail keep their own columns. Never compress a price to make it fit.
+        # 费用标题、两笔金额和蚁径入口各占固定位置。
         start, end = 56, width-34
         split = start + round((end-start)*.43)
         return ((start, split-start-2), (split, end-split-2))
-
-    def _cost_fits_row(self, width, amounts):
-        metrics = QFontMetricsF(self._font(13, medium=True, family=self._active_theme()['numeric']))
-        for (_, label), (_, space) in zip(amounts, self._inline_cost_cells(width)):
-            text = self.ui(label).lstrip('▸▾▴▶▼ ')
-            if metrics.horizontalAdvance(text) > space-15:
-                return False
-        return True
 
     def _paint_cost(self, p, w, snap, theme, layout, pad, breakdown):
         cost = snap['cost']
@@ -1997,9 +1993,17 @@ class HUDPainting:
         amounts = cost_buttons(cost, self.cost_scope)
         cells = self._inline_cost_cells(w-2*pad) if layout.amounts.top == y else None
         row_height = layout.cost_title.height if cells else 17
-        p.setFont(self._section_font(theme['shell']=='paper'))
-        p.setPen(QColor(theme['fg']))
-        p.drawText(QRectF(72 if theme['shell']=='industrial' else pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
+        title_box = QRectF(72 if theme['shell']=='industrial' else pad, y, 56 if cells else 150, row_height)
+        title = self.ui('费用估算')
+        if cost['note']:
+            title += ' !'
+            p.setFont(self._fit_font(title, title_box.width()-1, 13, bold=True))
+            p.setPen(QColor(theme['warn']))
+            self._hit_regions.append((title_box, 'cost-notice', cost['note']))
+        else:
+            p.setFont(self._section_font(theme['shell']=='paper'))
+            p.setPen(QColor(theme['fg']))
+        p.drawText(title_box, Qt.AlignVCenter, title)
         if theme['shell']=='industrial':
             cells=((55,103),(159,w-2*pad-195))
         elif theme['shell'] == 'cosmos':
@@ -2024,10 +2028,30 @@ class HUDPainting:
             else:
                 p.setFont(self._fit_font(label, rect.width()-8, 13, medium=True, family=theme['numeric']))
                 rect_text=rect.adjusted(4,0,-4,0)
-            flags = Qt.AlignVCenter | Qt.TextSingleLine if (cells or theme['shell']=='forest') and rect.height() <= 22 else WRAPPED_TEXT
-            self._stat_text(p, rect_text, flags, label)
-            self._hit_regions.append((rect, action, '收起费用明细' if selected else '展开费用明细'))
+            # 明细标题和悬停提示始终保留完整金额，汇总栏不截断数字冒充更小的金额。
+            tip = self.ui('收起费用明细' if selected else '展开费用明细') + '\n' + label
+            if QFontMetricsF(p.font()).horizontalAdvance(label) > rect_text.width():
+                label = label.replace(',', '')
+                if QFontMetricsF(p.font()).horizontalAdvance(label) > rect_text.width():
+                    label = self.ui('部分金额…' if '（部分）' in cost[scope] else '查看金额…')
+            self._stat_text(p, rect_text, Qt.AlignVCenter | Qt.TextSingleLine, label)
+            self._hit_regions.append((rect, action, tip))
         if breakdown.height:
+            title = self.ui(dict(amounts)[self.cost_scope].lstrip('▸▾▴▶▼ '))
+            heading = QRectF(pad, layout.detail_top-COST_DETAIL_HEADER, w-2*pad, COST_DETAIL_HEADER)
+            close = QRectF(heading.right()-86, heading.top(), 86, heading.height())
+            summary = heading.adjusted(3, 0, -90, 0)
+            p.setFont(self._fit_font(title, summary.width(), 12, bold=True))
+            p.setPen(QColor(theme['fg']))
+            self._stat_text(p, summary, Qt.AlignVCenter | Qt.AlignLeft, title)
+            button = close.adjusted(7, 1, -1, -1)
+            hover = self._hover_target == 'cost-collapse'
+            self._draw_rounded_box(p, button, 5, _qcolor(theme['accent'], 40 if hover else 16),
+                                   _qcolor(theme['accent'], 125 if hover else 72))
+            p.setFont(self._font(11, medium=True))
+            p.setPen(QColor(theme['accent']))
+            p.drawText(button, Qt.AlignCenter, self.ui('收起明细')+'  ▴')
+            self._hit_regions.append((close, 'cost-collapse', '收起费用明细'))
             line_y = layout.detail_top + 3
             p.setFont(self._font(10.5))
             for cell in breakdown.round_cells:
@@ -2064,7 +2088,7 @@ class HUDPainting:
         if breakdown.height:
             basis = '按 Codex 企业公开价估算 · 非实际账单'
             p.drawText(QRectF(pad, layout.basis.top, w-2*pad, layout.basis.height), Qt.AlignVCenter, self.ui(basis))
-        if cost['note']:
+        if cost['note'] and layout.note.height:
             note_rect = QRectF(pad, layout.note.top, w-2*pad, layout.note.height)
             self._stat_text(p, note_rect, WRAPPED_TEXT, cost['note'])
             self._hit_regions.append((note_rect, 'cost-note', cost['note']))

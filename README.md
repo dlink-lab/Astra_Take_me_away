@@ -76,19 +76,19 @@
 
 以下四组动图依次展示 **海洋世界、星空典藏、森林像素、蒸汽时代**。顶部横线标出当前主题，金框标出操作位置。所有读数和抽检结果均为演示数据。
 
-右键浮窗，选择 **视图**，即可切换 **小 UI**（输入栏统计条）、**悬浮胶囊** 和 **大 UI**（常驻完整面板）。下方动图录自旧版，其中的精简速率卡已并入大 UI。
+右键浮窗，选择 **视图**，即可切换 **输入栏统计条**、**独立悬浮胶囊** 和 **常驻完整面板**。下方动图录自旧版，其中的精简速率卡已并入完整面板。
 
 ![四个主题依次展示完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](docs/images/astra-views-zh.webp)
 
 #### 额度守护
 
-在 **显示设置 → 显示 → 大 UI** 勾选 **账户额度**，点击面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
+在 **显示设置 → 显示 → 完整面板** 勾选 **账户额度**，点击面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
 
 ![四个主题中的额度守护设置，分别选择 HELLO、独立抽检和轮询间隔](docs/images/astra-quota-guard-zh.webp)
 
 #### 面板自定义
 
-新用户的完整面板默认只显示 **模型指纹** 和 **实时速度**。点浮窗右上角 **齿轮 → 显示设置…**。在 **显示** 中勾选模块，在 **外观** 中调整曲线颜色、数字样式和动效，在 **提醒** 中设置上下文压缩阈值与五档额度提示词。设置自动保存，升级后保留。
+新用户的完整面板默认只显示 **模型指纹** 和 **实时速度**。点浮窗右上角 **齿轮 → 显示设置…**。在 **显示** 中锁定位置或勾选模块，在 **外观** 中调整曲线颜色、数字样式和动效，在 **提醒** 中设置上下文压缩阈值与五档额度提示词。设置自动保存，升级后保留。
 
 ![四个主题的显示设置，隐藏费用估算、切换曲线颜色并查看提醒选项](docs/images/astra-customize-zh.webp)
 
@@ -197,7 +197,7 @@ Enable **Quota** under **Display settings → Display → Full panel**, then cli
 
 #### Panel Customization
 
-For new users, the full panel initially shows only **Fingerprints** and **Live speed**. Open **Gear → Display settings…**. Choose modules under **Display**, adjust chart colors, digit styles and animations under **Appearance**, and set compaction thresholds and quota hints under **Alerts**. Settings save automatically and persist across updates.
+For new users, the full panel initially shows only **Fingerprints** and **Live speed**. Open **Gear → Display settings…**. Lock the position or choose modules under **Display**, adjust chart colors, digit styles and animations under **Appearance**, and set compaction thresholds and quota hints under **Alerts**. Settings save automatically and persist across updates.
 
 ![Display settings in all four themes with the cost estimate hidden, the chart color changed and alerts shown](docs/images/astra-customize-en.webp)
 

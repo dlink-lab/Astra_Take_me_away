@@ -1498,6 +1498,10 @@ class RuntimeEngine:
             return '本轮缺少有效用量或耗时'
         return None
 
+    def refresh_chat_and_quota(self):
+        self.retry_read()
+        self.request_quota_refresh()
+
     def retry_read(self):
         self.notice = None
         self.error = None
