@@ -2720,6 +2720,45 @@ class HUDInteractionTests(unittest.TestCase):
         unchanged = w._expanded_parts(w._paint_snapshot)[0]
         self.assertEqual(unchanged.cost_title.bottom, unchanged.amounts.top)
 
+    def test_theme_scenery_survives_hidden_cost_and_height_limit(self):
+        import skin_industrial as steam
+        w = self.w
+        w._init_demo_data()
+        w.set_view_mode('expanded')
+        w.set_scale(1.25)
+        with patch('skin_scene.motion_allowed', return_value=False):
+            for skin in ('ocean', 'forest', 'cosmos', 'industrial'):
+                w.set_skin(skin)
+                for without_quota in (False, True):
+                    hidden = ['quota'] if without_quota else []
+                    for hide, limit in ((False, 0), (True, 0), (False, 5 if without_quota else 6)):
+                        with self.subTest(skin=skin, hidden=hidden, hide=hide, limit=limit):
+                            w.display_options.update(full=hidden + (['cost'] if hide else []), limit=limit)
+                            with patch.object(steam, 'steel_texture', wraps=steam.steel_texture) as textures:
+                                w.draw()
+                                self.finish_animation()
+                                w.grab()
+                            layout = w._expanded_parts(w._paint_snapshot)[0]
+                            keys = [key for _, key, _ in w._hit_regions]
+                            self.assertEqual('cost-turn' in keys, not (hide or limit))
+                            self.assertEqual(keys.count('anttrail'), 1)
+                            if not hide and not limit:
+                                normal_height = layout.height
+                            elif hide:
+                                self.assertEqual(layout.height, normal_height)
+                            else:
+                                self.assertLess(layout.height, normal_height)
+                            if skin == 'industrial':
+                                self.assertTrue(any(c.args == ('steam-nameplate.jpg',) for c in textures.call_args_list))
+                            else:
+                                stops = w._scene.backdrop[0][-1]
+                                if not hide and not limit:
+                                    original = stops
+                                else:
+                                    self.assertEqual(stops, original)
+                                if skin == 'ocean':
+                                    self.assertGreaterEqual(layout.height - stops[-1], 32)
+
     def test_anttrail_survives_hidden_cost_and_height_limit_in_every_theme(self):
         from skins import SKINS
         w = self.w

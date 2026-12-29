@@ -1479,8 +1479,8 @@ class Scene(LayerScene):
         if layout.quotas.height:
             panel = QRectF(60, layout.quotas.top - 3, w - 75, layout.quotas.height + 2)
             plate(p, panel, t, None, bolts=False)
-        if layout.cost_title.height:
-            top = layout.cost_title.top
+        if layout.cost_title.height or layout.ant_footer.height:
+            top = layout.scenery_top
             housing = QRectF(14, top - 1, 46, 44)
             inset(p, housing, 4)
 

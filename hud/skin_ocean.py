@@ -88,12 +88,10 @@ def depth_stops(h, layout, compact):
     """Keep the shallows, reef and sand aligned with visible rows even when the panel is cropped."""
     if compact or layout is None:
         return 38, max(44, h * 0.74), h - 7
-    # Keep even the wrapped heading inside the sand, clear of the waterline.
-    bed = layout.cost_title.top - COST_INSET if layout.cost_title.height else h - 10
+    # 沙滩和两侧珊瑚共用底景起点，与费用文字是否可见无关。
+    bed = layout.scenery_top - COST_INSET
     bed = max(42, min(bed, h - 10))
-    reef = layout.quota_title.top - 10 if layout.quota_title.height else bed
-    if not layout.quota_title.height and layout.cost_title.height:
-        reef = bed - 5
+    reef = layout.quota_title.top - 10 if layout.quota_title.height else bed - 5
     middle = next((section.top - 5 for section in (layout.trend, layout.context) if section.height), reef)
     reef = min(bed, max(40, reef))
     return min(reef, max(39, middle)), reef, bed

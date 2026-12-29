@@ -658,7 +658,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             inline_cost=inline_cost, cost_inset=(skin_cosmos.COST_INSET if self.skin=='cosmos'
                                                  else skin_ocean.COST_INSET if self.skin=='ocean' else 6 if self.skin in ('forest','industrial') else 0),
             quota_row_height=skin_cosmos.ROW_HEIGHT if self.skin=='cosmos' else QUOTA_ROW_HEIGHT,
-            ant_height=41 if self.skin == 'cosmos' else 25 if self.skin == 'forest' else 20,
+            ant_height={'cosmos': 40, 'industrial': 38, 'forest': 25}.get(self.skin, 20),
+            # 海洋的常规底景容纳单行金额，其余精选主题还留出标题行。
+            scenery_height={'ocean': 38, 'forest': 57, 'industrial': 57, 'cosmos': 57}.get(self.skin, 0),
             amount_height=amount_height,
             note_height=note_height,
             breakdown_height=breakdown.height,

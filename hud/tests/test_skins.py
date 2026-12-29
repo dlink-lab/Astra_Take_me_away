@@ -339,7 +339,7 @@ class SkinTests(unittest.TestCase):
                 for token in ('fg', 'muted', 'accent'):
                     self.assertGreaterEqual(contrast(color,theme[token]),4.5,(color,token))
         for hidden in ((), ('context',), ('trend','timing'), ('cost',), ('quota',), ('quota','cost')):
-            layout = detail_layout(2,False,True,has_context=True,hidden=hidden,cost_inset=COST_INSET)
+            layout = detail_layout(2,False,True,has_context=True,hidden=hidden,cost_inset=COST_INSET,ant_height=20)
             middle, reef, sand = depth_stops(layout.height,layout,False)
             self.assertLessEqual(39,middle)
             self.assertLessEqual(middle,reef)
@@ -348,7 +348,8 @@ class SkinTests(unittest.TestCase):
                 self.assertEqual(sand + COST_INSET, layout.cost_title.top)
                 self.assertLess(sand, layout.amounts.top)
             else:
-                self.assertEqual(sand,layout.height-10)
+                self.assertEqual(sand + COST_INSET, layout.ant_footer.top)
+                self.assertGreaterEqual(layout.height - sand, 32)
 
     def test_sticker_contrast_on_every_card(self):
         from transparent import contrast

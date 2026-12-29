@@ -242,7 +242,7 @@ class HUDPainting:
             pill = radius == h/2
             self._scene.scenery(p, w, h, theme, pill, False,layout)
             if not pill:
-                depth = layout.cost_title.top if layout and layout.cost_title.height else h
+                depth = layout.scenery_top if layout else h
                 self._scene.margins(p, w, depth, self._paint_snapshot['turn']['tool_active'])
             return
         if theme['shell'] != 'paper' or radius != 16:
@@ -1373,10 +1373,7 @@ class HUDPainting:
             self._paint_quotas(p, w, snap, theme, layout, pad)
         if layout.cost_title.height:
             self._paint_cost(p, w, snap, theme, layout, pad, breakdown)
-        elif layout.ant_footer.height:
-            ant = layout.ant_footer
-            width = 42 if theme['shell'] == 'cosmos' else 34
-            self._paint_anttrail(p, QRectF(w-28-width, ant.top, width, ant.height), theme)
+        self._paint_anttrail(p, w, theme, layout, pad)
         if layout.note.bottom == layout.toolbar.bottom and not layout.feedback.height:
             p.setFont(self._font(12))
             p.setPen(QColor(theme['muted']))
@@ -1905,14 +1902,31 @@ class HUDPainting:
                 self._hit_regions.append((QRectF(left, y+1, track_w, 77 if sky else 33), f'quota-{i}', tip))
                 p.restore()
 
-    def _paint_anttrail(self, p, rect, theme, *, stamped=False):
-        self._hit_regions.append((rect, 'anttrail', 'AntTrail · 蚁径  —  点击查看简介'))
+    def _paint_anttrail(self, p, w, theme, layout, pad):
+        # 切换费用可见性时保留底景中的位置，较长的金额换行时让出第二行。
+        y = layout.scenery_top
+        shell = theme['shell']
+        if shell == 'industrial':
+            rect = QRectF(w-pad-35, y, 34, 39)
+        elif shell == 'cosmos':
+            rect = QRectF(w-70, y, 42, 41)
+        elif shell == 'ocean' and layout.amounts.top == layout.cost_title.top:
+            rect = QRectF(w-pad-34, y, 34, layout.cost_title.height or 22)
+        elif shell == 'forest' or layout.cost_title.height:
+            rect = QRectF(w-pad-34, y-1, 34, 19)
+        else:
+            rect = QRectF(w-62, y, 34, layout.ant_footer.height)
+        hit = QRectF(rect)
+        if layout.ant_footer.height:
+            # 独立入口避开右下角缩放手柄。
+            hit.setRight(min(hit.right(), w-25))
+        self._hit_regions.append((hit, 'anttrail', 'AntTrail · 蚁径  —  点击查看简介'))
         # 彩蛋平时用次要色，避免在数据区抢眼。
         hovered = self._hover_target == 'anttrail'
         ink = QColor(theme['accent'] if hovered else theme['faint'])
         if hovered:
             self._draw_rounded_box(p, rect, 6, _qcolor(ink, 38))
-        if stamped:
+        if theme['shell'] == 'industrial':
             return  # The stamped ant is part of the steel plate.
         p.save()
         if theme['shell']=='forest':
@@ -1971,15 +1985,9 @@ class HUDPainting:
         p.setPen(QColor(theme['fg']))
         p.drawText(QRectF(72 if theme['shell']=='industrial' else pad, y, 56 if cells else 150, row_height), Qt.AlignVCenter, self.ui('费用估算'))
         if theme['shell']=='industrial':
-            ant=QRectF(w-pad-35,y,34,39)
             cells=((55,103),(159,w-2*pad-195))
         elif theme['shell'] == 'cosmos':
-            # Keep both prices on the same line below the heading, clear of the astronaut.
-            ant = QRectF(w-70, y, 42, 41)
             cells = cosmos.price_cells(w)
-        else:
-            ant = QRectF(w-pad-34, y if cells else y-1, 34, row_height if cells else 19)
-        self._paint_anttrail(p, ant, theme, stamped=theme['shell']=='industrial')
         for i, (scope, label) in enumerate(amounts):
             label = self.ui(label)
             col = (w-2*pad)/2

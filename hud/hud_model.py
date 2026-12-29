@@ -942,6 +942,11 @@ class DetailLayout:
     height: int
 
     @property
+    def scenery_top(self):
+        """底部场景与费用行或独立的蚁径入口对齐。"""
+        return self.cost_title.top if self.cost_title.height else self.ant_footer.top
+
+    @property
     def header_bottom(self):
         return self.fingerprint.bottom + 8
 
@@ -957,7 +962,7 @@ class DetailLayout:
 def detail_layout(quota_count, has_feedback, has_sparkline, *,
                   amount_height=18, inline_cost=False, cost_inset=0, note_height=0, breakdown_height=0, context_open=False, has_context=False,
                   metrics_height=METRICS_HEIGHT, context_rows=0, hidden=(), limit=0,
-                  quota_row_height=QUOTA_ROW_HEIGHT, speed_height=SPEED_HEIGHT, ant_height=0):
+                  quota_row_height=QUOTA_ROW_HEIGHT, speed_height=SPEED_HEIGHT, ant_height=0, scenery_height=0):
     """One vertical flow for measurement, drawing, and click targets."""
     available = dict(timing=bool(metrics_height), trend=has_sparkline, context=has_context)
     selected = [k for k in DISPLAY_GROUPS['full'] if k not in hidden and available.get(k, True)]
@@ -984,7 +989,8 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     quotas = section('quota', quota_row_height * quota_count if quota_count else 22)
     # Transfer space from the footer to the top of the entire cost block, including hit targets.
     inset = cost_inset if 'cost' in shown else 0
-    cost_title = section('cost', amount_height if inline_cost else 19, inset + (0 if quotas.height else 10))
+    footer_gap = cost_inset + (0 if quotas.height else 10)
+    cost_title = section('cost', amount_height if inline_cost else 19, footer_gap)
     amounts = cost_title if inline_cost else section('cost', amount_height)
     detail = section('cost', breakdown_height, 2)
     basis = section('cost', 14 if breakdown_height else 0)
@@ -995,9 +1001,13 @@ def detail_layout(quota_count, has_feedback, has_sparkline, *,
     # Wrapped notes and feedback still need their full clearance above the resize handle.
     footer = 14 if note.height or detail.height or feedback.height else 14 - inset
     # 费用栏可见时与它共用一行，收起时单独留出蚁径入口和底部拖动区。
-    ant_footer = Section(feedback.bottom + 2, 0 if cost_title.height else ant_height)
+    ant_gap = footer_gap if cost_inset else 2
+    ant_footer = Section(feedback.bottom + ant_gap, 0 if cost_title.height else ant_height)
     # 底部拖动区高 10，另留 2 像素吸收非整数缩放的取整误差。
     height = ant_footer.bottom + 12 if ant_footer.height else feedback.bottom + footer
+    if ant_footer.height and 'cost' in hidden and scenery_height:
+        # 取消勾选只隐去费用文字。主动拖动收起时则保留紧凑档，仍能拖回费用行。
+        height = max(height, ant_footer.top - cost_inset + scenery_height)
     return DetailLayout(toolbar, fingerprint, turn_heading, speed, timing, trend, context, quota_title,
                         quotas, cost_title, amounts, detail, basis, note, feedback, ant_footer, height)
 
