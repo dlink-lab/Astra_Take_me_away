@@ -13,7 +13,8 @@ from PySide6.QtCore import QRect, Qt, QEvent, QTimer
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QPushButton, QWidget
 
-from global_cosmos import SkyFrame, client_frame, paint_sky
+from global_cosmos import SkyFrame, paint_sky
+from global_view import client_frame
 from native_window import foreground_window, windows_dll
 from sky_atlas import BEIJING, J2000, NAMES, catalog, project, sidereal_angle, sky_axes
 
@@ -256,14 +257,14 @@ class SkyTests(unittest.TestCase):
                 for opening in (True,False):
                     menu=w._build_context_menu()
                     submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
-                    act=next(a for a in submenu.actions() if 'Codex' in a.text() or 'CODEX' in a.text())
+                    act=next(a for a in submenu.actions() if a.text()==w.ui('CODEX 全局视图 · 星空典藏（预览）'))
                     self.assertEqual(act.isChecked(),not opening)
                     act.trigger()
                     self.assertEqual(w.skin,'cosmos' if opening else 'ocean')
                     self.assertEqual(w.preferences_path.read_bytes(),before)
                     menu.deleteLater()
                 w.set_skin('industrial')
-                w.set_global_sky(True)
+                w.set_global_view('cosmos')
                 menu=w._build_context_menu()
                 submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
                 labels=next(a for a in submenu.actions() if a.text()==w.ui('显示星座名称'))
@@ -288,7 +289,7 @@ class SkyTests(unittest.TestCase):
                 self.assertTrue(options['sky_labels'])
                 self.assertEqual(options['sky_location'],[-33.87,151.21])
                 w.set_skin('forest')
-                self.assertIsNone(w.global_sky)
+                self.assertIsNone(w.global_view)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'forest')
             finally:
                 w.close()

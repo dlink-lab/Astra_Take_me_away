@@ -50,6 +50,8 @@ import skin_art
 from skin_scene import motion_allowed
 import skin_cosmos
 import global_cosmos
+from global_ocean import OceanFrame
+from global_view import client_frame
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
@@ -260,7 +262,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._hover_tooltip: str = ''
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
-        self.global_sky = None
+        self.global_view = None
         self.settings_dialog = None
         self.display_dialog = None
         self.guard_dialog = None
@@ -417,8 +419,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _ui_hide(self):
         self._appear_timer.stop()
-        if self.global_sky:
-            self.global_sky.suspend()
+        if self.global_view:
+            self.global_view.suspend()
         if self._watch_dialog and not self._watch_dialog.keep_visible and self._watch_dialog.isVisible():
             self._watch_dialog.hide()
         self._expand_timer.stop()
@@ -854,8 +856,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self.app_active = False
                 self._ui_hide()
                 return
-            if self.global_sky:
-                self._sync_global_sky()
+            if self.global_view:
+                self._sync_global_view()
             if self.composer_strip and self._display_state == 'pill':
                 self.update_composer_dots(self._paint_snapshot['composer'][2])
             allowed = self._sampling_windows()
@@ -878,8 +880,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             if self.skin == 'transparent' and not inline and time.monotonic() - self.color_sample_at >= 1.0:
                 self._sample_panel_background(allowed)
         else:
-            if self.global_sky:
-                self.global_sky.suspend()
+            if self.global_view:
+                self.global_view.suspend()
             self._set_hover(False)
 
     def _sampling_windows(self):
@@ -905,39 +907,46 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.update()
 
     # --- Preference actions ---
-    def _sync_global_sky(self):
-        native = global_cosmos.client_frame(self.host) if self.visible and self.app_active else None
+    def _sync_global_view(self):
+        native = client_frame(self.host) if self.visible and self.app_active else None
         if not native:
-            self.global_sky.suspend()
+            self.global_view.suspend()
             return
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
-        self.global_sky.sync(area, self.host['hwnd'], options.get('cosmos_motion', True),
+        if self.skin == 'ocean':
+            self.global_view.sync(area, self.host['hwnd'], options.get('ocean_motion', True))
+            return
+        self.global_view.sync(area, self.host['hwnd'], options.get('cosmos_motion', True),
                              options.get('sky_location', global_cosmos.BEIJING),
                              options.get('sky_labels', False), self.ui.en)
 
-    def set_global_sky(self, enabled):
-        if self.closed or bool(self.global_sky) == enabled:
+    def set_global_view(self, skin):
+        active = self.skin if self.global_view else None
+        if self.closed or active == skin:
             return
-        if enabled:
-            self.preview_previous_skin = self.skin
-            self.global_sky = global_cosmos.SkyFrame()
-            self.skin = 'cosmos'
+        # 预览之间直接切换时，只保留首次进入前的浮窗主题。
+        if self.global_view:
+            self.global_view.dispose()
+            self.global_view = None
         else:
-            self.global_sky.dispose()
-            self.global_sky = None
+            self.preview_previous_skin = self.skin
+        if skin:
+            self.global_view = OceanFrame() if skin == 'ocean' else global_cosmos.SkyFrame()
+            self.skin = skin
+        else:
             self.skin = self.preview_previous_skin
             self.preview_previous_skin = None
         self.apply_skin()
         self.draw()
-        if enabled:
-            self._sync_global_sky()
+        if self.global_view:
+            self._sync_global_view()
 
     def set_skin(self, skin):
-        if self.global_sky and skin in SKINS:
-            self.global_sky.dispose()
-            self.global_sky = self.preview_previous_skin = None
+        if self.global_view and skin in SKINS:
+            self.global_view.dispose()
+            self.global_view = self.preview_previous_skin = None
         super().set_skin(skin)
 
     def apply_skin(self):
@@ -1500,8 +1509,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                     running=bool(auto.guard_batch), error=auto.guard.error or self.guard_poller.error)
         value['fingerprint'] = latest.snapshot() if latest else dict(
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
-        if self.global_sky:
-            sky = self.global_sky
+        if self.global_view and self.skin == 'ocean':
+            sea = self.global_view
+            value['global_ocean'] = dict(visible=sea.isVisible(), bounds=sea.geometry().getRect(),
+                                         animating=sea.school.isVisible())
+        elif self.global_view:
+            sky = self.global_view
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
                                        animating=sky.meteor.isVisible(), stars=sky.counts[0],
                                        figures=sky.counts[1], chart_time=sky.chart_key[2] if sky.chart_key else None)
@@ -1685,9 +1698,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _stop_services(self, manual):
         if self.closed:
             return
-        if self.global_sky:
-            self.global_sky.dispose()
-            self.global_sky = None
+        if self.global_view:
+            self.global_view.dispose()
+            self.global_view = None
         self.shutdown_background(manual=manual)
         if getattr(self, '_demo_tick_timer', None):
             self._demo_tick_timer.stop()

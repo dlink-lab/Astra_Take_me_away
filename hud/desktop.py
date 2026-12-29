@@ -32,6 +32,7 @@ ROOT = Path(os.environ['LOCALAPPDATA']) / release.APP_ID
 OPEN = release.APP_ID + '-settings'
 STOP = release.APP_ID + '-shutdown'
 PREVIEW = release.APP_ID + '-preview-cosmos'
+OCEAN_PREVIEW = release.APP_ID + '-preview-ocean'
 LAUNCHER = release.APP_ID + '-launcher'
 
 
@@ -121,10 +122,11 @@ def main():
     legacy_handoff(data)
     background = '--background' in sys.argv
     panel = '--panel' in sys.argv
-    preview = '--preview-cosmos' in sys.argv
+    preview = next((name for name in ('cosmos','ocean') if '--preview-'+name in sys.argv), None)
     if ipc.running():
         if not background:
-            ipc.send(PREVIEW if preview else SHOW_PANEL if panel else OPEN, lambda: None)
+            action = {'cosmos': PREVIEW, 'ocean': OCEAN_PREVIEW}.get(preview, SHOW_PANEL if panel else OPEN)
+            ipc.send(action, lambda: None)
         return 0
 
     from PySide6.QtCore import QSettings, QTimer
@@ -153,9 +155,10 @@ def main():
         QTimer.singleShot(0, hud, hud.close)
 
     hud.open_requests.actions.update({OPEN: hud.show_settings, STOP: shutdown,
-                                      PREVIEW: lambda: hud.set_global_sky(True)})
+                                      PREVIEW: lambda: hud.set_global_view('cosmos'),
+                                      OCEAN_PREVIEW: lambda: hud.set_global_view('ocean')})
     if preview:
-        hud.set_global_sky(True)
+        hud.set_global_view(preview)
     elif panel:
         hud.show_centered_panel()
     elif not background:

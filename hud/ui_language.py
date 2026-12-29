@@ -202,6 +202,7 @@ EN = {
     "独立悬浮胶囊": "Floating pill",
     "常驻完整面板": "Full panel",
     "CODEX 全局视图 · 星空典藏（预览）": "Codex global view · Deep Cosmos (preview)",
+    "CODEX 全局视图 · 海洋世界（预览）": "Codex global view · Ocean (preview)",
     "显示星座名称": "Show constellation names",
     "星图观测地…": "Observing location…",
     "星图观测地": "Observing location",

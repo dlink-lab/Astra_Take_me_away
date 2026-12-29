@@ -1309,8 +1309,8 @@ class DialogActions:
     def _sky_names(self, checked):
         self.display_options['sky_labels'] = checked
         self.save_preferences()
-        if self.global_sky:
-            self._sync_global_sky()
+        if self.global_view:
+            self._sync_global_view()
 
     def _sky_location(self):
         theme = self._active_theme()
@@ -1361,8 +1361,8 @@ class DialogActions:
         if dialog.exec() == QDialog.Accepted and not self.closed:
             self.display_options['sky_location'] = [box.value() for box in boxes]
             self.save_preferences()
-            if self.global_sky:
-                self._sync_global_sky()
+            if self.global_view:
+                self._sync_global_view()
         dialog.deleteLater()
 
     def _build_context_menu(self):
@@ -1413,11 +1413,13 @@ class DialogActions:
             view_sub.addAction(act)
         view_sub.addSeparator()
         if os.name == 'nt' and not self._demo_mode:
-            sky = view_sub.addAction('CODEX 全局视图 · 星空典藏（预览）')
-            sky.setCheckable(True)
-            sky.setChecked(self.global_sky is not None)
-            sky.triggered.connect(self.set_global_sky)
-            if self.global_sky:
+            for skin, label in (('cosmos','CODEX 全局视图 · 星空典藏（预览）'),
+                                ('ocean','CODEX 全局视图 · 海洋世界（预览）')):
+                preview = view_sub.addAction(label)
+                preview.setCheckable(True)
+                preview.setChecked(self.global_view is not None and self.skin == skin)
+                preview.triggered.connect(lambda checked, key=skin: self.set_global_view(key if checked else None))
+            if self.global_view and self.skin == 'cosmos':
                 names = view_sub.addAction('显示星座名称')
                 names.setCheckable(True)
                 names.setChecked(self.display_options.get('sky_labels', False))
