@@ -81,6 +81,22 @@ class SkyTests(unittest.TestCase):
                                 (native['width']//2,native['height']//2),
                                 (native['width']//2,native['height']*4//5)):
                         self.assertEqual(user.WindowFromPoint(wintypes.POINT(native['x']+x,native['y']+y)),hwnd)
+                sky.meteor.next_at = 0
+                sky.sync(area, hwnd, {}, True)
+                self.app.processEvents()
+                meteor = sky.meteor
+                self.assertTrue(meteor.isVisible())
+                self.assertTrue(area.contains(meteor.geometry()))
+                self.assertLess(meteor.geometry().bottom(), area.top()+area.height()*.70)
+                self.assertEqual(previous, foreground_window())
+                meteor.timeline.setCurrentTime(525)
+                frame = meteor.grab().toImage().convertToFormat(QImage.Format_ARGB32)
+                self.assertGreater(max(bytes(frame.constBits())[3::4]), 100)
+                sky.sync(area, hwnd, {}, False)
+                self.assertFalse(meteor.isVisible())
+                self.assertEqual(meteor.timeline.state(), meteor.timeline.State.NotRunning)
+                sky.sync(area, hwnd, {}, True)
+                self.assertFalse(meteor.isVisible())
                 sky.sync(area, hwnd, {}, False)
                 self.assertFalse(sky.flight.isVisible())
                 self.assertFalse(sky.flight.timer.isActive())

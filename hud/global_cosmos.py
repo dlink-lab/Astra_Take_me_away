@@ -7,7 +7,7 @@ import os
 from random import Random
 import time
 
-from PySide6.QtCore import QPointF as P, QRectF, QRect, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPointF as P, QRectF, QRect, Qt, QTimeLine, QTimer
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
@@ -109,23 +109,23 @@ def horizon(p, w, h):
 def _nebula():
     # 先在小画布上混合冷暖云气和尘带，合成时统一压低透明度，避免重叠处遮住文字。
     cloud = QImage(640, 384, QImage.Format_ARGB32_Premultiplied)
-    cloud.fill(QColor('#020b62'))
+    cloud.fill(QColor('#01030b'))
     rng = Random(914)
     with QPainter(cloud) as q:
-        glow(q, P(78,65), 242, '#392998', 222)
-        glow(q, P(495,360), 246, '#0066b1', 167)
+        glow(q, P(78,65), 242, '#180e4d', 170)
+        glow(q, P(495,360), 246, '#002659', 140)
         for radius, count in ((108, 42), (42, 108), (14, 280)):
             for _ in range(count):
                 x = rng.uniform(-32, 672)
                 axis = 331 - .43*x + 20*math.sin(x*.023)
                 offset = rng.gauss(0, radius*.32 + 19)
-                color = '#239fff' if offset < 0 else '#963bff'
+                color = '#0844a0' if offset < 0 else '#501787'
                 if abs(offset) < 10:
-                    color = '#071353'
+                    color = '#01030b'
                 glow(q, P(x,axis+offset), radius*rng.uniform(.4,1.2), color, 122)
         # 把透明度直接烘进纹理。向下渐淡，给输入框的灰色提示字留出对比度。
         fade = QLinearGradient(0,cloud.height()*.66,0,cloud.height()*.81)
-        fade.setColorAt(0, QColor(0,0,0,19))
+        fade.setColorAt(0, QColor(0,0,0,25))
         fade.setColorAt(1, QColor(0,0,0,6))
         q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
         q.fillRect(cloud.rect(), fade)
@@ -139,7 +139,7 @@ def _starlight():
     stars.fill(Qt.transparent)
     rng = Random(909)
     # 每个 12px 网格最多一颗星，错开位置，限制星点叠加后的亮度。
-    groups = ((1060,.54,32), (450,.81,40), (120,1.10,45))
+    groups = ((1060,.54,32), (450,.81,40), (120,1.10,41))
     columns = stars.width()//12
     cells = rng.sample(range(columns*(stars.height()//12)), sum(n for n, _, _ in groups) + 40)
 
@@ -155,7 +155,7 @@ def _starlight():
         while cells:
             point = position()
             glow(q, point, 7, '#69aeff', 10)
-            star(q, point, 3.2, tint('#c5eaff', 36))
+            star(q, point, 3.2, tint('#c5eaff', 33))
     return stars
 
 
@@ -178,8 +178,8 @@ def paint_sky(p, w, h):
     p.restore()
     for x, y, dx, dy in ((0,0,side,0), (w,0,-side,0), (0,0,0,cap)):
         wash = QLinearGradient(x,y,x+dx,y+dy)
-        for f, color, strength in ((0,'#06122c',58),(.15,'#102351',22),
-                                   (.54,'#203366',9),(1,'#182c5a',0)):
+        for f, color, strength in ((0,'#01030a',58),(.15,'#051026',22),
+                                   (.54,'#0a1a37',9),(1,'#10204a',0)):
             wash.setColorAt(f,tint(color,strength))
         p.fillRect(QRectF(min(x,x+dx),min(y,y+dy),abs(dx) or w,abs(dy) or h),wash)
     # 两侧星座来自浮窗同一份星图，亮星与辅线有意分开绘制。
@@ -242,6 +242,26 @@ def paint_flight(p, width, phase, active):
         beam.setColorAt(1,tint('#f0ffff',alpha))
         p.strokePath(path,QPen(beam,size,Qt.SolidLine,Qt.RoundCap))
     comet_head(p,head,ink,P(1,0))
+    p.restore()
+
+
+def paint_meteor(p, w, h, phase):
+    # 流星逐渐拉长，末段收尾淡出。亮度集中在细芯，避免留下整条白线。
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setOpacity(min(1., phase*6, (1-phase)*3.5))
+    start, end = P(w-12,12), P(12,h-12)
+    head = start + (end-start)*phase
+    tail = start + (end-start)*max(0., phase-.55)
+    beam = QLinearGradient(tail,head)
+    beam.setColorAt(0,tint('#476df4',0))
+    beam.setColorAt(.65,tint('#88bfff',60))
+    beam.setColorAt(1,tint('#e3f8ff',162))
+    p.setPen(QPen(beam,1.1))
+    p.drawLine(tail,head)
+    glow(p, head, 11, '#719fff', 56)
+    star(p, head, 3.6, tint('#d9f4ff',168))
+    disk(p, head, 1.2, tint('#ffffff',190))
     p.restore()
 
 
@@ -312,18 +332,59 @@ class _Flight(_Decoration):
             paint_flight(p,self.width(),self.phase,self.active)
 
 
+class _Meteor(_Decoration):
+    """Short diagonal pass, scheduled by the existing host sync while idle."""
+    def __init__(self):
+        super().__init__()
+        self.timeline = QTimeLine(1050, self)
+        self.timeline.setEasingCurve(QEasingCurve.Linear)
+        self.timeline.valueChanged.connect(lambda _: self.update())
+        self.timeline.finished.connect(self.hide)
+        self.next_at = time.monotonic() + 1.5
+        self.lane = 0
+
+    def stop(self):
+        self.timeline.stop()
+        self.hide()
+
+    def sync(self, frame):
+        # 从上方或两侧划过，避开输入区。两次划过之间没有流星动画计时器。
+        lanes = ((.74,.08), (.96,.32), (.26,.11), (.89,.05))
+        now = time.monotonic()
+        if not self.isVisible():
+            if now < self.next_at:
+                return
+            self.next_at = now + 15
+            self.lane = (self.lane+1) % len(lanes)
+            self.timeline.start()
+        rect = frame.geometry()
+        x, y = lanes[self.lane]
+        w = min(316, round(rect.width()*.28))
+        h = min(round(w*.47), rect.height()//4)
+        area = QRect(rect.x()+round((rect.width()-w)*x), rect.y()+round(rect.height()*y), w, h)
+        below = frame.flight if frame.flight.isVisible() else frame
+        self.follow(area, int(below.winId()))
+
+    def paintEvent(self, event):
+        with QPainter(self) as p:
+            paint_meteor(p,self.width(),self.height(),self.timeline.currentValue())
+
+
 class SkyFrame(_Decoration):
     def __init__(self):
         super().__init__()
         self.flight = _Flight()
+        self.meteor = _Meteor()
 
     def suspend(self):
         self.flight.stop()
+        self.meteor.stop()
         self.hide()
 
     def dispose(self):
         self.suspend()
         self.flight.deleteLater()
+        self.meteor.deleteLater()
         self.deleteLater()
 
     def sync(self, bounds, host, turn, motion):
@@ -334,8 +395,10 @@ class SkyFrame(_Decoration):
         if motion and motion_allowed():
             generating = bool(turn.get('active') and not turn.get('first_wait') and not turn.get('tool_active'))
             self.flight.sync(self, generating, max(0, turn.get('speed_numeric') or 0))
+            self.meteor.sync(self)
         else:
             self.flight.stop()
+            self.meteor.stop()
 
     def paintEvent(self, event):
         with QPainter(self) as p:

@@ -1501,7 +1501,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.global_sky:
             sky = self.global_sky
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
-                                       animating=sky.flight.timer.isActive())
+                                       animating=sky.flight.timer.isActive() or sky.meteor.isVisible())
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。
         for name, surface in (('hud', self), ('model_panel', self._watch_dialog)):
             if not surface or not surface.isVisible() or surface.isMinimized():
