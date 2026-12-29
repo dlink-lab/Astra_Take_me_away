@@ -1365,6 +1365,10 @@ class DialogActions:
                 self._sync_global_view()
         dialog.deleteLater()
 
+    def _open_codex_settings(self):
+        if not QDesktopServices.openUrl(QUrl('codex://settings')):
+            self._theme_message('请在 Codex 设置 → 外观中切换深浅色。')
+
     def _build_context_menu(self):
         theme = self._active_theme()
         border_c = QColor(theme['border'])
@@ -1419,6 +1423,12 @@ class DialogActions:
                 preview.setCheckable(True)
                 preview.setChecked(self.global_view is not None and self.skin == skin)
                 preview.triggered.connect(lambda checked, key=skin: self.set_global_view(key if checked else None))
+            link = view_sub.addAction('联动 Codex 深浅色')
+            link.setCheckable(True)
+            link.setChecked(self.display_options.get('sync_codex_theme', False))
+            link.triggered.connect(self.set_theme_link)
+            if self.global_view:
+                view_sub.addAction('打开 Codex 设置…').triggered.connect(self._open_codex_settings)
             if self.global_view and self.skin == 'cosmos':
                 names = view_sub.addAction('显示星座名称')
                 names.setCheckable(True)

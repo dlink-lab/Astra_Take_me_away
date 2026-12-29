@@ -2,11 +2,56 @@
 import ctypes
 from ctypes import wintypes
 import os
+import re
+import tomllib
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QIODevice, QSaveFile, Qt
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
+
+
+def set_desktop_theme(path, mode):
+    """Change only the desktop mode, leaving both palettes and all other settings intact."""
+    raw = path.read_bytes()
+    text = raw.decode('utf-8-sig')
+    config = tomllib.loads(text)
+    desktop = config.setdefault('desktop', {})
+    if not isinstance(desktop, dict) or mode not in ('light', 'dark'):
+        raise ValueError('Invalid desktop theme')
+    if desktop.get('appearanceTheme') == mode:
+        return
+
+    # 保留用户注释、换行和缩进。非常规 TOML 写法若无法安全定位，交给原生设置处理。
+    header = re.search(r'(?m)^[ \t]*\[desktop\][ \t]*(?:#[^\r\n]*)?(?=\r?$)', text)
+    newline = '\r\n' if '\r\n' in text else '\n'
+    if 'appearanceTheme' in desktop:
+        field = re.compile(r"""(?m)^[ \t]*appearanceTheme[ \t]*=[ \t]*(["'])([^"'\r\n]*)\1""")
+        match = field.search(text, header.end()) if header else None
+        if not match:
+            raise ValueError('Cannot isolate desktop theme')
+        updated = text[:match.start(2)] + mode + text[match.end(2):]
+    else:
+        key = f'appearanceTheme = "{mode}"'
+        if header:
+            end = header.end()
+            updated = text[:end] + newline + key + text[end:]
+        else:
+            updated = text + newline + '[desktop]' + newline + key + newline
+    desktop['appearanceTheme'] = mode
+    if tomllib.loads(updated) != config:
+        raise ValueError('Unrelated configuration change')
+
+    # 写入同目录临时文件，再次检查并发修改后才提交。保留原文件的 BOM。
+    data = updated.encode('utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8')
+    target = QSaveFile(str(path))
+    if not target.open(QIODevice.WriteOnly):
+        raise OSError(target.errorString())
+    if target.write(data) != len(data) or path.read_bytes() != raw:
+        target.cancelWriting()
+        raise OSError('Cannot safely update configuration')
+    if not target.commit():
+        raise OSError(target.errorString())
 
 
 def client_frame(host):

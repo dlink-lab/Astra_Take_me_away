@@ -51,7 +51,7 @@ from skin_scene import motion_allowed
 import skin_cosmos
 import global_cosmos
 from global_ocean import OceanFrame
-from global_view import client_frame
+from global_view import client_frame, set_desktop_theme
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
@@ -263,6 +263,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
         self.global_view = None
+        self._theme_check_at = None
+        self._theme_hint = _TooltipBubble()
+        self._theme_hint_timer = QTimer(self)
+        self._theme_hint_timer.setSingleShot(True)
+        self._theme_hint_timer.timeout.connect(self._theme_hint.hide)
         self.settings_dialog = None
         self.display_dialog = None
         self.guard_dialog = None
@@ -419,6 +424,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _ui_hide(self):
         self._appear_timer.stop()
+        self._theme_hint.hide()
         if self.global_view:
             self.global_view.suspend()
         if self._watch_dialog and not self._watch_dialog.keep_visible and self._watch_dialog.isVisible():
@@ -907,11 +913,53 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.update()
 
     # --- Preference actions ---
+    def _theme_message(self, message):
+        # 独立于悬停提示和标题，收起到输入栏时也能看到切换结果。
+        self._theme_hint.show_tip(self.ui(message), self.geometry().center(), self._active_theme())
+        self._theme_hint_timer.start(9000)
+
+    def _link_desktop_theme(self):
+        self._theme_hint.hide()
+        self._theme_check_at = None
+        if not self.global_view or self._demo_mode or not self.display_options.get('sync_codex_theme'):
+            return
+        mode = 'dark' if self.skin == 'cosmos' else 'light'
+        try:
+            set_desktop_theme(self.meter.home/'config.toml', mode)
+        except (OSError, ValueError):
+            self._theme_message('未能写入主题。请在 Codex 设置 → 外观中手动切换深浅色。')
+            return
+        self._theme_check_at = time.monotonic()+1.2
+
+    def _check_desktop_theme(self, native):
+        # 每次切换只在宿主可见时抽样一次，不保存图像，不持续轮询颜色。
+        self._theme_check_at = None
+        points = [(native['x']+int(native['width']*x), native['y']+int(native['height']*y))
+                  for x,y in ((.28,.32),(.46,.59),(.68,.38),(.72,.61),(.34,.70))]
+        bg = background_color(self.desktop_colors.sample(points, {self.host['hwnd']}))
+        dark = self.skin == 'cosmos'
+        if bg and (QColor(bg).lightness() < 128) == dark:
+            return
+        if dark:
+            self._theme_message('若背景仍浅，请在 Codex 设置 → 外观中选「深色」，或完全退出并重开 Codex。')
+        else:
+            self._theme_message('若背景仍深，请在 Codex 设置 → 外观中选「浅色」，或完全退出并重开 Codex。')
+
+    def set_theme_link(self, enabled):
+        self.display_options['sync_codex_theme'] = enabled
+        if not self.save_preferences():
+            self.display_options['sync_codex_theme'] = not enabled
+            self._theme_message('保存失败，设置未更改')
+            return
+        self._link_desktop_theme()
+
     def _sync_global_view(self):
         native = client_frame(self.host) if self.visible and self.app_active else None
         if not native:
             self.global_view.suspend()
             return
+        if self._theme_check_at is not None and time.monotonic() >= self._theme_check_at:
+            self._check_desktop_theme(native)
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
@@ -940,6 +988,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.preview_previous_skin = None
         self.apply_skin()
         self.draw()
+        self._link_desktop_theme()
         if self.global_view:
             self._sync_global_view()
 
@@ -947,6 +996,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.global_view and skin in SKINS:
             self.global_view.dispose()
             self.global_view = self.preview_previous_skin = None
+            self._theme_hint.hide()
+            self._theme_check_at = None
         super().set_skin(skin)
 
     def apply_skin(self):
@@ -1717,6 +1768,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         ):
             t.stop()
         self._tooltip.close()
+        self._theme_hint_timer.stop()
+        self._theme_hint.close()
         if self.settings_dialog:
             self.settings_dialog.close()
         if self.display_dialog:
