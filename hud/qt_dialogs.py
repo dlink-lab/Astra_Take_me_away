@@ -507,8 +507,8 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.body.addWidget(title)
         if not restore:
             self.add_colors()
-        note = QLabel('将恢复备份的明暗模式和配色，覆盖这些项目后来的修改。' if restore else
-                      '将备份原配色，切换 Codex 明暗模式、背景、文字和强调色，并关闭窗口透明效果。')
+        note = QLabel('将恢复备份中的明暗模式、配色和已记录的对比度，覆盖这些项目后来的修改。' if restore else
+                      '将备份原配色和对比度，应用推荐配色与明暗模式，关闭窗口透明效果。保留无障碍设置。')
         note.setWordWrap(True)
         self.body.addWidget(note)
         warning = QLabel('请先保存工作。将向 Codex 发送 Ctrl+Q 退出，可能中断任务。')
@@ -544,6 +544,7 @@ class ScenePaletteDialog(_ScrollableSettings):
 
     def add_colors(self):
         self.background = QLabel()
+        self.background.setWordWrap(True)
         self.body.addWidget(self.background)
         self.update_background(self.hud._scene_color)
 
@@ -561,6 +562,7 @@ class ScenePaletteDialog(_ScrollableSettings):
             column.addWidget(button)
             samples.addLayout(column, 1)
         self.body.addLayout(samples)
+        self.body.addWidget(QLabel(self.ui('推荐主题对比度') + '   ' + str(PALETTES[self.skin]['contrast'])))
 
     def add_manual_options(self):
         self.mute = ThemeCheckBox('此场景不再提示')
@@ -582,10 +584,8 @@ class ScenePaletteDialog(_ScrollableSettings):
     def update_background(self, color):
         if self.skin is None:
             return
-        state = '已匹配' if self.hud._scene_matched() else '等待深色背景' if self.skin=='cosmos' else '等待浅色背景'
-        if self.skin == 'cosmos' and self.hud._scene_style == 'gray':
-            state = '可切换至近黑色'
-        self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—')+'   ·   '+self.ui(state))
+        self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—')+
+                                '   ·   '+self.ui(self.hud._scene_status()))
 
     def copy(self, value):
         QApplication.clipboard().setText(value)
@@ -1562,9 +1562,7 @@ class DialogActions:
                 option.triggered.connect(lambda checked=False, scene=key: self.set_global_view(scene, interactive=True))
             if self.global_view:
                 scenes.addSeparator()
-                if self._scene_style and not self._scene_ready():
-                    status = '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
-                    scenes.addAction(status).setEnabled(False)
+                scenes.addAction(self._scene_status()).setEnabled(False)
                 scenes.addAction('全局主题配色…').triggered.connect(self._show_scene_palette)
             if (self.meter.data / BACKUP).is_file():
                 scenes.addAction('恢复原配色…').triggered.connect(lambda: self._show_scene_palette(restore=True))

@@ -119,8 +119,13 @@ class OceanTests(unittest.TestCase):
                     self.assertEqual(user.GetWindow(int(sea.winId()),3),int(sea.school.winId()))
                     start = sea.school.geometry()
                     with patch('global_ocean.render_ocean',wraps=render_ocean) as redraw:
-                        sea.school.timeline.setCurrentTime(sea.school.timeline.duration()//2)
+                        # 防止已排队的计时事件在 processEvents 中把手动定位的中间帧重置到开头。
+                        timeline = sea.school.timeline
+                        self.assertEqual(timeline.state(),timeline.State.Running)
+                        timeline.setPaused(True)
+                        timeline.setCurrentTime(timeline.duration()//2)
                         self.app.processEvents()
+                        self.assertEqual(timeline.currentTime(),timeline.duration()//2)
                         self.assertNotEqual(sea.school.geometry(),start)
                         self.assertTrue(area.contains(sea.school.geometry()))
                         redraw.assert_not_called()

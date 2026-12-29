@@ -51,7 +51,7 @@ from skin_scene import motion_allowed
 import skin_cosmos
 import global_cosmos
 from global_ocean import OceanFrame
-from global_view import client_frame, sample_surface, surface_style
+from global_view import client_frame, sample_surface, surface_matches, surface_style
 from scene_restart import SceneRestart
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
@@ -963,7 +963,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                     return
                 if self._scene_matched():
                     self._theme_hint.hide()
-                    self._scene_hints.discard(self.global_theme)
                 elif self.global_theme not in self._scene_hints:
                     self._scene_hints.add(self.global_theme)
                     if self.global_theme not in self.display_options.get('hidden_scene_tips', []):
@@ -982,13 +981,22 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return self.global_theme == 'ocean' and self._scene_style == 'light'
 
     def _scene_matched(self):
-        return self._scene_ready() and self._scene_style != 'gray'
+        return self._scene_ready() and surface_matches(self.global_theme, self._scene_color)
+
+    def _scene_status(self):
+        if not self._scene_color:
+            return '正在检测底色'
+        if self._scene_ready():
+            return '已匹配' if self._scene_matched() else '已显示，配色有差异'
+        return '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
 
     def _scene_guidance(self):
         if self.global_theme == 'cosmos':
-            if self._scene_style == 'gray':
+            if self._scene_ready():
                 return '星空已开启。在「Codex 全局主题 → 全局主题配色」可应用近黑色背景。'
             return '星空需要深色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。'
+        if self._scene_ready():
+            return '海洋已开启。在「Codex 全局主题 → 全局主题配色」可应用浅海蓝背景。'
         return '海洋需要浅色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。'
 
     def _sync_global_view(self):

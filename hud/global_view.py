@@ -13,8 +13,8 @@ from transparent import background_color, rgb
 
 # 手动导入与用户确认的本机切换共用同一套色值。
 PALETTES = {
-    'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF'),
-    'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C'),
+    'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF', contrast=60),
+    'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C', contrast=45),
 }
 
 
@@ -22,7 +22,7 @@ def theme_code(skin):
     colors = PALETTES[skin].copy()
     variant = colors.pop('variant')
     dark = variant == 'dark'
-    colors.update(accentSource='custom', contrast=60 if dark else 45, opaqueWindows=True,
+    colors.update(accentSource='custom', opaqueWindows=True,
                   fonts=dict(code=None, ui=None),
                   semanticColors=dict(diffAdded='#40C977', diffRemoved='#FA423E', skill='#AD7BF9')
                   if dark else dict(diffAdded='#008651', diffRemoved='#BA2623', skill='#7240BD'))
@@ -36,6 +36,17 @@ def sample_surface(desktop, hwnd, bounds):
     points = [(x+int(w*u), y+int(h*v)) for u,v in
               ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
     return background_color(desktop.sample(points, {hwnd}, require_foreground=False))
+
+
+def surface_matches(scene, color):
+    """Compare the sampled background with the preset, including the scene's own tint."""
+    if not color or scene not in PALETTES:
+        return False
+    r,g,b = (sample-target for sample,target in zip(rgb(color), rgb(PALETTES[scene]['surface'])))
+    if scene == 'ocean':
+        # 浅海水光叠加后，推荐底色的红通道实测下降约 14–15，白底则会偏高。
+        return -20 <= r <= 10 and abs(g) <= 10 and abs(b) <= 10
+    return max(abs(r),abs(g),abs(b)) <= 8
 
 
 def surface_style(color, previous=None):

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QPushButton
 
 from global_cosmos import paint_sky
 from global_ocean import render_ocean
-from global_view import PALETTES, surface_style, theme_code
+from global_view import PALETTES, sample_surface, surface_matches, surface_style, theme_code
 from hud_model import display_options
 from hud_qt import QtHUDWindow
 from skins import read_preferences
@@ -56,6 +57,24 @@ class SceneAdaptationTests(unittest.TestCase):
             self.assertEqual(surface_style(color), expected)
         self.assertEqual(surface_style('#919191','light'), 'light')
         self.assertEqual(surface_style('#989898','mid'), 'mid')
+
+    def test_recommended_colors_match_before_and_after_real_scene_compositing(self):
+        for width,height in ((480,320),(1920,1032)):
+            for scene,wrong in (('cosmos',('#101010','#000036')),('ocean',('#FFFFFF','#F6F6F6','#E6E6E6'))):
+                for color in (PALETTES[scene]['surface'], *wrong):
+                    with self.subTest(width=width,scene=scene,color=color):
+                        image = QImage(width,height,QImage.Format_RGB32)
+                        image.fill(QColor(color))
+                        self.assertEqual(surface_matches(scene,color),color not in wrong)
+                        with QPainter(image) as p:
+                            if scene == 'cosmos':
+                                paint_sky(p,width,height,timestamp=1798563975,style=surface_style(color))
+                            else:
+                                p.drawImage(0,0,render_ocean(width,height))
+                        desktop = SimpleNamespace(sample=lambda points,*a,**kw:
+                                                  [image.pixelColor(x,y).name() for x,y in points])
+                        measured = sample_surface(desktop,1,dict(x=0,y=0,width=width,height=height))
+                        self.assertEqual(surface_matches(scene,measured),color not in wrong,measured)
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
     def test_wrong_colour_waits_then_starts_without_reselecting(self):

@@ -19,7 +19,8 @@ APP_ID = 'OpenAI.Codex_2p2nqsd0c76g0!App'
 LAUNCH_TARGET = 'shell:AppsFolder\\' + APP_ID
 BACKUP = 'codex-theme-backup.json'
 MODE = 'appearanceTheme'
-FIELDS = ('surface', 'ink', 'accent', 'accentSource', 'opaqueWindows')
+LEGACY_FIELDS = ('surface', 'ink', 'accent', 'accentSource', 'opaqueWindows')
+FIELDS = (*LEGACY_FIELDS, 'contrast')
 TABLES = ('appearanceDarkChromeTheme', 'appearanceLightChromeTheme')
 
 
@@ -30,9 +31,14 @@ def _check_fields(values):
         if key == MODE:
             if value is not None and not isinstance(value, str):
                 raise ValueError
-        elif key in TABLES and isinstance(value, dict) and set(value) == set(FIELDS):
+        elif key in TABLES and isinstance(value, dict) and set(value) in (set(LEGACY_FIELDS), set(FIELDS)):
             for name, color in value.items():
-                if color is not None and not isinstance(color, bool if name == 'opaqueWindows' else str):
+                if color is None:
+                    continue
+                if name == 'contrast':
+                    if type(color) is not int or not 0 <= color <= 100:
+                        raise ValueError
+                elif not isinstance(color, bool if name == 'opaqueWindows' else str):
                     raise ValueError
         else:
             raise ValueError
@@ -51,7 +57,7 @@ def _replace_table(lines, name, values, newline):
         start = len(lines)
     end = next((i for i in range(start, len(lines)) if lines[i].lstrip().startswith('[')), len(lines))
     for key, value in values.items():
-        pattern = re.compile(r'([ \t]*' + key + r"""[ \t]*=[ \t]*)(?:"(?:[^"\\]|\\.)*"|'[^']*'|true|false)([ \t]*(?:#[^\r\n]*)?\r?\n?)""")
+        pattern = re.compile(r'([ \t]*' + key + r"""[ \t]*=[ \t]*)(?:"(?:[^"\\]|\\.)*"|'[^']*'|true|false|[0-9]+)([ \t]*(?:#[^\r\n]*)?\r?\n?)""")
         for i in range(start, end):
             match = pattern.fullmatch(lines[i])
             if match:
@@ -123,7 +129,10 @@ class PaletteChange:
         if not isinstance(before, dict):
             raise ValueError
         self.saved.setdefault(MODE, desktop.get(MODE))
-        self.saved.setdefault(name, {key: before.get(key) for key in FIELDS})
+        # beta.6 没有备份对比度。只在第一次实际应用该主题时补记，不改另一套备份。
+        saved = self.saved.setdefault(name, {})
+        for key in FIELDS:
+            saved.setdefault(key, before.get(key))
         _check_fields(self.saved)
         colors.update(accentSource='custom', opaqueWindows=True)
         return _render(raw, document, {MODE: mode, name: colors})

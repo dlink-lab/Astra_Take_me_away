@@ -1,6 +1,7 @@
 """The real Codex process and user settings are never touched in these tests."""
 from concurrent.futures import Future
 import ctypes
+import json
 import os
 from pathlib import Path
 import sys
@@ -42,14 +43,44 @@ class PaletteTests(unittest.TestCase):
             raw = self.config.read_bytes()
             desktop = tomllib.loads(raw.decode('utf-8-sig'))['desktop']
             self.assertEqual(desktop['appearanceTheme'],mode)
-            self.assertEqual(desktop['appearance'+mode.title()+'ChromeTheme']['surface'],surface)
+            palette = desktop['appearance'+mode.title()+'ChromeTheme']
+            self.assertEqual(palette['surface'],surface)
+            self.assertEqual(palette['contrast'],60 if mode=='dark' else 45)
+            self.assertIs(palette['opaqueWindows'],True)
             self.assertNotIn(b'private',self.backup.read_bytes())
-            self.assertNotIn(b'contrast',self.backup.read_bytes())
+            self.assertEqual(json.loads(self.backup.read_bytes())['appearanceDarkChromeTheme']['contrast'],53)
         restore = self.change(None)
-        self.config.write_bytes(raw.replace(b'53',b'61'))
+        self.config.write_bytes(raw.replace(b'private',b'edited'))
         restore.commit()
-        self.assertEqual(self.config.read_bytes(),SOURCE.replace(b'53',b'61'))
+        self.assertEqual(self.config.read_bytes(),SOURCE.replace(b'private',b'edited'))
         self.assertFalse(self.backup.exists())
+
+    def test_legacy_backup_does_not_reset_contrast_until_that_palette_is_applied(self):
+        old = dict(surface='#123456',ink=None,accent=None,accentSource=None,opaqueWindows=False)
+        saved = dict(appearanceTheme='system',appearanceDarkChromeTheme=old,
+                     appearanceLightChromeTheme=dict(old,surface=None,ink='#008899',opaqueWindows=None))
+        original = SOURCE.replace(b'contrast = 53',b'contrast = 53 # dark').replace(
+            b'ink =',b'contrast = 71 # light\r\nink =').replace(
+            b'[desktop]',b'[desktop]\r\naccessibilityHighContrast = true')
+        for apply in (False,True):
+            self.config.write_bytes(original.replace(b'#123456',b'#000003'))
+            self.backup.write_text(json.dumps(saved),'utf8')
+            if apply:
+                self.change('ocean').commit()
+                after = json.loads(self.backup.read_bytes())
+                self.assertEqual(after['appearanceDarkChromeTheme'],old)
+                self.assertEqual(after['appearanceLightChromeTheme']['contrast'],71)
+                self.assertIn(b'contrast = 45 # light',self.config.read_bytes())
+                self.assertIn(b'accessibilityHighContrast = true',self.config.read_bytes())
+            self.change(None).commit()
+            self.assertEqual(self.config.read_bytes(),original)
+
+    def test_bad_contrast_rejected_before_exit(self):
+        for value in (b'true',b'"60"',b'-1',b'101'):
+            self.config.write_bytes(SOURCE.replace(b'53',value))
+            with self.assertRaises(ValueError):
+                self.change('cosmos')
+            self.assertFalse(self.backup.exists())
 
     def test_new_sections_and_missing_mode_are_reversible(self):
         self.config.write_bytes(b'example = 1')
@@ -232,6 +263,28 @@ class RestartTests(unittest.TestCase):
         self.assertIsNone(self.w.palette_dialog)
         self.proc.request_exit.assert_not_called()
         self.assertFalse(self.backup.exists())
+        self.assertEqual(self.config.read_bytes(),SOURCE)
+
+    def test_visible_scenes_distinguish_wrong_tint_from_matching_surface(self):
+        for scene,wrong,correct,painted,opposite in (
+                ('cosmos','#0C0C0C','#000003','#010105','#FFFFFF'),
+                ('ocean','#FFFFFF','#D5F7FC','#C7F2F9','#000003')):
+            self.w.set_global_view(scene,interactive=True)
+            self.sample(wrong)
+            self.assertTrue(self.w._scene_ready())
+            self.assertFalse(self.w._scene_matched())
+            dialog = self.w.palette_dialog
+            self.assertTrue(dialog.isVisible())
+            self.assertIn(self.w.ui('已显示，配色有差异'),dialog.background.text())
+            for color in (correct,painted):
+                self.sample(color)
+                self.assertTrue(self.w._scene_matched())
+                self.assertIn(self.w.ui('已匹配'),dialog.background.text())
+            self.sample(opposite)
+            self.assertFalse(self.w._scene_ready())
+            self.assertIn(self.w.ui('等待深色背景' if scene=='cosmos' else '等待浅色背景'),dialog.background.text())
+            self.click('稍后')
+        self.proc.request_exit.assert_not_called()
         self.assertEqual(self.config.read_bytes(),SOURCE)
 
     def test_apply_only_after_exit_then_restore_even_when_off(self):
