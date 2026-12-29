@@ -58,6 +58,7 @@ import skin_ocean as ocean
 import skin_cosmos as cosmos
 from sky_atlas import BEIJING
 from global_view import PALETTES, theme_code
+from scene_restart import BACKUP
 import skin_forest as forest
 import skin_industrial as steam
 import release
@@ -489,23 +490,62 @@ class _ScrollableSettings(QDialog):
 class ScenePaletteDialog(_ScrollableSettings):
     """Optional, user-initiated native appearance handoff for the current scene."""
 
-    def __init__(self, hud):
-        super().__init__(hud, 418, 18, 12)
-        self.skin = hud.global_theme
+    def __init__(self, hud, restore=False):
+        super().__init__(hud, 468 if hud.ui.en else 418, 18, 12)
+        self.skin = None if restore else hud.global_theme
         t = hud._active_theme()
-        self.setWindowTitle('全局主题配色')
+        self.setWindowTitle('恢复原配色' if restore else '全局主题配色')
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']};{dialog_edge(t)}}}
             QLabel {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
             QLabel#title {{font-size:16px;font-weight:600;color:{t['fg']}}}
             QLabel#status {{color:{t['accent']}}}
         """ + control_styles(t))
-        title = QLabel('星空典藏 · 推荐深色' if self.skin=='cosmos' else '海洋世界 · 推荐浅色')
+        title = QLabel('恢复 Codex 原配色' if restore else
+                       '星空典藏 · 推荐深色' if self.skin=='cosmos' else '海洋世界 · 推荐浅色')
         title.setObjectName('title')
         self.body.addWidget(title)
+        if not restore:
+            self.add_colors()
+        note = QLabel('将恢复备份的明暗模式和配色，覆盖这些项目后来的修改。' if restore else
+                      '将备份原配色，切换 Codex 明暗模式、背景、文字和强调色，并关闭窗口透明效果。')
+        note.setWordWrap(True)
+        self.body.addWidget(note)
+        warning = QLabel('请先保存工作。重启可能中断正在进行的任务。')
+        warning.setObjectName('status')
+        warning.setWordWrap(True)
+        self.body.addWidget(warning)
+        self.status = QLabel()
+        self.status.setProperty('collapseEmpty', True)
+        self.status.hide()
+        self.status.setWordWrap(True)
+        self.status.setObjectName('status')
+        self.body.addWidget(self.status)
+        if not restore:
+            self.add_manual_options()
+        later = QPushButton('稍后')
+        later.clicked.connect(self.reject)
+        later.setDefault(True)
+        self.footer.addWidget(later)
+        self.footer.addStretch()
+        apply = QPushButton('恢复原配色并重启 Codex' if restore else '应用配色并重启 Codex')
+        apply.setObjectName('done')
+        apply.setAutoDefault(False)
+        apply.clicked.connect(self.restart)
+        self.footer.addWidget(apply)
+
+    def restart(self):
+        error = self.hud.scene_restart.start(self.skin)
+        if error:
+            self.ui.set(self.status, error)
+            return
+        self.accept()
+        self.hud._theme_message('正在等待 Codex 退出。')
+
+    def add_colors(self):
         self.background = QLabel()
         self.body.addWidget(self.background)
-        self.update_background(hud._scene_color)
+        self.update_background(self.hud._scene_color)
 
         samples = QHBoxLayout()
         for key, name in (('surface','背景'), ('ink','文字'), ('accent','强调色')):
@@ -521,38 +561,36 @@ class ScenePaletteDialog(_ScrollableSettings):
             column.addWidget(button)
             samples.addLayout(column, 1)
         self.body.addLayout(samples)
-        note = QLabel('底色匹配后自动显示。可点色块复制单项，或在 Codex「设置 → 外观」中导入主题代码。建议先复制原主题留存。')
-        note.setWordWrap(True)
-        self.body.addWidget(note)
-        self.status = QLabel('Astra 不会修改 Codex 配置。')
-        self.status.setWordWrap(True)
-        self.status.setObjectName('status')
-        self.body.addWidget(self.status)
+
+    def add_manual_options(self):
         self.mute = ThemeCheckBox('此场景不再提示')
-        self.mute.setChecked(self.skin in hud.display_options.get('hidden_scene_tips', []))
+        self.mute.setChecked(self.skin in self.hud.display_options.get('hidden_scene_tips', []))
         self.mute.toggled.connect(self.toggle_tip)
         self.body.addWidget(self.mute)
 
+        manual = QHBoxLayout()
+        manual.addWidget(QLabel('手动设置'))
+        manual.addStretch()
         copy = QPushButton('复制主题代码')
         copy.clicked.connect(lambda: self.copy(theme_code(self.skin)))
-        self.footer.addWidget(copy)
+        manual.addWidget(copy)
         settings = QPushButton('打开 Codex 设置…')
         settings.clicked.connect(self.open_settings)
-        self.footer.addWidget(settings)
-        self.footer.addStretch()
-        done = QPushButton('完成')
-        done.setObjectName('done')
-        done.clicked.connect(self.accept)
-        self.footer.addWidget(done)
+        manual.addWidget(settings)
+        self.body.addLayout(manual)
 
     def update_background(self, color):
-        state = '已匹配' if self.hud._scene_ready() else '等待深色背景' if self.skin=='cosmos' else '等待浅色背景'
+        if self.skin is None:
+            return
+        state = '已匹配' if self.hud._scene_matched() else '等待深色背景' if self.skin=='cosmos' else '等待浅色背景'
+        if self.skin == 'cosmos' and self.hud._scene_style == 'gray':
+            state = '可切换至近黑色'
         self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—')+'   ·   '+self.ui(state))
 
     def copy(self, value):
         QApplication.clipboard().setText(value)
         if value.startswith('#'):
-            self.status.setText(self.ui('已复制色值')+'  '+value)
+            self.ui.set(self.status, self.ui('已复制色值')+'  '+value)
         else:
             self.ui.set(self.status, '已复制主题代码。若客户端不支持导入，可点上方色块逐项复制。')
 
@@ -1461,15 +1499,16 @@ class DialogActions:
                 self._sync_global_view()
         dialog.deleteLater()
 
-    def _show_scene_palette(self):
-        if not self.global_view:
+    def _show_scene_palette(self, *, restore=False):
+        if not self.global_view and not restore:
             return
+        self._offer_palette = False
         self._theme_hint.hide()
         self._scene_hints.add(self.global_theme)
         self._theme_check_at = 0
         if self.palette_dialog:
             self.palette_dialog.deleteLater()
-        self.palette_dialog = ScenePaletteDialog(self)
+        self.palette_dialog = ScenePaletteDialog(self, restore)
         self.palette_dialog.show_beside_hud(bottom=False)
 
     def _build_context_menu(self):
@@ -1520,13 +1559,16 @@ class DialogActions:
                 option.setCheckable(True)
                 option.setChecked(self.global_theme == key)
                 group.addAction(option)
-                option.triggered.connect(lambda checked=False, scene=key: self.set_global_view(scene))
+                option.triggered.connect(lambda checked=False, scene=key: self.set_global_view(scene, interactive=True))
             if self.global_view:
                 scenes.addSeparator()
                 if self._scene_style and not self._scene_ready():
                     status = '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
                     scenes.addAction(status).setEnabled(False)
                 scenes.addAction('全局主题配色…').triggered.connect(self._show_scene_palette)
+            if (self.meter.data / BACKUP).is_file():
+                scenes.addAction('恢复原配色…').triggered.connect(lambda: self._show_scene_palette(restore=True))
+            if self.global_view:
                 motion = scenes.addAction('全局动效')
                 motion.setCheckable(True)
                 motion.setChecked(self.display_options.get('global_motion', True))

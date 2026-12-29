@@ -11,7 +11,7 @@ from native_window import configure_hwnd, windows_dll
 from transparent import background_color, rgb
 
 
-# 只提供可选的分享串，始终由用户决定是否在 Codex 中导入。
+# 手动导入与用户确认的本机切换共用同一套色值。
 PALETTES = {
     'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF'),
     'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C'),
