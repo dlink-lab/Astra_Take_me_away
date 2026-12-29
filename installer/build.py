@@ -217,22 +217,26 @@ def inventory(work, version):
     return {name: (digest, size) for digest, size, name in (line.split('\t') for line in lines[2:])}
 
 
-def build_delta(target, app, test, version, baseline):
-    old = baseline.name
-    before = inventory(baseline/'work', old)
+def build_delta(target, app, test, version, baselines, output):
+    before = {d.name: inventory(d/'work', d.name) for d in baselines}
     after = inventory(target/'work', version)
-    output = target/release.delta_filename(old, version)
     with tempfile.TemporaryDirectory(dir=target/'work') as tmp:
         changed = Path(tmp)
-        # 路径只来自当前冻结目录，旧清单仅用来比较内容。
+        # 兼容包只带各基线变化文件的并集。所有来源都相同的文件必须由旧版提供。
+        reused = 0
         for file in app.rglob('*'):
             if file.is_file():
                 rel = file.relative_to(app)
-                if after[str(rel)] != before.get(str(rel)):
-                    (changed/rel).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(file, changed/rel)
-        compile_setup(target/'work', changed, output, test, version, delta_from=old)
-    return {'from':old, **asset(output)}
+                if all(after[str(rel)] == files.get(str(rel)) for files in before.values()):
+                    reused += 1
+                    continue
+                (changed/rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(file, changed/rel)
+        if not reused:
+            raise ValueError('Cannot build a delta without reusable files')
+        compile_setup(target/'work', changed, output, test, version, delta_from=','.join(before))
+    print(output.name, 'reused', reused, 'changed', len(after)-reused, flush=True)
+    return asset(output)
 
 
 def main():
@@ -268,13 +272,6 @@ def main():
         raise RuntimeError('Prepare the vocabulary before building')
     root = Path(os.environ.get('ASTRA_TEST_DIST', HERE/'dist'/'test')) if test else HERE/'dist'/('beta' if beta else 'stable')
     target = root.resolve()/version
-    work = target/'work'
-    output = target/release.filename(version)
-    app = freeze(work, version, test, public)
-    compile_setup(work, app, output, test, version)
-    item = dict(version=version, repo=release.REPOSITORY, **asset(output))
-    if beta:
-        item['channel'] = release.BETA_BRANCH
     # 测试包只读测试目录。正式与内测共享应用 ID，可分别从两个频道选取基线。
     sources = {}
     defaults = []
@@ -292,10 +289,26 @@ def main():
     selected = list(dict.fromkeys(args.delta_from or defaults))
     if any(old not in sources for old in selected):
         parser.error('Expected earlier builds with manifests and work/files.tsv')
+    if beta and not selected:
+        parser.error('Beta requires at least one previous build for delta updates')
+    work = target/'work'
+    output = target/release.filename(version)
+    app = freeze(work, version, test, public)
+    if beta:
+        # 旧客户端按标准文件名发现更新。该文件仍为增量，不能新装。
+        build_transaction(work, app, test, version)
+        primary = build_delta(target, app, test, version, [sources[v] for v in selected], output)
+    else:
+        compile_setup(work, app, output, test, version)
+        primary = asset(output)
+    item = dict(version=version, repo=release.REPOSITORY, **primary)
+    if beta:
+        item.update(channel=release.BETA_BRANCH, delta_only=True, compat_from=selected)
     deltas = []
     for old in selected:
-        delta = build_delta(target, app, test, version, sources[old])
-        if delta['size'] < item['size']:
+        path = target/release.delta_filename(old, version)
+        delta = {'from':old, **build_delta(target, app, test, version, [sources[old]], path)}
+        if beta or delta['size'] < item['size']:
             deltas.append(delta)
             print(delta)
     if deltas:

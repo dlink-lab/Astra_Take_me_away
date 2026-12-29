@@ -76,11 +76,11 @@ Copy-Item -LiteralPath ./tools/hooks/pre-push -Destination $hook -ErrorAction St
 用户明确加入后才查询仓库最近 30 个 Release，同时保留 Latest 检查。只接受公开的预发布版，目标分支字段为 `Beta`，标签格式为 `vX.Y.Z-beta.N`，N 从 1 递增。客户端核对清单签名、仓库、`channel=Beta`、标签版本和文件名，按版本高低选取。相同主次补丁号下正式版高于所有内测版。退出内测不自动降级。
 
 1. 将已验证的体验版代码同步到 `Beta`，核对本地和远程提交一致。推送分支不会触发更新。
-2. 在对应提交上用 `conda run -n codex-usage-astra python -s installer/build.py --beta-version 1.4.1-beta.2 --delta-from 1.4.0 --delta-from 1.4.1-beta.1` 构建。这里的版本是示例。沿用本机发布密钥，输出在 `installer/dist/beta/<版本>/`。正式版版本文件保持不变。
-3. 获得发布授权后，在 GitHub 创建目标为 `Beta` 的预发布草稿，在同一步选择新标签。只上传 `astra-windows-x64.json` 与 `release.deltas` 对应的各来源增量 EXE，不要遍历构建目录或按清单的主文件名上传。发布说明逐项链接增量包并写清所需旧版本。核对标签提交和附件，标为 Pre-release，保留原稳定版 Latest。发布后核对 `target_commitish` 仍为 `Beta`，并逐包下载核验。
+2. 在对应提交上用 `conda run -n codex-usage-astra python -s installer/build.py --beta-version 1.4.1-beta.3 --delta-from 1.4.0 --delta-from 1.4.1-beta.1 --delta-from 1.4.1-beta.2` 构建。版本仅为示例。沿用本机发布密钥，输出在 `installer/dist/beta/<版本>/`。正式版版本文件保持不变。
+3. 获得发布授权后，在 GitHub 创建目标为 `Beta` 的预发布草稿，在同一步选择新标签。上传 `astra-windows-x64.json` 与 `release.deltas` 对应的各来源增量 EXE。只有签名清单明确标注 `delta_only=true`、`compat_from` 对应已验收的旧版本、标准文件名的 EXE 确认为增量且拒绝新装时，才同时上传这份兼容增量。不得上传完整包或遍历构建目录。说明所需旧版本和旧版界面标签限制。核对标签提交和附件，标为 Pre-release，保留原稳定版 Latest。发布后核对 `target_commitish` 仍为 `Beta`，并逐包下载核验。
 4. 隔离验收使用下方双包流程，分别以 `--test-version 1.3.1` 和 `--test-version 1.3.2-beta.1` 构建，再传入相同的 `--old` 和 `--new`。驱动在测试资料目录内点击加入，检查签名和下载，重启后核对内测偏好。测试包不可上传。
 
-2026-12-29 实测，移除 [beta.2](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1-beta.2) 完整包后，已有客户端会跳过这个版本。v1.4.0、beta.1 和 beta.2 的发现逻辑都要求标准完整包文件名存在。此版采用手动增量升级，不提供完整包回退。回环环境的自动更新结果不能代替公开渠道验证。
+v1.4.0、beta.1 和 beta.2 的发现逻辑要求标准 EXE 文件名。beta.3 起，构建器会生成一份采用该名称的兼容增量，只携带各来源变化文件的并集。新版客户端按版本从高到低核对已上传的专用增量、签名、来源和目标。仅有清单和专用增量也可发现，不匹配则跳过，不向纯增量渠道请求完整包。回环测试应同时覆盖旧版兼容升级和新版不提供标准文件名的升级，不能代替公开验证。
 
 ## 构建
 
@@ -97,9 +97,9 @@ conda run --no-capture-output -n codex-usage-astra python installer/build.py
 
 ### 增量包
 
-保留历史构建的 `work/files.tsv` 和更新清单。默认从稳定、内测两频道各取一个低于目标的最新本地版本。发布前可重复指定 `--delta-from` 选择已发布的基线。只收录比完整包小的增量，首个有效来源同时写入旧客户端读取的 `release.delta`。v1.4.1-beta.2 起客户端验签后可在 `release.deltas` 中按已安装版本精确匹配。无基线时只生成完整包。测试包只在测试目录选基线，使用独立密钥和应用 ID。
+保留历史构建的 `work/files.tsv` 和更新清单。默认从稳定、内测两频道各取一个低于目标的最新本地版本。发布前可重复指定 `--delta-from` 选择已发布的基线。正式版只收录比完整包小的增量，无基线时只生成完整包。内测无基线时终止构建。首个有效来源同时写入旧客户端读取的 `release.delta`。测试包只在测试目录选基线，使用独立密钥和应用 ID。
 
-旧版更新器继续读原完整包字段。v1.3.0 起按来源版本选择较小的增量包，拒绝未通过签名与摘要验证的下载。安装助手从原目录复制已验证的未变文件，在停止旧进程前验证完整暂存目录。增量不适用时返回 31，客户端只回退完整包一次。切换或注册失败仍走安装事务恢复。
+旧版更新器继续读原主文件字段。安装助手从原目录复制已验证的未变文件，在停止旧进程前验证完整暂存目录。增量不适用时返回 31，有完整包时客户端只回退一次。切换或注册失败仍走安装事务恢复。
 
 升级定位失败时检查 `%LOCALAPPDATA%\Astra_Take_me_away\last-install.ini` 和当前桌面进程可见的安装登记。可在独立测试目录使用 `--group installer --missing-registration` 模拟丢失位置和版本，验证清单缺失时拒绝修复、恢复清单后原位升级。不要在正式安装上模拟删除登记。
 

@@ -52,8 +52,8 @@ Var Failure
 !insertmacro MUI_LANGUAGE "SimpChinese"
 
 !ifdef DELTA_FROM
-LangString DeltaBase ${LANG_ENGLISH} "This patch requires v${DELTA_FROM} in its original folder. Download the full installer instead."
-LangString DeltaBase ${LANG_SIMPCHINESE} "增量包仅适用于原目录中的 v${DELTA_FROM}。请改用完整安装包。"
+LangString DeltaBase ${LANG_ENGLISH} "This update requires an intact installation of one of these versions in its original folder: ${DELTA_FROM}."
+LangString DeltaBase ${LANG_SIMPCHINESE} "请先确认原目录内已安装以下版本之一且文件完整。${DELTA_FROM}"
 !endif
 
 LangString FinishText ${LANG_ENGLISH} "Setup complete. Astra checks after install or update, on the first turn each day and chat, and on 20% of other turns by default. Dubias uses 3–6 calls. An uncertain result or mismatch adds 3–6 ModelBank calls including retries. Quota or API charges apply. Disable in Fingerprints > Probe settings. Saved choices are kept."
@@ -177,8 +177,10 @@ Function .onInit
     ${EndIf}
   ${EndIf}
   !ifdef DELTA_FROM
+    ; 分隔符也参与匹配，避免 beta.1 错配 beta.10。
+    ${StrLoc} $2 ",${DELTA_FROM}," ",$1," ">"
     ${If} $Old == ""
-    ${OrIf} $1 != "${DELTA_FROM}"
+    ${OrIf} $2 == ""
       MessageBox MB_ICONSTOP "$(DeltaBase)" /SD IDOK
       !insertmacro SetupResult 31
       Abort

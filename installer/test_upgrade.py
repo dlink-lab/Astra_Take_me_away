@@ -65,6 +65,9 @@ class Channel(BaseHTTPRequestHandler):
     mode = 'bad_signature'
     downloads = []
     delta = None
+    assets = []
+    stable_version = None
+    dedicated_only = False
 
     def do_GET(self):
         beta = release.BETA_VERSION.fullmatch(NEW)
@@ -72,11 +75,11 @@ class Channel(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(json.dumps([dict(tag_name='v'+NEW, prerelease=True, draft=False,
-                target_commitish='Beta', assets=[dict(name=MANIFEST), dict(name=package(NEW).name)])]).encode())
+                target_commitish='Beta', assets=[dict(name=name) for name in self.assets])]).encode())
             return
         stable = self.path == '/releases/latest/download/'+MANIFEST
         if stable or (beta and self.path == f'/releases/download/v{NEW}/'+MANIFEST):
-            data = json.loads((DIST / (OLD if stable and beta else NEW) / MANIFEST).read_text())
+            data = json.loads((DIST / (self.stable_version if stable and beta else NEW) / MANIFEST).read_text())
             if self.mode == 'bad_signature':
                 signature = data['signature']
                 data['signature'] = ('B' if signature[0] == 'A' else 'A') + signature[1:]
@@ -84,7 +87,7 @@ class Channel(BaseHTTPRequestHandler):
             self.send_response(200)
             self.end_headers()
             self.wfile.write(body)
-        elif self.path in {f'/releases/download/v{NEW}/'+name for name in (package(NEW).name, self.delta) if name}:
+        elif self.path in {f'/releases/download/v{NEW}/'+name for name in self.assets if name.endswith('.exe')}:
             name = self.path.rsplit('/', 1)[1]
             Channel.downloads.append(name)
             if self.mode == 'offline':
@@ -125,7 +128,13 @@ def click(name):
 def install_into_empty_directory():
     # Check the real silent installer, including entries often hidden by Explorer.
     # NSIS expects the unquoted /D= argument last, including when it contains spaces.
-    command = f'"{package(OLD)}" /S /D={DEST}'
+    # 纯增量内测版不能新装。先装它支持的正式版，再用兼容增量还原起测版本。
+    old_item = json.loads((DIST/OLD/MANIFEST).read_text())['release']
+    seed = OLD
+    if old_item.get('delta_only'):
+        seed = next(v for v in old_item['compat_from'] if release.STABLE_VERSION.fullmatch(v))
+        check_package(seed)
+    command = f'"{package(seed)}" /S /D={DEST}'
     DEST.mkdir(parents=True)
     child = DEST/'空文件夹'
     child.mkdir()
@@ -147,6 +156,8 @@ def install_into_empty_directory():
     assert not any(DEST.iterdir())
     subprocess.run(command, check=True)
     assert EXE.is_file()
+    if seed != OLD:
+        subprocess.run([str(package(OLD)), '/S'], check=True)
 
 
 def until(condition, timeout=60):
@@ -391,13 +402,27 @@ def main():
     print(f'Test installers: {OLD} -> {NEW} in {DIST}', flush=True)
     if args.recovery and not args.root:
         parser.error('--recovery requires --root')
-    delta = json.loads((DIST/NEW/MANIFEST).read_text())['release'].get('delta')
-    if delta and delta['from'] == OLD and version_key(OLD) >= Version('1.3.0'):
+    item = json.loads((DIST/NEW/MANIFEST).read_text())['release']
+    Channel.assets = [f.name for f in (DIST/NEW).iterdir() if f.is_file()]
+    if release.BETA_VERSION.fullmatch(NEW):
+        Channel.stable_version = max((p.name for p in DIST.iterdir() if release.STABLE_VERSION.fullmatch(p.name)
+                                      and version_key(p.name) <= version_key(OLD) and (p/MANIFEST).is_file()),
+                                     key=version_key)
+        # 新客户端的回环源刻意不提供标准文件名，确保真正覆盖纯增量发现流程。
+        Channel.dedicated_only = item.get('delta_only') and version_key(OLD) >= Version('1.4.1-beta.3')
+        if Channel.dedicated_only:
+            Channel.assets.remove(package(NEW).name)
+    # 复现实装旧客户端的选择。beta.2 起识别多来源，beta.3 起不再回退到兼容包。
+    delta = item.get('delta')
+    if version_key(OLD) >= Version('1.4.1-beta.2') and item.get('deltas'):
+        delta = next((d for d in item['deltas'] if d['from'] == OLD), None)
+    if (delta and delta['from'] == OLD and version_key(OLD) >= Version('1.3.0')
+            and (delta['size'] < item['size'] or version_key(OLD) >= Version('1.4.1-beta.3'))):
         Channel.delta = f'{APP}-delta-{OLD}-to-{NEW}-windows-x64.exe'
         assert delta['file'] == Channel.delta
         path = DIST/NEW/Channel.delta
         assert path.stat().st_size == delta['size'] and hashlib.sha256(path.read_bytes()).hexdigest() == delta['sha256']
-    if args.missing_base and (not args.root or args.recovery or not Channel.delta):
+    if args.missing_base and (not args.root or args.recovery or not Channel.delta or item.get('delta_only')):
         parser.error('--missing-base requires an isolated upgrade with a matching delta')
     if args.missing_registration and (not args.root or args.recovery or args.missing_base):
         parser.error('--missing-registration requires a separate test root')
@@ -436,7 +461,8 @@ def exercise(recovery, server, missing_base, missing_registration):
     wait('instance.json', lambda state: state['version'] == OLD and state['pid'] == process.pid)
     state = wait('state.json', lambda s: '签名无效' in s['status'] or 'Invalid signature' in s['status'])
     assert state['encoder'] and state['dubias'] and state['visible']
-    assert state['pending_probe'] == '安装抽检'
+    seeded = json.loads((DIST/OLD/MANIFEST).read_text())['release'].get('delta_only')
+    assert state['pending_probe'] == ('更新抽检' if seeded else '安装抽检')
     assert state['qt_only'] and state['offline_rates']
     click('english')
     wait('state.json', lambda s: s['language'] == 'en' and 'Invalid signature' in s['status'])
@@ -458,8 +484,10 @@ def exercise(recovery, server, missing_base, missing_registration):
         server.shutdown()
         recovery_matrix(expected_theme)
         return
-    full = package(NEW).name
-    attempts = [Channel.delta, full] if Channel.delta else [full]
+    primary = package(NEW).name
+    attempts = [Channel.delta] if Channel.delta else []
+    if not Channel.dedicated_only:
+        attempts.append(primary)
     for mode, failure in [('offline', 'Download failed'), ('bad_hash', 'SHA-256'), ('ok', '')]:
         Channel.mode = mode
         Channel.downloads.clear()

@@ -534,7 +534,8 @@ internal static class InstallTransaction
     // 复制前核对旧内容，复制后仍对整个暂存目录执行与完整包相同的验证。
     static void ReuseInstalled(State s, string from)
     {
-        Require(s.Old != "" && Paths.Equals(s.Old, s.Target) && s.PriorVersion == "s"+from);
+        Require(s.Old != "" && Paths.Equals(s.Old, s.Target) &&
+                from.Split(',').Any(v => v.Length > 0 && s.PriorVersion == "s"+v));
         string old = App(s.Old), stage = Stage(s);
         Require(Identity(old) == s.OriginalId && Identity(stage) == s.IncomingId);
         var prior = Entries(ReadInventory(old, s.OriginalId)).ToDictionary(e => e.Name, Paths);
