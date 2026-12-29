@@ -14,94 +14,13 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from global_ocean import OceanFrame, render_ocean
-from global_view import client_frame, set_desktop_theme
+from global_view import client_frame
 from native_window import foreground_window, windows_dll
 
 
 class OceanTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
-
-    def test_theme_write_preserves_other_preferences_and_rejects_conflicts(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder)/'config.toml'
-            raw = b'\xef\xbb\xbf[desktop] # UI\r\ncontrast = 60\r\n[other]\r\nvalue=4'
-            path.write_bytes(raw)
-            set_desktop_theme(path,'dark')
-            expected = raw.replace(b'contrast',b'appearanceTheme = "dark"\r\ncontrast')
-            self.assertEqual(path.read_bytes(),expected)
-            with patch('global_view.QSaveFile') as save:
-                set_desktop_theme(path,'dark')
-                save.assert_not_called()
-            with patch.object(Path,'read_bytes',side_effect=[expected,expected+b'\n# edited']):
-                with self.assertRaises(OSError):
-                    set_desktop_theme(path,'light')
-            self.assertEqual(path.read_bytes(),expected)
-            invalid = b'[desktop]\nappearanceTheme = "light"\n[broken'
-            path.write_bytes(invalid)
-            with self.assertRaises(ValueError):
-                set_desktop_theme(path,'dark')
-            self.assertEqual(path.read_bytes(),invalid)
-
-    @unittest.skipUnless(os.name=='nt', 'Windows preview menu')
-    def test_global_menu_links_only_the_native_mode_when_enabled(self):
-        from hud_qt import QtHUDWindow
-        from skins import read_preferences
-        from PySide6.QtTest import QTest
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            w = QtHUDWindow(home=root/'home', data=root/'data', start_services=False)
-            config = w.meter.home/'config.toml'
-            config.parent.mkdir(exist_ok=True)
-            source = (b'[desktop]\r\nappearanceTheme = "light"  # mine\r\n'
-                      b'[desktop.appearanceLightChromeTheme]\r\nsurface = "#D5F7FC"\r\n'
-                      b'[desktop.appearanceDarkChromeTheme]\r\nsurface = "#000003"\r\n'
-                      b'[other]\r\nappearanceTheme = "light"\r\n')
-            config.write_bytes(source)
-
-            def click(label):
-                menu = w._build_context_menu()
-                view = next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
-                action = next(a for a in view.actions() if a.text()==w.ui(label))
-                view.popup(w.geometry().center())
-                self.app.processEvents()
-                QTest.mouseClick(view,Qt.LeftButton,pos=view.actionGeometry(action).center())
-                view.close()
-                menu.deleteLater()
-
-            sea = 'CODEX 全局视图 · 海洋世界（预览）'
-            sky = 'CODEX 全局视图 · 星空典藏（预览）'
-            link = '联动 Codex 深浅色'
-            try:
-                w.set_skin('cosmos')
-                click(sea)
-                self.assertEqual(w.skin,'ocean')
-                self.assertEqual(config.read_bytes(),source)
-                click(link)
-                self.assertTrue(read_preferences(w.preferences_path)['display']['sync_codex_theme'])
-                click(sky)
-                self.assertEqual(w.skin,'cosmos')
-                self.assertEqual(config.read_bytes(),source.replace(b'"light"',b'"dark"',1))
-                w.host = dict(hwnd=1,x=0,y=0,width=1200,height=800)
-                with patch.object(w.desktop_colors,'sample',return_value=['#d5f7fc']*5):
-                    w._check_desktop_theme(w.host)
-                    self.assertIsNone(w._theme_check_at)
-                    self.assertTrue(w._theme_hint.isVisible())
-                    self.assertIn(w.ui('深色') if not w.ui.en else 'Dark',w._theme_hint._text)
-                click(sea)
-                self.assertEqual(config.read_bytes(),source)
-                with patch.object(w.desktop_colors,'sample',return_value=['#d5f7fc']*5):
-                    w._check_desktop_theme(w.host)
-                    self.assertFalse(w._theme_hint.isVisible())
-                click(link)
-                click(sky)
-                self.assertEqual(config.read_bytes(),source)
-                self.assertNotIn('sync_codex_theme',read_preferences(w.preferences_path)['display'])
-            finally:
-                w.close()
-                w.meter.db.close()
-                w.deleteLater()
-                self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     def test_sun_water_sand_and_readable_centre(self):
         for w,h in ((460,320), (1100,740), (1920,1032)):

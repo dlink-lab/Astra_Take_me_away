@@ -57,6 +57,7 @@ from skins import SKINS, SKIN_GROUPS
 import skin_ocean as ocean
 import skin_cosmos as cosmos
 from sky_atlas import BEIJING
+from global_view import PALETTES, theme_code
 import skin_forest as forest
 import skin_industrial as steam
 import release
@@ -483,6 +484,94 @@ class _ScrollableSettings(QDialog):
         self.scroll.verticalScrollBar().setValue(0)
         self.raise_()
         self.activateWindow()
+
+
+class ScenePaletteDialog(_ScrollableSettings):
+    """Optional, user-initiated native appearance handoff for the current scene."""
+
+    def __init__(self, hud):
+        super().__init__(hud, 418, 18, 12)
+        self.skin = hud.skin
+        t = hud._active_theme()
+        self.setWindowTitle('全局视图配色')
+        self.setStyleSheet(self.scroll_style(t) + f"""
+            QDialog {{background:{t['surface']};{dialog_edge(t)}}}
+            QLabel {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
+            QLabel#title {{font-size:16px;font-weight:600;color:{t['fg']}}}
+            QLabel#status {{color:{t['accent']}}}
+        """ + control_styles(t))
+        title = QLabel('星空典藏 · 推荐深色' if self.skin=='cosmos' else '海洋世界 · 推荐浅色')
+        title.setObjectName('title')
+        self.body.addWidget(title)
+        self.background = QLabel()
+        self.body.addWidget(self.background)
+        self.update_background(hud._scene_color)
+
+        samples = QHBoxLayout()
+        for key, name in (('surface','背景'), ('ink','文字'), ('accent','强调色')):
+            color = PALETTES[self.skin][key]
+            column = QVBoxLayout()
+            column.setSpacing(5)
+            column.addWidget(QLabel(name))
+            button = QPushButton(color)
+            button.setAccessibleName(self.ui(name)+' '+color)
+            button.setIcon(swatch_icon(color))
+            button.setToolTip('复制色值')
+            button.clicked.connect(lambda checked=False, value=color: self.copy(value))
+            column.addWidget(button)
+            samples.addLayout(column, 1)
+        self.body.addLayout(samples)
+        note = QLabel('场景已生效，无需导入。可点色块复制单项，或复制主题代码，在 Codex「设置 → 外观」对应的深色或浅色主题中导入。导入前建议先复制原主题留存。')
+        note.setWordWrap(True)
+        self.body.addWidget(note)
+        self.status = QLabel('Astra 不会修改 Codex 配置。')
+        self.status.setWordWrap(True)
+        self.status.setObjectName('status')
+        self.body.addWidget(self.status)
+        self.mute = ThemeCheckBox('此场景不再提示')
+        self.mute.setChecked(self.skin in hud.display_options.get('hidden_scene_tips', []))
+        self.mute.toggled.connect(self.toggle_tip)
+        self.body.addWidget(self.mute)
+
+        copy = QPushButton('复制主题代码')
+        copy.clicked.connect(lambda: self.copy(theme_code(self.skin)))
+        self.footer.addWidget(copy)
+        settings = QPushButton('打开 Codex 设置…')
+        settings.clicked.connect(self.open_settings)
+        self.footer.addWidget(settings)
+        self.footer.addStretch()
+        done = QPushButton('完成')
+        done.setObjectName('done')
+        done.clicked.connect(self.accept)
+        self.footer.addWidget(done)
+
+    def update_background(self, color):
+        self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—'))
+
+    def copy(self, value):
+        QApplication.clipboard().setText(value)
+        if value.startswith('#'):
+            self.status.setText(self.ui('已复制色值')+'  '+value)
+        else:
+            self.ui.set(self.status, '已复制主题代码。若客户端不支持导入，可点上方色块逐项复制。')
+
+    def open_settings(self):
+        if QDesktopServices.openUrl(QUrl('codex://settings')):
+            self.accept()
+        else:
+            self.ui.set(self.status, '请手动打开 Codex 设置 → 外观。')
+
+    def toggle_tip(self, checked):
+        previous = self.hud.display_options.get('hidden_scene_tips', [])
+        hidden = [name for name in previous if name != self.skin]
+        if checked:
+            hidden.append(self.skin)
+        self.hud.display_options['hidden_scene_tips'] = hidden
+        if not self.hud.save_preferences():
+            self.hud.display_options['hidden_scene_tips'] = previous
+            with QSignalBlocker(self.mute):
+                self.mute.setChecked(self.skin in previous)
+            self.ui.set(self.status, '保存失败，设置未更改')
 
 
 class QuotaGuardDialog(_ScrollableSettings):
@@ -1365,9 +1454,16 @@ class DialogActions:
                 self._sync_global_view()
         dialog.deleteLater()
 
-    def _open_codex_settings(self):
-        if not QDesktopServices.openUrl(QUrl('codex://settings')):
-            self._theme_message('请在 Codex 设置 → 外观中切换深浅色。')
+    def _show_scene_palette(self):
+        if not self.global_view:
+            return
+        self._theme_hint.hide()
+        self._scene_hints.add(self.skin)
+        self._theme_check_at = 0
+        if self.palette_dialog:
+            self.palette_dialog.deleteLater()
+        self.palette_dialog = ScenePaletteDialog(self)
+        self.palette_dialog.show_beside_hud(bottom=False)
 
     def _build_context_menu(self):
         theme = self._active_theme()
@@ -1423,12 +1519,8 @@ class DialogActions:
                 preview.setCheckable(True)
                 preview.setChecked(self.global_view is not None and self.skin == skin)
                 preview.triggered.connect(lambda checked, key=skin: self.set_global_view(key if checked else None))
-            link = view_sub.addAction('联动 Codex 深浅色')
-            link.setCheckable(True)
-            link.setChecked(self.display_options.get('sync_codex_theme', False))
-            link.triggered.connect(self.set_theme_link)
             if self.global_view:
-                view_sub.addAction('打开 Codex 设置…').triggered.connect(self._open_codex_settings)
+                view_sub.addAction('全局视图配色…').triggered.connect(self._show_scene_palette)
             if self.global_view and self.skin == 'cosmos':
                 names = view_sub.addAction('显示星座名称')
                 names.setCheckable(True)

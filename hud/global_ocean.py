@@ -12,12 +12,12 @@ import skin_ocean as ocean
 from skins import hud_theme
 
 
-def _surface(p, w, horizon):
+def _surface(p, w, horizon, night):
     # 让太阳露出水面，在标题和工具按钮之间留出一条清透的天空。
     sky = QLinearGradient(0, 0, 0, horizon+15)
-    sky.setColorAt(0, tint('#69bffc', 172))
-    sky.setColorAt(.45, tint('#c5edff', 115))
-    sky.setColorAt(horizon/(horizon+15), tint('#fff3bc', 201))
+    sky.setColorAt(0, tint('#263e97' if night else '#69bffc', 172))
+    sky.setColorAt(.45, tint('#276ba8' if night else '#c5edff', 115))
+    sky.setColorAt(horizon/(horizon+15), tint('#799fda' if night else '#fff3bc', 201))
     sky.setColorAt(1, Qt.transparent)
     p.fillRect(QRectF(0, 0, w, horizon+15), sky)
     for cx, cy, r in ((.12,.43,10), (.34,.59,7), (.57,.25,9), (.91,.54,12)):
@@ -28,29 +28,33 @@ def _surface(p, w, horizon):
     x, y = w*.714, horizon-8
     radius = min(30.,horizon*.39)
     halo = QRadialGradient(P(x,y), radius*3.6)
-    halo.setColorAt(0, tint('#fffba8', 204))
-    halo.setColorAt(1, tint('#fff4b1', 0))
+    halo.setColorAt(0, tint('#9cdeff' if night else '#fffba8', 204))
+    halo.setColorAt(1, Qt.transparent)
     p.fillRect(QRectF(x-radius*4,0,radius*8,horizon), halo)
-    ocean.disk(p, x, y, radius*1.22, tint('#fff8bf', 170))
-    ocean.disk(p, x, y, radius, '#ff9c31')
-    ocean.disk(p, x, y-2, radius-2, '#ffcf48')
+    ocean.disk(p, x, y, radius*1.22, tint('#9cd7f7' if night else '#fff8bf', 170))
+    ocean.disk(p, x, y, radius, '#74bdfb' if night else '#ff9c31')
+    ocean.disk(p, x, y-2, radius-2, '#e4fcff' if night else '#ffcf48')
     p.setBrush(Qt.NoBrush)
-    p.setPen(ocean.stroke(tint(ocean.NAVY, 174), 1.4))
+    p.setPen(ocean.stroke(tint('#b8d7ff' if night else ocean.NAVY, 174), 1.4))
     for dx,dy,size in ((-2.6,-1.1,8),(-1.88,-1.54,5),(2.15,-.79,6)):
         a, b = x+dx*radius, y+dy*radius
         for side in (-1,1):
             ocean.curve(p, a,b, a+side*size*.32,b-3, a+side*size*.60,b-3, a+side*size,b-2)
 
 
-def _water(p, w, h, y):
+def _water(p, w, h, y, night):
     # 顶部双层波峰。沿海面向下拉出长短不一、逐渐消散的透光带。
     back = ocean.wave(w, 3.5, 114).translated(0, y-4)
-    ocean.below(p, w, h, back, tint('#4bbfe1', 68))
+    ocean.below(p, w, h, back, tint('#07699e' if night else '#4bbfe1', 68))
     p.strokePath(back, ocean.stroke(tint('white', 210), 2.2))
     crest = ocean.wave(w, 4.4, 166).translated(0, y)
     sea = QLinearGradient(0, y, 0, h)
-    for k, ink, opacity in ((0,'#26b6db',218),(.028,'#67e1eb',148),(.13,'#d5f7fc',30),
-                             (.43,'#73dcea',65),(.72,'#35b3d2',107),(.94,'#198cb9',156),(1,'#87daed',74)):
+    # 深色背景用青蓝浪缘和透光带，水下不叠大面积的浅白色。
+    stops = ((0,'#28e3db',218),(.045,'#1388c3',170),(.28,'#06487d',95),
+             (.80,'#072c55',100),(1,'#07979d',160)) if night else (
+             (0,'#26b6db',218),(.028,'#67e1eb',148),(.13,'#d5f7fc',30),
+             (.43,'#73dcea',65),(.72,'#35b3d2',107),(.94,'#198cb9',156),(1,'#87daed',74))
+    for k, ink, opacity in stops:
         sea.setColorAt(k, tint(ink,opacity))
     ocean.below(p,w,h,crest,sea)
     p.strokePath(crest, ocean.stroke('#ffffff', 3.2))
@@ -67,7 +71,7 @@ def _water(p, w, h, y):
         beam.addPolygon(ocean.poly((x,y),(x+width,y),(x+width*1.6+dx,y+length),
                                    (x+dx-width*.5,y+length)))
         light = QLinearGradient(0,y,0,y+length)
-        light.setColorAt(0,tint('white',rng.uniform(70,172)))
+        light.setColorAt(0,tint('#51b1e5' if night else 'white',rng.uniform(70,172)))
         light.setColorAt(1,tint('white',0))
         p.fillPath(beam, light)
     for j in range(3):
@@ -101,7 +105,7 @@ def _water(p, w, h, y):
     p.restore()
 
 
-def _seafloor(p, w, h, theme):
+def _seafloor(p, w, h, theme, night):
     # 沙洲只在两角抬高，中央保留输入栏和底部状态文字。
     scale = min(1.25, h/780, w/1040)
     rng = Random(334)
@@ -132,14 +136,14 @@ def _seafloor(p, w, h, theme):
     bed.cubicTo(w*.54,h-4,w*.60,h-12,w*.75,h-8)
     bed.cubicTo(w*.85,h-8,w*.91,h-44*scale,w+1,h-37*scale)
     sand = QLinearGradient(0,h-38*scale,0,h)
-    sand.setColorAt(0, tint('#fff9da', 201))
-    sand.setColorAt(1, tint(theme['sand'], 213))
+    sand.setColorAt(0, tint('#427891' if night else '#fff9da', 201))
+    sand.setColorAt(1, tint('#153559' if night else theme['sand'], 213))
     p.save()
     p.setOpacity(1.)
     p.setCompositionMode(QPainter.CompositionMode_Source)
     ocean.below(p,w,h,bed,sand)
     p.restore()
-    p.strokePath(bed,ocean.stroke('#fffef1',2.4))
+    p.strokePath(bed,ocean.stroke('#71ddea' if night else '#fffef1',2.4))
     for side in (1,-1):
         p.save()
         p.translate(0 if side==1 else w,h)
@@ -153,14 +157,14 @@ def _seafloor(p, w, h, theme):
         p.restore()
 
 
-def render_ocean(w,h):
+def render_ocean(w,h,night=False):
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     with QPainter(image) as p:
         p.setRenderHint(QPainter.Antialiasing)
         surface = min(76,max(52,h*.07))
-        _surface(p,w,surface)
-        _water(p,w,h,surface)
+        _surface(p,w,surface,night)
+        _water(p,w,h,surface,night)
         # 一次限亮同时约束重叠的水纹、气泡和光束，避免原生文本被洗白。
         mask = QLinearGradient(0,0,0,h)
         level = surface/h
@@ -172,7 +176,7 @@ def render_ocean(w,h):
         # 独立合成礁石，保留珊瑚的暖色，不加深输入框下方的水色。
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.setOpacity(.68)
-        _seafloor(p,w,h,hud_theme('ocean'))
+        _seafloor(p,w,h,hud_theme('ocean'),night)
         p.setOpacity(1.)
         p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
         # 左侧工具和设置附近的光效平滑渐隐，避免形成矩形色块。
@@ -283,6 +287,7 @@ class OceanFrame(Decoration):
         super().__init__()
         self.school = _School()
         self.water = None
+        self.night = False
 
     def suspend(self):
         self.school.stop()
@@ -293,10 +298,14 @@ class OceanFrame(Decoration):
         self.school.deleteLater()
         self.deleteLater()
 
-    def sync(self, bounds, host, motion):
+    def sync(self, bounds, host, motion, night=False):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
+        if self.night != night:
+            self.night = night
+            self.water = None
+            self.update()
         self.follow(bounds,host)
         if motion and motion_allowed():
             self.school.sync(self)
@@ -306,6 +315,6 @@ class OceanFrame(Decoration):
     def paintEvent(self,event):
         # 窗口移动、滚动和鱼群动画都复用同一张水景。
         if self.water is None or self.water.size()!=self.size():
-            self.water = render_ocean(self.width(),self.height())
+            self.water = render_ocean(self.width(),self.height(),self.night)
         with QPainter(self) as p:
             p.drawImage(0,0,self.water)

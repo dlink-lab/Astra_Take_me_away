@@ -2,56 +2,59 @@
 import ctypes
 from ctypes import wintypes
 import os
-import re
-import tomllib
+import json
 
-from PySide6.QtCore import QIODevice, QSaveFile, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
+from transparent import background_color, rgb
 
 
-def set_desktop_theme(path, mode):
-    """Change only the desktop mode, leaving both palettes and all other settings intact."""
-    raw = path.read_bytes()
-    text = raw.decode('utf-8-sig')
-    config = tomllib.loads(text)
-    desktop = config.setdefault('desktop', {})
-    if not isinstance(desktop, dict) or mode not in ('light', 'dark'):
-        raise ValueError('Invalid desktop theme')
-    if desktop.get('appearanceTheme') == mode:
-        return
+# 只提供可选的分享串，始终由用户决定是否在 Codex 中导入。
+PALETTES = {
+    'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF'),
+    'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C'),
+}
 
-    # 保留用户注释、换行和缩进。非常规 TOML 写法若无法安全定位，交给原生设置处理。
-    header = re.search(r'(?m)^[ \t]*\[desktop\][ \t]*(?:#[^\r\n]*)?(?=\r?$)', text)
-    newline = '\r\n' if '\r\n' in text else '\n'
-    if 'appearanceTheme' in desktop:
-        field = re.compile(r"""(?m)^[ \t]*appearanceTheme[ \t]*=[ \t]*(["'])([^"'\r\n]*)\1""")
-        match = field.search(text, header.end()) if header else None
-        if not match:
-            raise ValueError('Cannot isolate desktop theme')
-        updated = text[:match.start(2)] + mode + text[match.end(2):]
-    else:
-        key = f'appearanceTheme = "{mode}"'
-        if header:
-            end = header.end()
-            updated = text[:end] + newline + key + text[end:]
-        else:
-            updated = text + newline + '[desktop]' + newline + key + newline
-    desktop['appearanceTheme'] = mode
-    if tomllib.loads(updated) != config:
-        raise ValueError('Unrelated configuration change')
 
-    # 写入同目录临时文件，再次检查并发修改后才提交。保留原文件的 BOM。
-    data = updated.encode('utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8')
-    target = QSaveFile(str(path))
-    if not target.open(QIODevice.WriteOnly):
-        raise OSError(target.errorString())
-    if target.write(data) != len(data) or path.read_bytes() != raw:
-        target.cancelWriting()
-        raise OSError('Cannot safely update configuration')
-    if not target.commit():
-        raise OSError(target.errorString())
+def theme_code(skin):
+    colors = PALETTES[skin].copy()
+    variant = colors.pop('variant')
+    dark = variant == 'dark'
+    colors.update(accentSource='custom', contrast=60 if dark else 45, opaqueWindows=True,
+                  fonts=dict(code=None, ui=None),
+                  semanticColors=dict(diffAdded='#40C977', diffRemoved='#FA423E', skill='#AD7BF9')
+                  if dark else dict(diffAdded='#008651', diffRemoved='#BA2623', skill='#7240BD'))
+    return 'codex-theme-v1:' + json.dumps(dict(codeThemeId='codex', theme=colors, variant=variant),
+                                           separators=(',', ':'))
+
+
+def sample_surface(desktop, hwnd, bounds):
+    # 多屏失焦时仍可采样。每个点都检查归属，跳过被其他窗口挡住的像素。
+    x,y,w,h = (bounds[k] for k in ('x','y','width','height'))
+    points = [(x+int(w*u), y+int(h*v)) for u,v in
+              ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
+    return background_color(desktop.sample(points, {hwnd}, require_foreground=False))
+
+
+def surface_style(color, previous=None):
+    # 相邻区间留出回差，滚动到代码块时不因轻微明暗变化来回闪烁。
+    r,g,b = rgb(color)
+    level = .213*r + .715*g + .072*b
+    if previous == 'black' and level < 19:
+        return previous
+    if previous == 'gray' and 11 <= level < 96:
+        return previous
+    if previous == 'mid' and 75 <= level < 163:
+        return previous
+    if previous == 'light' and level >= 138:
+        return previous
+    if level < 15:
+        return 'black'
+    if level < 86:
+        return 'gray'
+    return 'mid' if level < 150 else 'light'
 
 
 def client_frame(host):

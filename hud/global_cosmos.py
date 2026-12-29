@@ -29,7 +29,7 @@ def _nebula():
     return cloud
 
 
-def _labels(p, w, h, figures, english):
+def _labels(p, w, h, figures, english, light):
     # 用可见节点的重心作锚点。文字只在星座附近避让，避免跑到相邻星座。
     font = QFont('Microsoft YaHei UI')
     font.setPixelSize(12)
@@ -53,13 +53,13 @@ def _labels(p, w, h, figures, english):
                 continue
             if any(rect.contains(P(a,b)) for a,b in points):
                 continue
-            p.setPen(tint('#bddcff', 132))
+            p.setPen(tint('#173464' if light else '#bddcff', 150 if light else 132))
             p.drawText(rect, Qt.AlignCenter, text)
             placed.append(rect.adjusted(-6,-4,6,4))
             break
 
 
-def _draw_atlas(p, w, h, timestamp, location, labels, english):
+def _draw_atlas(p, w, h, timestamp, location, labels, english, style):
     dots, figures = project(timestamp, location, w, h)
     # 先在独立透明层按星等和 B-V 色指数分批画点，星座连线共用同一组投影坐标。
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
@@ -67,10 +67,13 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english):
     groups = {}
     highlights = []
     density = min(1., max(.54, w/1400))
-    colors = ('#b9dcff', '#eff6ff', '#ffe2bd')
+    # 浅底改用靛蓝星图；深灰底只增强星光，不给整块正文加暗色蒙版。
+    light = style == 'light'
+    colors = ('#154da8', '#322576', '#9a4718') if light else ('#b9dcff', '#eff6ff', '#ffe2bd')
+    boost = {'black': 0, 'gray': 9, 'mid': 15, 'light': 10}[style]
     with QPainter(image) as q:
         q.setRenderHint(QPainter.Antialiasing)
-        q.setPen(stroke(tint('#b6d5ff', 198), .98*density))
+        q.setPen(stroke(tint('#385aaa' if light else '#b6d5ff', 198), .98*density))
         q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
         for x,y,mag,ci in dots:
             color = colors[0 if ci < .25 else 1 if ci < .9 else 2]
@@ -87,12 +90,12 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english):
         for (level,color), points in sorted(groups.items(), reverse=True):
             diameter = (4.6,4.1,3.5,3.,2.5,2.1,1.76,1.44)[level]
             alpha = (255,255,255,255,255,251,234,206)[level]
-            q.setPen(stroke(tint(color, alpha), diameter*density))
+            q.setPen(stroke(tint(color, alpha), (diameter+.012*boost)*density))
             q.drawPoints(points)
         # 上方保留亮星，正文随背景微光减弱逐步提亮，输入区单独限亮。
         fade = QLinearGradient(0,0,0,h)
         for pos, alpha in ((0,64), (.20,49), (.42,54), (.69,54), (.78,26)):
-            fade.setColorAt(pos, QColor(0,0,0,alpha))
+            fade.setColorAt(pos, QColor(0,0,0,alpha+(boost if pos < .78 else 0)))
         q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
         q.fillRect(image.rect(), fade)
     p.drawImage(0,0,image)
@@ -100,24 +103,24 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english):
         glow(p, point, 3+10*strength, color, 77*strength)
         disk(p, point, .8+strength, tint(color, 244*strength))
         if strength > .58:
-            star(p, point, 4, tint('#ffffff', 96*strength))
+            star(p, point, 4, tint('#203669' if light else '#ffffff', 96*strength))
     if labels:
-        _labels(p,w,h,figures,english)
+        _labels(p,w,h,figures,english,light)
     return len(dots), len(figures)
 
 
-def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, english=False):
+def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, english=False, style='black'):
     """Paint the current sky, or a specific UTC instant for a reproducible preview."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.setClipRect(QRectF(0,0,w,h), Qt.IntersectClip)
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.drawImage(QRectF(0,0,w,h), _nebula())
-    counts = _draw_atlas(p,w,h,time.time() if timestamp is None else timestamp,location,labels,english)
+    counts = _draw_atlas(p,w,h,time.time() if timestamp is None else timestamp,location,labels,english,style)
 
     rim = QLinearGradient(0,0,0,h)
     for pos,a in ((0,190),(.16,81),(.64,42),(.94,0)):
-        rim.setColorAt(pos,tint('#c8e0ff',a))
+        rim.setColorAt(pos,tint('#5176ae' if style=='light' else '#c8e0ff',a))
     p.setPen(QPen(rim,1.1))
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(QRectF(.8,.8,w-1.6,h-1.6),10,10)
@@ -125,17 +128,17 @@ def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, englis
     return counts
 
 
-def _render_chart(w, h, timestamp, location, labels, english):
+def _render_chart(w, h, timestamp, location, labels, english, style):
     # 工作线程只画 QImage，不访问 QWidget 或窗口句柄。
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     with QPainter(image) as p:
         counts = paint_sky(p, w, h, timestamp=timestamp, location=location,
-                           labels=labels, english=english)
+                           labels=labels, english=english, style=style)
     return image, counts
 
 
-def paint_meteor(p, w, h, phase, size, brightness, rightward):
+def paint_meteor(p, w, h, phase, size, brightness, rightward, light=False):
     # 流星逐渐拉长，末段收尾淡出。亮度集中在细芯，避免留下整条白线。
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
@@ -148,12 +151,12 @@ def paint_meteor(p, w, h, phase, size, brightness, rightward):
     tail = start + (end-start)*max(0., phase-.55)
     beam = QLinearGradient(tail,head)
     beam.setColorAt(0,tint('#476df4',0))
-    beam.setColorAt(.65,tint('#88bfff',60))
-    beam.setColorAt(1,tint('#e3f8ff',162))
+    beam.setColorAt(.65,tint('#3751b1' if light else '#88bfff',60))
+    beam.setColorAt(1,tint('#234392' if light else '#e3f8ff',162))
     p.setPen(QPen(beam,1.1*size))
     p.drawLine(tail,head)
     glow(p, head, 11*size, '#719fff', 56)
-    star(p, head, 3.6*size, tint('#d9f4ff',168))
+    star(p, head, 3.6*size, tint('#234392' if light else '#d9f4ff',168))
     disk(p, head, 1.2*size, tint('#ffffff',190))
     p.restore()
 
@@ -189,6 +192,7 @@ class _Meteor(Decoration):
         self.timeline.start()
 
     def sync(self, frame):
+        self.light = frame.style_key == 'light'
         now = time.monotonic()
         if not self.isVisible():
             if now < self.next_at:
@@ -205,7 +209,7 @@ class _Meteor(Decoration):
     def paintEvent(self, event):
         with QPainter(self) as p:
             paint_meteor(p, self.width(), self.height(), self.timeline.currentValue(),
-                         self.scale_factor, self.brightness, self.rightward)
+                         self.scale_factor, self.brightness, self.rightward, self.light)
 
 
 class SkyFrame(Decoration):
@@ -215,6 +219,7 @@ class SkyFrame(Decoration):
         self.renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-sky')
         self.pending = self.pending_key = self.chart = self.chart_key = None
         self.counts = (0, 0)
+        self.style_key = 'black'
 
     def suspend(self):
         self.meteor.stop()
@@ -231,7 +236,7 @@ class SkyFrame(Decoration):
         instant = int(time.time()//15)*15
         if not moving and self.chart_key:
             instant = self.chart_key[2]
-        key = (self.width(), self.height(), instant, tuple(location), labels, english)
+        key = (self.width(), self.height(), instant, tuple(location), labels, english, self.style_key)
         if self.pending is not None:
             if not self.pending.done():
                 return
@@ -245,10 +250,11 @@ class SkyFrame(Decoration):
             self.pending_key = key
             self.pending = self.renderer.submit(_render_chart, *key)
 
-    def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False):
+    def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False, style='black'):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
+        self.style_key = style
         self.follow(bounds, host)
         moving = motion and motion_allowed()
         self._sync_chart(location, labels, english, moving)

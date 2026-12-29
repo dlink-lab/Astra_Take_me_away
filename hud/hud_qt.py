@@ -51,7 +51,7 @@ from skin_scene import motion_allowed
 import skin_cosmos
 import global_cosmos
 from global_ocean import OceanFrame
-from global_view import client_frame, set_desktop_theme
+from global_view import client_frame, sample_surface, surface_style
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
@@ -263,7 +263,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
         self.global_view = None
-        self._theme_check_at = None
+        self._theme_check_at = 0
+        self._surface_task = None
+        self._scene_host = self._scene_color = self._scene_style = None
+        self._scene_hints = set()
+        self.palette_dialog = None
         self._theme_hint = _TooltipBubble()
         self._theme_hint_timer = QTimer(self)
         self._theme_hint_timer.setSingleShot(True)
@@ -425,6 +429,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _ui_hide(self):
         self._appear_timer.stop()
         self._theme_hint.hide()
+        self._theme_check_at = 0
         if self.global_view:
             self.global_view.suspend()
         if self._watch_dialog and not self._watch_dialog.keep_visible and self._watch_dialog.isVisible():
@@ -918,63 +923,67 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._theme_hint.show_tip(self.ui(message), self.geometry().center(), self._active_theme())
         self._theme_hint_timer.start(9000)
 
-    def _link_desktop_theme(self):
+    def _reset_scene_check(self):
         self._theme_hint.hide()
-        self._theme_check_at = None
-        if not self.global_view or self._demo_mode or not self.display_options.get('sync_codex_theme'):
-            return
-        mode = 'dark' if self.skin == 'cosmos' else 'light'
-        try:
-            set_desktop_theme(self.meter.home/'config.toml', mode)
-        except (OSError, ValueError):
-            self._theme_message('未能写入主题。请在 Codex 设置 → 外观中手动切换深浅色。')
-            return
-        self._theme_check_at = time.monotonic()+1.2
+        self._theme_check_at = 0
+        self._surface_task = None
+        if self.palette_dialog:
+            self.palette_dialog.close()
+            self.palette_dialog.deleteLater()
+            self.palette_dialog = None
 
-    def _check_desktop_theme(self, native):
-        # 每次切换只在宿主可见时抽样一次，不保存图像，不持续轮询颜色。
-        self._theme_check_at = None
-        points = [(native['x']+int(native['width']*x), native['y']+int(native['height']*y))
-                  for x,y in ((.28,.32),(.46,.59),(.68,.38),(.72,.61),(.34,.70))]
-        bg = background_color(self.desktop_colors.sample(points, {self.host['hwnd']}))
-        dark = self.skin == 'cosmos'
-        if bg and (QColor(bg).lightness() < 128) == dark:
-            return
-        if dark:
-            self._theme_message('若背景仍浅，请在 Codex 设置 → 外观中选「深色」，或完全退出并重开 Codex。')
-        else:
-            self._theme_message('若背景仍深，请在 Codex 设置 → 外观中选「浅色」，或完全退出并重开 Codex。')
-
-    def set_theme_link(self, enabled):
-        self.display_options['sync_codex_theme'] = enabled
-        if not self.save_preferences():
-            self.display_options['sync_codex_theme'] = not enabled
-            self._theme_message('保存失败，设置未更改')
-            return
-        self._link_desktop_theme()
+    def _check_scene_background(self, native):
+        # 仅在预览可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
+        hwnd = self.host['hwnd']
+        if self._scene_host != hwnd:
+            self._scene_host = hwnd
+            self._scene_color = self._scene_style = None
+            self._surface_task = None
+            self._theme_check_at = 0
+        if self._surface_task is not None:
+            if not self._surface_task.done():
+                return
+            color = self._surface_task.result()
+            self._surface_task = None
+            if color:
+                self._scene_color = color
+                self._scene_style = surface_style(color, self._scene_style)
+                if self.palette_dialog and self.palette_dialog.isVisible():
+                    self.palette_dialog.update_background(color)
+                # 只在第一次不匹配时轻提示，继续使用当前场景无需确认。
+                if self.skin not in self._scene_hints:
+                    self._scene_hints.add(self.skin)
+                    ideal = 'black' if self.skin == 'cosmos' else 'light'
+                    if self._scene_style != ideal and self.skin not in self.display_options.get('hidden_scene_tips', []):
+                        self._theme_message('已适配当前底色。想换原生配色，可打开「视图 → 全局视图配色」。')
+        now = time.monotonic()
+        if now >= self._theme_check_at:
+            self._theme_check_at = now + 8
+            self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
 
     def _sync_global_view(self):
         native = client_frame(self.host) if self.visible and self.app_active else None
         if not native:
             self.global_view.suspend()
             return
-        if self._theme_check_at is not None and time.monotonic() >= self._theme_check_at:
-            self._check_desktop_theme(native)
+        self._check_scene_background(native)
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
         if self.skin == 'ocean':
-            self.global_view.sync(area, self.host['hwnd'], options.get('ocean_motion', True))
+            self.global_view.sync(area, self.host['hwnd'], options.get('ocean_motion', True),
+                                  night=self._scene_style in ('black','gray','mid'))
             return
         self.global_view.sync(area, self.host['hwnd'], options.get('cosmos_motion', True),
                              options.get('sky_location', global_cosmos.BEIJING),
-                             options.get('sky_labels', False), self.ui.en)
+                             options.get('sky_labels', False), self.ui.en, self._scene_style or 'black')
 
     def set_global_view(self, skin):
         active = self.skin if self.global_view else None
         if self.closed or active == skin:
             return
         # 预览之间直接切换时，只保留首次进入前的浮窗主题。
+        self._reset_scene_check()
         if self.global_view:
             self.global_view.dispose()
             self.global_view = None
@@ -988,7 +997,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.preview_previous_skin = None
         self.apply_skin()
         self.draw()
-        self._link_desktop_theme()
         if self.global_view:
             self._sync_global_view()
 
@@ -996,8 +1004,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.global_view and skin in SKINS:
             self.global_view.dispose()
             self.global_view = self.preview_previous_skin = None
-            self._theme_hint.hide()
-            self._theme_check_at = None
+            self._reset_scene_check()
         super().set_skin(skin)
 
     def apply_skin(self):
@@ -1563,11 +1570,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.global_view and self.skin == 'ocean':
             sea = self.global_view
             value['global_ocean'] = dict(visible=sea.isVisible(), bounds=sea.geometry().getRect(),
-                                         animating=sea.school.isVisible())
+                                         animating=sea.school.isVisible(), night=sea.night)
         elif self.global_view:
             sky = self.global_view
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
-                                       animating=sky.meteor.isVisible(), stars=sky.counts[0],
+                                       animating=sky.meteor.isVisible(), stars=sky.counts[0], style=sky.style_key,
                                        figures=sky.counts[1], chart_time=sky.chart_key[2] if sky.chart_key else None)
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。
         for name, surface in (('hud', self), ('model_panel', self._watch_dialog)):
@@ -1770,6 +1777,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._tooltip.close()
         self._theme_hint_timer.stop()
         self._theme_hint.close()
+        if self.palette_dialog:
+            self.palette_dialog.close()
         if self.settings_dialog:
             self.settings_dialog.close()
         if self.display_dialog:

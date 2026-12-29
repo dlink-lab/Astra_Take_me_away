@@ -102,8 +102,8 @@ class DesktopColors:
                 return True
         return False
 
-    def sample(self,points,allowed):
-        if not self.available or self.foreground() not in allowed:return []
+    def sample(self,points,allowed,*,require_foreground=True):
+        if not self.available or (require_foreground and self.foreground() not in allowed):return []
         dc=self.u.GetDC(None)
         if not dc:return []
         result=[]

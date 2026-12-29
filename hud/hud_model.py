@@ -327,8 +327,9 @@ def display_options(raw=None):
         options['rate_mode'] = 'total'
     if raw.get('sky_labels') is True:
         options['sky_labels'] = True
-    if raw.get('sync_codex_theme') is True:
-        options['sync_codex_theme'] = True
+    hidden_tips = raw.get('hidden_scene_tips')
+    if isinstance(hidden_tips, list) and hidden_tips:
+        options['hidden_scene_tips'] = [k for k in ('cosmos','ocean') if k in hidden_tips]
     site = raw.get('sky_location')
     if (isinstance(site, list) and len(site) == 2
             and all(type(v) in (float, int) and -bound <= v <= bound
