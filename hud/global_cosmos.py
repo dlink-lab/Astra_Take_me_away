@@ -103,7 +103,7 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english):
     colors = ('#b9dcff', '#eff6ff', '#ffe2bd')
     with QPainter(image) as q:
         q.setRenderHint(QPainter.Antialiasing)
-        q.setPen(stroke(tint('#accfff', 167), .92*density))
+        q.setPen(stroke(tint('#b6d5ff', 198), .98*density))
         q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
         for x,y,mag,ci in dots:
             color = colors[0 if ci < .25 else 1 if ci < .9 else 2]
@@ -112,26 +112,26 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english):
             groups.setdefault((level,color),[]).append(point)
             if mag < 3.4:
                 strength = min(1., (4-mag)/4)
-                glow(q, point, (5+12*strength)*density**2, color, 143*strength)
+                glow(q, point, (5+12*strength)*density**2, color, 187*strength)
                 if mag < 2.3:
-                    star(q, point, (2.8+4.4*strength)*density, tint(color,245))
+                    star(q, point, (3.1+5*strength)*density, tint(color,255))
                 if 40 < y < .74*h and (y < .17*h or x > .76*w or .19*w < x < .28*w):
                     highlights.append((point, strength, color))
         for (level,color), points in sorted(groups.items(), reverse=True):
-            diameter = (4.2,3.8,3.2,2.8,2.35,1.95,1.65,1.35)[level]
-            alpha = (255,255,255,255,255,239,212,180)[level]
+            diameter = (4.6,4.1,3.5,3.,2.5,2.1,1.76,1.44)[level]
+            alpha = (255,255,255,255,255,251,234,206)[level]
             q.setPen(stroke(tint(color, alpha), diameter*density))
             q.drawPoints(points)
-        # 对合成后的星光统一限亮，密集星团、交叉连线也不盖住正文或输入框。
-        fade = QLinearGradient(0,h*.69,0,h*.78)
-        fade.setColorAt(0, QColor(0,0,0,49))
-        fade.setColorAt(1, QColor(0,0,0,31))
+        # 上方保留亮星，正文随背景微光减弱逐步提亮，输入区单独限亮。
+        fade = QLinearGradient(0,0,0,h)
+        for pos, alpha in ((0,64), (.20,49), (.42,54), (.69,54), (.78,26)):
+            fade.setColorAt(pos, QColor(0,0,0,alpha))
         q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
         q.fillRect(image.rect(), fade)
     p.drawImage(0,0,image)
     for point, strength, color in highlights:
-        glow(p, point, 3+10*strength, color, 60*strength)
-        disk(p, point, .75+strength, tint(color, 224*strength))
+        glow(p, point, 3+10*strength, color, 77*strength)
+        disk(p, point, .8+strength, tint(color, 244*strength))
         if strength > .58:
             star(p, point, 4, tint('#ffffff', 96*strength))
     if labels:
