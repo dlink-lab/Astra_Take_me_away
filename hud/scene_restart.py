@@ -149,6 +149,31 @@ class PaletteChange:
             self.backup.unlink()
 
 
+class _KeyboardInput(ctypes.Structure):
+    _fields_ = [('wVk', W.WORD), ('wScan', W.WORD), ('dwFlags', W.DWORD),
+                ('time', W.DWORD), ('dwExtraInfo', ctypes.c_size_t)]
+
+
+class _InputData(ctypes.Union):
+    # INPUT's union is sized by MOUSEINPUT, including its pointer-aligned last field.
+    _fields_ = [('ki', _KeyboardInput), ('mouse', W.BYTE * (32 if ctypes.sizeof(W.HWND) == 8 else 24))]
+
+
+class _Input(ctypes.Structure):
+    _anonymous_ = ('data',)
+    _fields_ = [('type', W.DWORD), ('data', _InputData)]
+
+
+class _GuiThreadInfo(ctypes.Structure):
+    _fields_ = [('cbSize', W.DWORD), ('flags', W.DWORD), ('hwndActive', W.HWND),
+                ('hwndFocus', W.HWND), ('hwndCapture', W.HWND), ('hwndMenuOwner', W.HWND),
+                ('hwndMoveSize', W.HWND), ('hwndCaret', W.HWND), ('rcCaret', W.RECT)]
+
+
+class UnsafeFocus(OSError):
+    """Do not redirect keystrokes after a focus change or conflicting input."""
+
+
 class CodexProcess:
     """Pin the actual process, not its reusable PID or a window title."""
     def __init__(self, host):
@@ -156,6 +181,11 @@ class CodexProcess:
         self.pid = host['pid']
         self.kernel = windows_dll('kernel32')
         self.user = windows_dll('user32')
+        self.user.GetForegroundWindow.restype = W.HWND
+        self.user.GetAncestor.restype = W.HWND
+        self.user.GetAsyncKeyState.restype = W.SHORT
+        self.user.SendInput.argtypes = [W.UINT, ctypes.POINTER(_Input), ctypes.c_int]
+        self.user.SendInput.restype = W.UINT
         self.kernel.OpenProcess.restype = W.HANDLE
         self.handle = W.HANDLE(self.kernel.OpenProcess(0x101000, False, self.pid))
         if not self.handle:
@@ -179,14 +209,52 @@ class CodexProcess:
         if owner.value != self.pid or not self.user.IsWindowVisible(self.hwnd) or self.exited():
             raise OSError
 
-    def request_exit(self):
+    def _check_keys(self):
+        # Mouse buttons, Shift, Ctrl, Alt, Windows keys and Q must all be up.
+        if any(self.user.GetAsyncKeyState(vk) & 0x8000 for vk in (1,2,4,16,17,18,91,92,81)):
+            raise UnsafeFocus
+
+    def request_exit(self, source=None):
         # Resolve the registered launch target on Qt's COM-initialized UI thread before closing.
         item = ctypes.c_void_p()
         if windows_dll('shell32').SHParseDisplayName(LAUNCH_TARGET, None, ctypes.byref(item), 0, None):
             raise OSError
         windows_dll('ole32').CoTaskMemFree(item)
         self._verify_window()
-        if not self.user.PostMessageW(self.hwnd, 0x0010, 0, 0):  # WM_CLOSE, the app may decline.
+        user = self.user
+        if user.IsIconic(self.hwnd) or not user.IsWindowEnabled(self.hwnd):
+            raise UnsafeFocus
+        self._check_keys()
+        current = user.GetForegroundWindow()
+        if current != self.hwnd.value:
+            # Transfer focus only from the exact confirmation dialog that the user clicked.
+            if not source or current != source or not user.SetForegroundWindow(self.hwnd):
+                raise UnsafeFocus
+            # Cross-thread activation is asynchronous. Let the target handle it before checking focus.
+            if not user.SendMessageTimeoutW(self.hwnd, 0, 0, 0, 0x0002, 150, None):  # WM_NULL
+                raise UnsafeFocus
+
+        # Closing a Codex window can leave the app running in the tray. Use Quit once.
+        keys = (_Input * 4)()
+        for event, vk, flags in zip(keys, (17,81,81,17), (0,0,2,2)):
+            event.type = 1  # INPUT_KEYBOARD
+            event.ki.wVk = vk
+            event.ki.dwFlags = flags
+        info = _GuiThreadInfo(ctypes.sizeof(_GuiThreadInfo))
+        self._verify_window()
+        if (not user.GetGUIThreadInfo(0, ctypes.byref(info)) or info.flags & 0x1e
+                or info.hwndActive != self.hwnd.value or not info.hwndFocus
+                or user.GetAncestor(W.HWND(info.hwndFocus), 2) != self.hwnd.value):
+            raise UnsafeFocus
+        self._check_keys()
+        if user.GetForegroundWindow() != self.hwnd.value:
+            raise UnsafeFocus
+        sent = user.SendInput(4, keys, ctypes.sizeof(_Input))
+        if sent != 4:
+            # Release only keys left down by a partial insertion. Never retry the chord.
+            if sent:
+                releases = (_Input * 2)(keys[2], keys[3]) if sent == 2 else (_Input * 1)(keys[3])
+                user.SendInput(len(releases), releases, ctypes.sizeof(_Input))
             raise OSError
 
     def exited(self):
@@ -206,7 +274,7 @@ class SceneRestart:
         self.timer.timeout.connect(self.poll)
         self.process = None
 
-    def start(self, scene):
+    def start(self, scene, source=None):
         if self.process:
             return '正在等待 Codex 退出。'
         host = self.hud.host
@@ -220,10 +288,13 @@ class SceneRestart:
             return '无法安全读取配色或备份。请在 Codex 设置 → 外观中手动切换。'
         try:
             self.process = CodexProcess(host)
-            self.process.request_exit()
+            self.process.request_exit(source)
+        except UnsafeFocus:
+            self.stop()
+            return '未发送 Ctrl+Q。请松开按键，保持 Codex 在前台，再点一次。'
         except OSError:
             self.stop()
-            return '无法正常关闭此窗口。请在 Codex 设置 → 外观中手动切换。'
+            return '无法请求 Codex 正常退出。请在 Codex 设置 → 外观中手动切换。'
         self.deadline = time.monotonic() + 20
         self.reminded = False
         self.timer.start(250)
@@ -243,13 +314,13 @@ class SceneRestart:
             if not exited and time.monotonic() < self.deadline:
                 if not self.reminded and time.monotonic() >= self.deadline - 16:
                     self.reminded = True
-                    self.hud._theme_message('Codex 仍在运行。若已收起到托盘，请在托盘中退出 Codex。')
+                    self.hud._theme_message('正在等 Codex 退出。请查看退出确认框，或在 Codex 中手动退出。')
                 return
         except OSError:
             exited = False
         self.stop()
         if not exited:
-            self.hud._theme_message('未确认 Codex 退出，配色未改。请完全退出并重开后重试。')
+            self.hud._theme_message('未确认 Codex 退出，配色未改。请检查退出快捷键后重试。')
             return
         try:
             self.change.commit()

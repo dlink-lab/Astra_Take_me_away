@@ -1,12 +1,13 @@
 """The real Codex process and user settings are never touched in these tests."""
 from concurrent.futures import Future
+import ctypes
 import os
 from pathlib import Path
 import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QEvent
@@ -14,7 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from hud_qt import QtHUDWindow
-from scene_restart import APP_ID, BACKUP, PaletteChange
+from scene_restart import APP_ID, BACKUP, CodexProcess, PaletteChange, UnsafeFocus
 
 
 SOURCE = (b'\xef\xbb\xbf[desktop]\r\nappearanceTheme = "system" # original\r\n'
@@ -82,6 +83,102 @@ class PaletteTests(unittest.TestCase):
                 self.change('cosmos')
             self.assertEqual(self.config.read_bytes(),raw)
             self.assertFalse(self.backup.exists())
+
+
+@unittest.skipUnless(os.name=='nt','Windows quit request')
+class QuitCommandTests(unittest.TestCase):
+    def setUp(self):
+        # Never send input or window messages to the live desktop.
+        self.process = CodexProcess.__new__(CodexProcess)
+        self.process.hwnd = ctypes.c_void_p(123)
+        self.process.pid = 456
+        self.process.handle = 789
+        self.process.kernel = Mock()
+        self.process.kernel.WaitForSingleObject.return_value = 258
+        user = self.user = self.process.user = Mock()
+        def owner(hwnd, pid):
+            pid._obj.value = 456
+            return 42
+        def focus(thread, info):
+            info._obj.hwndActive = 123
+            info._obj.hwndFocus = 124
+            return True
+        user.GetWindowThreadProcessId.side_effect = owner
+        user.GetGUIThreadInfo.side_effect = focus
+        user.GetAncestor.return_value = 123
+        user.GetForegroundWindow.return_value = 123
+        user.IsIconic.return_value = False
+        user.GetAsyncKeyState.return_value = 0
+        user.SendInput.return_value = 4
+        api = self.enterContext(patch('scene_restart.windows_dll')).return_value
+        api.SHParseDisplayName.return_value = 0
+
+    def test_quit_is_one_ctrl_q_chord_never_window_close(self):
+        self.process.request_exit()
+        self.user.PostMessageW.assert_not_called()
+        self.user.SendInput.assert_called_once()
+        count, events, size = self.user.SendInput.call_args.args
+        self.assertEqual((count,size),(4,40 if ctypes.sizeof(ctypes.c_void_p)==8 else 28))
+        self.assertEqual([(e.type,e.ki.wVk,e.ki.dwFlags) for e in events],
+                         [(1,17,0),(1,81,0),(1,81,2),(1,17,2)])
+
+    def test_only_the_clicked_dialog_can_return_focus_to_codex(self):
+        self.user.GetForegroundWindow.side_effect = [999, 123]
+        self.process.request_exit(999)
+        self.user.SetForegroundWindow.assert_called_once_with(self.process.hwnd)
+        self.user.SendMessageTimeoutW.assert_called_once_with(self.process.hwnd,0,0,0,2,150,None)
+        self.user.SendInput.assert_called_once()
+
+    def test_slow_activation_or_missing_keyboard_focus_cancels_quit(self):
+        self.user.GetForegroundWindow.return_value = 999
+        self.user.SendMessageTimeoutW.return_value = 0
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit(999)
+        self.user.GetForegroundWindow.return_value = 123
+        self.user.GetGUIThreadInfo.side_effect = None
+        self.user.GetGUIThreadInfo.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.SendInput.assert_not_called()
+
+    def test_focus_stolen_before_or_after_activation_cancels_quit(self):
+        for sequence in ([555], [999,555], [123,555]):
+            self.user.GetForegroundWindow.side_effect = sequence
+            with self.assertRaises(UnsafeFocus):
+                self.process.request_exit(999)
+            self.user.SendInput.assert_not_called()
+        self.user.SetForegroundWindow.assert_called_once()
+
+    def test_foreign_child_or_disabled_host_never_receives_keys(self):
+        self.user.GetAncestor.return_value = 333
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.GetAncestor.return_value = 123
+        self.user.IsWindowEnabled.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.SendInput.assert_not_called()
+
+    def test_pressed_keys_or_refused_activation_abort_without_input(self):
+        self.user.GetForegroundWindow.return_value = 999
+        for held in (16,17,18,81,91,92,1,2):
+            self.user.GetAsyncKeyState.side_effect = lambda key: 0x8000 if held == key else 0
+            with self.assertRaises(UnsafeFocus):
+                self.process.request_exit(999)
+        self.user.SetForegroundWindow.assert_not_called()
+        self.user.GetAsyncKeyState.side_effect = None
+        self.user.SetForegroundWindow.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit(999)
+        self.user.SendInput.assert_not_called()
+
+    def test_partial_input_only_releases_keys_never_retries_quit(self):
+        self.user.SendInput.side_effect = [2,2]
+        with self.assertRaises(OSError):
+            self.process.request_exit()
+        self.assertEqual(self.user.SendInput.call_count,2)
+        releases = self.user.SendInput.call_args.args[1]
+        self.assertEqual([(e.ki.wVk,e.ki.dwFlags) for e in releases],[(81,2),(17,2)])
 
 
 @unittest.skipUnless(os.name=='nt','Windows global themes')
@@ -173,6 +270,18 @@ class RestartTests(unittest.TestCase):
         self.assertFalse(self.job.timer.isActive())
         self.assertEqual(self.config.read_bytes(),SOURCE)
         self.assertFalse(self.backup.exists())
+        self.launch.assert_not_called()
+
+    def test_focus_error_keeps_confirmation_open_and_config_unchanged(self):
+        self.w._show_scene_palette()
+        dialog = self.w.palette_dialog
+        self.proc.request_exit.side_effect = UnsafeFocus
+        self.click('应用配色并重启 Codex')
+        self.proc.request_exit.assert_called_once_with(int(dialog.winId()))
+        self.assertTrue(dialog.isVisible())
+        self.assertIn('Ctrl+Q',dialog.status.text())
+        self.assertFalse(self.job.timer.isActive())
+        self.assertEqual(self.config.read_bytes(),SOURCE)
         self.launch.assert_not_called()
 
     def test_launch_failure_is_reported_and_backup_kept(self):

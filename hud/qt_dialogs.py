@@ -511,7 +511,7 @@ class ScenePaletteDialog(_ScrollableSettings):
                       '将备份原配色，切换 Codex 明暗模式、背景、文字和强调色，并关闭窗口透明效果。')
         note.setWordWrap(True)
         self.body.addWidget(note)
-        warning = QLabel('请先保存工作。重启可能中断正在进行的任务。')
+        warning = QLabel('请先保存工作。将向 Codex 发送 Ctrl+Q 退出，可能中断任务。')
         warning.setObjectName('status')
         warning.setWordWrap(True)
         self.body.addWidget(warning)
@@ -535,7 +535,7 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.footer.addWidget(apply)
 
     def restart(self):
-        error = self.hud.scene_restart.start(self.skin)
+        error = self.hud.scene_restart.start(self.skin, int(self.winId()))
         if error:
             self.ui.set(self.status, error)
             return
