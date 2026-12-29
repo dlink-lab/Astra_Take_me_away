@@ -27,7 +27,7 @@ from PySide6.QtGui import (
 
 from skin_scene import LayerScene, tint, trace_surface
 
-NEEDLE = '#e84e29'
+LEVEL = '#3ed6af'
 IRON = '#151719'
 RIM = '#444648'
 ROLL_SECONDS = 0.22
@@ -70,8 +70,8 @@ def enamel(rect):
     for stop, color in (
         (0, '#624b34'),
         (0.22, '#aa9474'),
-        (0.4, '#c7b491'),
-        (0.56, '#d0bd98'),
+        (0.4, '#eed9a9'),
+        (0.56, '#ffe4b4'),
         (0.78, '#ac956c'),
         (1, '#64462b'),
     ):
@@ -88,11 +88,11 @@ def worn_glass():
     with QPainter(tile) as p:
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
-        for _ in range(480):
+        for _ in range(125):
             x, y = rng.random() * 48, rng.random() * 36
-            p.setBrush(tint('#160f09' if rng.random() < 0.84 else '#c2b38c', rng.randrange(40, 130)))
+            p.setBrush(tint('#160f09' if rng.random() < 0.84 else '#c2b38c', rng.randrange(18, 65)))
             p.drawEllipse(P(x, y), rng.uniform(0.1, 0.58), rng.uniform(0.12, 0.39))
-        for _ in range(9):
+        for _ in range(3):
             x, y = rng.uniform(0, 48), rng.uniform(0, 36)
             p.setBrush(tint('#853d16', 80))
             p.drawEllipse(P(x, y), 1.6, 0.85)
@@ -100,7 +100,7 @@ def worn_glass():
             p.drawEllipse(P(x + 0.22, y - 0.12), 0.9, 0.56)
         for _ in range(15):
             x, y = rng.random() * 48, rng.random() * 36
-            p.setPen(QPen(tint('#180e07', rng.randrange(55, 148)), 0.34))
+            p.setPen(QPen(tint('#180e07', rng.randrange(20, 80)), 0.34))
             p.drawLine(P(x, y), P(x + rng.uniform(2, 11), y + rng.uniform(-1, 1)))
     return QBrush(tile)
 
@@ -114,6 +114,7 @@ def raised_digit(p, rect, text, ink):
     p.drawText(rect, Qt.AlignCenter, text)
     p.save()
     p.setBrushOrigin(rect.topLeft() + P(11 * ord(text[0]) if text else 0, 0))
+    p.setOpacity(0.20)
     p.setPen(QPen(chipped_paint(), 1))
     p.drawText(rect, Qt.AlignCenter, text)
     p.restore()
@@ -416,7 +417,7 @@ def stamped_label(text, face, rgb, w, h, flags, scale):
             q.fillRect(rect, color)
         return result
 
-    bevel = 0.96 if face.pixelSize() >= 13 else 0.68
+    bevel = 0.65 if face.pixelSize() >= 13 else 0.46
     d = P(bevel * 0.7, bevel)
     c = QColor.fromRgba(rgb)
     metal_ink = c.darker(117 if c.saturation() > 98 else 142)
@@ -428,7 +429,7 @@ def stamped_label(text, face, rgb, w, h, flags, scale):
         # Wear only the relief itself. The background steel and the label bounds stay intact.
         p.setCompositionMode(QPainter.CompositionMode_SourceAtop)
         p.setBrushOrigin(P(w, h))
-        p.setOpacity(0.76 if face.pixelSize() < 12 else 1)
+        p.setOpacity(0.08)
         p.fillRect(rect, chipped_paint())
     return result
 
@@ -484,7 +485,7 @@ def oxidation():
 def weather(p, box, seed):
     p.save()
     p.setRenderHint(QPainter.SmoothPixmapTransform)
-    p.setOpacity(0.76)
+    p.setOpacity(0.22)
     p.drawPixmap(box, oxidation(), QRectF(seed * 96, 0, 96, 96))
     p.restore()
 
@@ -606,15 +607,7 @@ def plate(p, box, t, fill, edge=None, bolts=True):
 def draw_plate(p, box, fill, edge, bolts):
     p.save()
     p.fillRect(box.translated(0.8, 1.3), tint(IRON, 162))
-    # Separate rolled steel panels from the same material pass as the reference.
-    texture = steel_texture('steam-plates.jpg')
-    top, height = (148, 108) if box.height() < 46 else (267, 168) if box.height() > 57 else (12, 124)
-    if not bolts:
-        # Leave a lighter strip behind the quota labels and avoid repeating the timing-panel pits.
-        p.setOpacity(0.78)
-        top, height = 267, 168
-    p.drawImage(box, texture, QRectF(15, top, 642, height))
-    p.setOpacity(1)
+    brushed_steel(p, box, 'steam-plates.jpg', QRectF(34, 281, 604, 132))
     if fill and fill.alpha() < 128:
         p.fillRect(box, fill)
     p.setPen(QPen(edge or QColor(RIM), 1))
@@ -623,11 +616,6 @@ def draw_plate(p, box, fill, edge, bolts):
     p.setPen(QPen(tint('#fff9ea', 150), 0.8))
     p.drawRect(box.adjusted(1, 1, -1, -1))
     if bolts:
-        for i in range(3):
-            scuff(p, box.left() + 8 + i * 3, box.top() + 1, 13 + i * 2, box.height() * 0.41, 120 - i * 18)
-            scuff(
-                p, box.right() - 6, box.bottom() - 5 - i * 3, -25 - i * 3, -box.height() * 0.32, 117 - i * 14
-            )
         for x in (box.left() + 4, box.right() - 4):
             for y in (box.top() + 4, box.bottom() - 4):
                 bolt(p, x, y, 1.6)
@@ -658,84 +646,48 @@ def scuff(p, x, y, dx, dy, depth):
     p.strokePath(mark, QPen(shadow, 0.85))
 
 
-def battered_case(p, w, h):
+def brass(box):
+    g = QLinearGradient(box.topLeft(), box.bottomRight())
+    for stop, color in ((0, '#795022'), (.26, '#e5b867'), (.42, '#fff2bb'),
+                        (.58, '#ad7736'), (.83, '#e3ba73'), (1, '#735022')):
+        g.setColorAt(stop, QColor(color))
+    return g
+
+
+@lru_cache(maxsize=1)
+def patina():
+    # 细拉丝和浅氧化斑按固定种子平铺，避免边框堆积暗锈，也不随数据刷新而闪动。
+    tile = QPixmap(408, 360)
+    tile.setDevicePixelRatio(2)
+    tile.fill(Qt.transparent)
     rng = Random(1921)
-    for i in range(42):
-        side = i % 2
-        x = rng.uniform(2, 17)
-        y = rng.uniform(4, h - 6)
-        length = rng.uniform(11, 49)
-        scuff(
-            p,
-            w - x if side else x,
-            y,
-            length * (-1 if side else 1),
-            rng.uniform(-43, 41),
-            rng.randint(110, 218),
-        )
-    for i in range(24):
-        x = rng.uniform(5, w - 5)
-        y = rng.uniform(2, 11)
-        scuff(
-            p,
-            x,
-            y if i % 2 else h - y,
-            rng.uniform(-38, 18),
-            rng.uniform(10, 28) * (1 if i % 2 else -1),
-            rng.randint(65, 165),
-        )
-    # Punch marks are hollow, with a dark upper rim and a bright lower bevel.
-    for i in range(25):
-        x = rng.uniform(3, 14)
-        y = rng.uniform(20, h - 24)
-        p.save()
-        p.translate(x if i % 2 else w - x, y)
-        p.rotate(rng.uniform(-60, 60))
-        a = rng.uniform(1, 3.6)
-        p.setPen(Qt.NoPen)
-        p.setBrush(tint('#fff4d8', 185))
-        p.drawEllipse(P(0.45, 0.65), a, a * 0.63)
-        p.setBrush(QColor('#362119'))
-        p.drawEllipse(P(), a, a * 0.63)
-        p.setBrush(tint('#74503d', 188))
-        p.drawEllipse(P(0.2, 0.35), a * 0.72, a * 0.41)
-        p.restore()
-    if h < 200:
-        return
+    with QPainter(tile) as q:
+        q.setRenderHint(QPainter.Antialiasing)
+        for _ in range(580):
+            x, y = rng.uniform(-8, 204), rng.uniform(0, 180)
+            ink = rng.choice(('#5b4631', '#fffbea'))
+            q.setPen(QPen(tint(ink, rng.randint(10, 42)), .42))
+            q.drawLine(P(x, y), P(x + rng.uniform(4, 40), y + .28))
+        q.setPen(Qt.NoPen)
+        for _ in range(28):
+            x, y = rng.uniform(4, 200), rng.uniform(4, 176)
+            for _ in range(12):
+                q.setBrush(tint('#85411e', rng.randint(22, 80)))
+                q.drawEllipse(P(rng.gauss(x, 1.2), rng.gauss(y, .86)), rng.uniform(.2, .9), rng.uniform(.2, .66))
+    return QBrush(tile)
+
+
+def brushed_steel(p, box, name, source):
     p.save()
-    p.translate(w - 1, round(h * 0.51))
-    cut = QPainterPath(P(2, -33))
-    for x, y in (
-        (-4, -29),
-        (-3, -24),
-        (-9, -20),
-        (-7, -18),
-        (-12, -15),
-        (-10, -10),
-        (-13, -4),
-        (-11, 2),
-        (-12, 6),
-        (-8, 9),
-        (-10, 14),
-        (-6, 17),
-        (-5, 24),
-        (-1, 26),
-        (1, 29),
-    ):
-        cut.lineTo(x, y)
-    cut.closeSubpath()
-    p.strokePath(cut, QPen(QColor('#562d16'), 5))
-    p.strokePath(cut, QPen(QColor('#e3dbca'), 3))
-    p.strokePath(cut, QPen(QColor('#29211d'), 1.7))
-    p.fillPath(cut, QColor('#0a0909'))
-    p.setClipPath(cut, Qt.IntersectClip)
-    gear(p, P(7, -6), 16, 13, 8)
-    for x in (-4, -1):
-        wire = QPainterPath(P(x - 1, -27))
-        wire.cubicTo(x - 3, -8, x + 4, 7, x - 2, 26)
-        p.strokePath(wire, QPen(QColor('#4f2514'), 2.4))
-        p.strokePath(wire.translated(-0.6, 0), QPen(QColor('#ad6038'), 0.57))
-    p.fillPath(cut, grain())
+    g = QLinearGradient(box.topLeft(), box.bottomRight())
+    for pos, color in ((0, '#b2afa5'), (.22, '#e8e4d6'), (.43, '#c4c5be'),
+                       (.72, '#e1ded4'), (1, '#aaa9a3')):
+        g.setColorAt(pos, QColor(color))
+    p.fillRect(box, g)
+    p.setOpacity(.27)
+    p.drawImage(box, steel_texture(name), source)
+    p.setOpacity(1)
+    p.fillRect(box, patina())
     p.restore()
 
 
@@ -745,20 +697,125 @@ def shell(p, w, h, t, pill, compact, stops):
     mask = QPainterPath()
     mask.addRoundedRect(outer, 4, 4)
     p.setClipPath(mask, Qt.IntersectClip)
-    # Keep the distressed lips full size when modules are hidden or expanded.
-    tex = steel_texture()
-    if pill:
-        p.drawImage(outer, tex, QRectF(4, 6, 688, 71))
-    else:
-        p.drawImage(QRectF(0, 0, w, 40), tex, QRectF(0, 0, 696, 80))
-        p.drawImage(QRectF(0, 40, w, h - 60), tex, QRectF(0, 80, 696, 1084))
-        p.drawImage(QRectF(0, h - 20, w, 20), tex, QRectF(0, 1164, 696, 40))
-        battered_case(p, w, h)
+    brushed_steel(p, outer, 'steam-steel.jpg', QRectF(70, 95, 548, 990))
+    if not pill:
+        rim = outer.adjusted(3, 3, -3, -3)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor('#514636'), 2))
+        p.drawRoundedRect(rim, 3, 3)
+        p.setPen(QPen(QBrush(brass(rim)), 1.2))
+        p.drawRoundedRect(rim, 3, 3)
         for x in (8, w - 8):
             for y in (8, h - 8):
                 bolt(p, x, y, 2.65)
     p.strokePath(mask, QPen(QColor('#464441'), 2))
     p.strokePath(mask, QPen(tint('#faf6e9', 130), 0.65))
+    p.restore()
+
+
+# 机芯采用同一模数，每枚轮的节圆半径为齿数的一半。
+TRAIN = ((13, 13, 24, 0), (33, 13, 16, 0.5), (33, 31, 20, 0), (17, 31, 12, 0.5), (47, 13, 12, 0))
+
+
+@lru_cache(maxsize=4)
+def wheel_tile(teeth):
+    r = teeth / 2
+    side = int(r) + 2
+    tile = QPixmap(side * 8, side * 8)
+    tile.setDevicePixelRatio(4)
+    tile.fill(Qt.transparent)
+    path = QPainterPath()
+    for i in range(teeth):
+        for u, dr in ((-.5, -.95), (-.30, -.95), (-.16, .8), (.16, .8), (.30, -.95)):
+            a = math.tau * (i+u) / teeth
+            pt = P(math.cos(a)*(r+dr), math.sin(a)*(r+dr))
+            (path.lineTo if path.elementCount() else path.moveTo)(pt)
+    path.closeSubpath()
+    path.addEllipse(P(), r*.70, r*.70)
+    with QPainter(tile) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(side, side)
+        alloy = metal(path.boundingRect()) if teeth == 16 else brass(path.boundingRect())
+        p.strokePath(path, QPen(QColor('#261b0b'), .75))
+        p.fillPath(path, alloy)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(tint('#fff1bd', 205), .35))
+        p.drawEllipse(P(), r*.79, r*.79)
+        p.setPen(QPen(QBrush(alloy), r*.13))
+        for _ in range(6):
+            p.drawLine(P(), P(r*.76, 0))
+            p.rotate(60)
+        p.setBrush(alloy)
+        p.setPen(QPen(QColor('#4d341a'), .5))
+        p.drawEllipse(P(), r*.29, r*.29)
+    return tile
+
+
+@lru_cache(maxsize=1)
+def movement_window():
+    # 顺着轮组铣出的开口，转角处保留抛光钢肩。
+    cut = QPainterPath(P(2, 15))
+    cut.cubicTo(2, 5, 11, 0, 21, 4)
+    cut.cubicTo(28, 7, 41, 1, 50, 7)
+    cut.lineTo(50, 17)
+    cut.cubicTo(42, 20, 48, 35, 38, 41)
+    cut.cubicTo(30, 46, 25, 39, 17, 40)
+    cut.cubicTo(8, 41, 7, 34, 7, 29)
+    cut.cubicTo(7, 23, 2, 22, 2, 15)
+    cut.closeSubpath()
+    return cut
+
+
+def movement(p, origin, angle):
+    p.save()
+    p.translate(origin)
+    cut = movement_window()
+    p.setClipPath(cut, Qt.IntersectClip)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    for x, y, teeth, phase in TRAIN:
+        p.save()
+        p.translate(x, y)
+        p.rotate(((-1 if phase else 1) * angle * 24 + 360 * phase) / teeth)
+        tile = wheel_tile(teeth)
+        side = tile.width() / (2 * tile.devicePixelRatio())
+        p.drawPixmap(P(-side, -side), tile)
+        p.restore()
+    # 桥板固定在机壳上，不随轮组旋转。
+    bridge = QPainterPath(P(0, 7))
+    bridge.cubicTo(13, 6, 9, 19, 21, 20)
+    bridge.cubicTo(31, 21, 26, 33, 44, 34)
+    p.strokePath(bridge.translated(0, 1), QPen(tint('#070a0d', 198), 4.8))
+    p.strokePath(bridge, QPen(QBrush(metal(bridge.boundingRect())), 3.4))
+    p.strokePath(bridge.translated(0, -.7), QPen(tint('#fff5d4', 182), .55))
+    for x, y, teeth, _ in TRAIN:
+        if teeth >= 20:
+            p.setPen(QPen(QColor('#6c4e23'), .55))
+            p.setBrush(brass(QRectF(x-3, y-3, 6, 6)))
+            p.drawEllipse(P(x,y), 3, 3)
+            p.setBrush(QColor('#842038'))
+            p.drawEllipse(P(x,y), 1.64, 1.64)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor('#ffc0ae'))
+            p.drawEllipse(P(x-.6, y-.7), .54, .54)
+        else:
+            bolt(p, x, y, 1.55)
+    p.strokePath(cut, QPen(tint('#080808', 140), 2.5))
+    p.restore()
+
+
+def clockwork_ant(p, center):
+    p.save()
+    p.translate(center)
+    p.setPen(QPen(QColor('#352b20'), 1.15, Qt.SolidLine, Qt.RoundCap))
+    for side in (-1, 1):
+        for x in (-4, 0, 4):
+            p.drawPolyline(QPolygonF([P(x*.55, 1), P(x*1.45, side*5), P(x*2+1, side*8)]))
+        p.drawPolyline(QPolygonF([P(6, 0), P(10, side*5), P(14, side*4)]))
+    for x, r in ((-7, 4.6), (0, 3), (6, 3.6)):
+        body = QRectF(x-r, -r*.82, 2*r, 1.64*r)
+        p.setBrush(brass(body))
+        p.drawEllipse(body)
+    bolt(p, 0, 0, 1.8)
     p.restore()
 
 
@@ -865,22 +922,6 @@ class DrumRollState:
                 self.slots[i - 1] = pending[i - 1]
 
 
-def face(p, c, r):
-    p.setBrush(metal(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)))
-    p.setPen(QPen(QColor('#363330'), 1))
-    p.drawEllipse(c, r, r)
-    f = QRadialGradient(c - P(0, r * 0.35), r * 1.15)
-    f.setColorAt(0, QColor('#33383a'))
-    f.setColorAt(1, QColor('#080a0a'))
-    p.setBrush(f)
-    p.drawEllipse(c, r - 2.5, r - 2.5)
-    p.setBrush(grain())
-    p.drawEllipse(c, r - 3, r - 3)
-    p.setBrush(Qt.NoBrush)
-    p.setPen(QPen(tint('#ffffff', 100), 0.85))
-    p.drawArc(QRectF(c.x() - r + 3, c.y() - r + 3, 2 * r - 6, 2 * r - 6), 51 * 16, 87 * 16)
-
-
 @lru_cache(maxsize=120)
 def glyph_strip(ch, width, height):
     # Shared by the counters and the two quota clocks. Use 3x sampling on the tiny dials.
@@ -895,7 +936,7 @@ def glyph_strip(ch, width, height):
         painter.fillRect(bounds, g)
         painter.fillRect(bounds, grain())
         painter.fillRect(QRectF(0.1, height * 0.18, width, 0.55), tint('white', 45))
-        painter.setPen(QColor('#b9a47f'))
+        painter.setPen(QColor('#dfc898'))
         f = font(height * (0.80 if ch.isdigit() else 0.69))
         painter.setFont(f)
         painter.translate(bounds.center())
@@ -945,59 +986,51 @@ def counter_cell(p, rect, ch, slot=None, now=0):
     p.fillRect(rect, worn_glass())
 
 
-def needle_angle(remaining):
-    # In screen coordinates decreasing angles sweep from twelve towards nine.
-    return 360 * (min(100, max(0, remaining)) / 100 - 1)
+def level_height(percent, fill=1):
+    # 时间直接按剩余秒数的百分比换算，不取整到小时或天。
+    return 30 * max(0, min(100, (percent or 0) * fill)) / 100
 
 
 @lru_cache(maxsize=2)
-def fuel_face(ticks):
-    pix = QPixmap(126, 126)
+def gauge_face(ticks):
+    pix = QPixmap(132, 126)
     pix.setDevicePixelRatio(3)
     pix.fill(Qt.transparent)
     with QPainter(pix) as p:
         p.setRenderHint(QPainter.Antialiasing)
-        p.translate(21, 21)
-        face(p, P(), 20)
-        p.setPen(QPen(QColor('#747069'), 0.55))
-        p.drawEllipse(P(), 16.8, 16.8)
-        for k in range(ticks * 4):
-            p.save()
-            p.rotate(-k * 90 / ticks)
-            major = k % 4 == 0
-            p.setPen(QPen(QColor('#c9b494' if major else '#938671'), 1.1 if major else 0.64))
-            p.drawLine(P(0, -16.2), P(0, -12.7 if major else -14.5))
-            p.restore()
-        lens = QPainterPath()
-        lens.addEllipse(P(), 20, 20)
-        p.setClipPath(lens)
-        weather(p, QRectF(-21, -21, 42, 42), ticks)
-        p.fillPath(lens, worn_glass())
-        for angle in (31 * ticks, 77 * ticks):
-            p.rotate(angle)
-            scuff(p, -9, -18, 12, 9, 207)
-            scuff(p, -5, -14.5, 0.8, 4.5, 148)
+        p.translate(22, 21)
+        frame = QRectF(-21, -19, 42, 38)
+        p.setPen(QPen(QColor('#423925'), .9))
+        p.setBrush(brass(frame))
+        p.drawRoundedRect(frame, 4, 4)
+        p.setBrush(QColor('#222728'))
+        p.setPen(QPen(QColor('#fff2bd'), .6))
+        p.drawRoundedRect(frame.adjusted(1.6, 1.6, -1.6, -1.6), 3, 3)
+        p.fillRect(QRectF(-18.5, -15.6, 5.5, 31.2), QColor('#080e10'))
+        for i in range(2*ticks+1):
+            y = 15 - 15*i/ticks
+            p.setPen(QPen(QColor('#f2d397' if not i%2 else '#878273'), .86 if not i%2 else .5))
+            p.drawLine(P(-12.6, y), P(-9 if not i%2 else -11, y))
+        for y in (-11, 11):
+            p.setPen(QPen(QColor('#98805a'), .7))
+            p.drawLine(P(-6, y), P(16, y))
+            bolt(p, 5, y, 1.9)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor('#aa8953'), .7))
+        p.drawRoundedRect(QRectF(-9, -6.7, 28.5, 13.4), 1, 1)
     return pix
 
 
-def fuel_dial(p, box, percent, ticks, fill=1):
+def countdown_gauge(p, box, percent, ticks, fill=1):
     p.save()
     p.translate(box.center())
-    p.drawPixmap(P(-21, -21), fuel_face(ticks))
-    if percent is not None:
-        p.save()
-        p.rotate(needle_angle(percent * fill))
-        p.setBrush(QColor(NEEDLE))
-        p.setPen(QPen(QColor('#260f09'), 0.5))
-        p.drawPolygon(QPolygonF([P(-2.25, -19.5), P(0, -12.2), P(2.25, -19.5)]))
-        p.setPen(QPen(QColor('#f9985b'), 0.6))
-        p.drawLine(P(-1.6, -18.9), P(0, -13.4))
-        p.restore()
-    if box.width() * p.deviceTransform().m11() >= 44:
-        p.setFont(font(6))
-        for label, y, col in [('F', -9, '#b8a47d'), ('E', 9, '#c46745')]:
-            p.setPen(QColor(col))
-            p.drawText(QRectF(-5, y - 3.5, 10, 7), Qt.AlignCenter, label)
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawPixmap(P(-22, -21), gauge_face(ticks))
+    height = level_height(percent, fill)
+    if height:
+        p.fillRect(QRectF(-18, 15-height, 4.5, height), QColor(LEVEL))
+        p.fillRect(QRectF(-18, 15-height, 4.5, min(height, .85)), QColor('#ccffe7'))
+    p.fillRect(QRectF(-17.4, -15, .76, 30), tint('#ffffff', 110))
     p.restore()
 
 
@@ -1034,7 +1067,7 @@ def sight_glass(w, h, seed):
         p.fillRect(bounds, g)
         p.fillRect(bounds, worn_glass())
         p.setPen(Qt.NoPen)
-        for _ in range(w // 17):
+        for _ in range(w // 44):
             x, y = rand.uniform(0, w), rand.choice((0, h))
             fog = QRadialGradient(P(x, y), rand.uniform(4, 13))
             fog.setColorAt(0, tint('#c6ad81', 110))
@@ -1042,24 +1075,12 @@ def sight_glass(w, h, seed):
             p.fillRect(bounds, fog)
             for _ in range(22):
                 spot = P(rand.gauss(x, 3.1), rand.gauss(y, 1.55))
-                p.setBrush(tint(rand.choice(('#421e0c', '#a55d25', '#eddab0')), rand.randrange(88, 203)))
+                p.setBrush(tint(rand.choice(('#421e0c', '#a55d25', '#eddab0')), rand.randrange(32, 93)))
                 p.drawEllipse(spot, rand.uniform(0.25, 1.1), rand.uniform(0.2, 0.68))
         for x in (0, w - 11):
             weather(p, QRectF(x, 0, 11, h), seed)
         for _ in range(w // 36):
             scuff(p, rand.uniform(0, w), rand.uniform(0, h), rand.uniform(5, 20), rand.uniform(-5, 5), 128)
-        for fraction in (rand.uniform(0.08, 0.28), rand.uniform(0.65, 0.94)):
-            x = fraction * w
-            split = P(x + 3, 0.36 * h)
-            crack = QPainterPath(P(x, -1))
-            crack.lineTo(split)
-            crack.lineTo(x + 2, h * 0.53)
-            crack.lineTo(x + 8, h)
-            crack.moveTo(split)
-            crack.lineTo(x + 7, h * 0.24)
-            crack.lineTo(x + 11, h * 0.55)
-            p.strokePath(crack.translated(0.56, 0.48), QPen(tint('#fff6e0', 156), 0.66))
-            p.strokePath(crack, QPen(tint('#211810', 192), 0.79))
     return pix
 
 
@@ -1136,70 +1157,82 @@ def paper(p, box):
 
 def paint_paper(p, box):
     inset(p, box)
-    g = QLinearGradient(box.topLeft(), box.topRight())
-    for k, c in ((0, '#948f82'), (0.06, '#d2ccbe'), (0.4, '#f4efde'), (0.9, '#e7e1cd'), (1, '#938f82')):
-        g.setColorAt(k, QColor(c))
-    p.fillRect(box, g)
+    p.save()
+    p.setClipRect(box, Qt.IntersectClip)
     x, y, w, h = box.getRect()
-    p.fillRect(box, grain())
-    p.setPen(QPen(tint('#605f49', 48), 0.65))
-    for i in range(1, 21):
-        p.drawLine(P(x + i * w / 21, y + 5), P(x + i * w / 21, y + h - 5))
-    for i in range(1, 6):
-        p.drawLine(P(x + 6, y + i * h / 6), P(x + w - 6, y + i * h / 6))
-    for dy in (y, y + h - 5):
-        p.fillRect(QRectF(x, dy, w, 5), tint('#897c66', 86))
-        for a in range(12, int(w) - 8, 12):
-            p.fillRect(QRectF(x + a, dy + 1.5, 2.6, 2.3), QColor('#454541'))
-    for a in (x, x + w - 6):
+    parchment = QLinearGradient(box.topLeft(), box.topRight())
+    for k, c in ((0, '#81552d'), (.05, '#dbb77b'), (.28, '#f3dca0'), (.54, '#ebce8e'),
+                 (.79, '#f4dda7'), (.96, '#d9b77b'), (1, '#81552d')):
+        parchment.setColorAt(k, QColor(c))
+    p.fillRect(box, parchment)
+    rng = Random(1910)
+    p.setPen(Qt.NoPen)
+    for _ in range(900):
+        p.setBrush(tint(rng.choice(('#7e491e','#fffde1')), rng.randrange(12,52)))
+        p.drawEllipse(P(x+rng.random()*w, y+rng.random()*h),rng.uniform(.12,.97),.27)
+    # 折痕的两侧分别受光、背光，细小分叉只出现在折点附近。
+    for start, tilt in ((.19,-13), (.47,7), (.76,-6), (.88,16)):
+        a = x + start*w
+        fold = QPainterPath(P(a,y))
+        for v in (.23, .52, .77, 1):
+            fold.lineTo(a+v*tilt+rng.uniform(-2,2), y+h*v)
+        for dx, width, color, opacity in ((0, 6, '#89552d', 15), (-1, 2.2, '#fff5c7', 75),
+                                          (.8, 1.4, '#80431a', 46), (0,.65,'#fffbe0',103)):
+            p.strokePath(fold.translated(dx,0),QPen(tint(color, opacity),width))
+        for v in (.23, .52, .77):
+            pt = fold.pointAtPercent(v)
+            scuff(p, pt.x(), pt.y(), rng.uniform(-14,14), rng.uniform(-13,13), 42)
+    for dy in (y, y+h-5):
+        p.fillRect(QRectF(x, dy, w, 5), tint('#896031', 62))
+        for a in range(12, int(w)-8, 12):
+            p.fillRect(QRectF(x+a, dy+1.5, 2.6, 2.3), QColor('#61462d'))
+    for a in (x, x+w-6):
         roller = QRectF(a, y, 6, h)
         p.fillRect(roller, metal(roller, True))
+    p.restore()
+
+
+def recorder_axes(p, plot, samples, floor, ceiling):
+    # 纵轴用与笔尖相同的速率上下界，横轴不压缩缺测轮次。
+    x, y, w, h = plot.getRect()
+    bottom = plot.bottom()
+    p.save()
+    p.setPen(QPen(tint('#945126', 76), .5))
+    for i in range(1, 8):
+        v = y + h*i/8
+        p.drawLine(P(x, v), P(x+w, v))
+    n = max(1, len(samples)-1)
+    for i in range(1, 4*n):
+        u = x + w*i/(4*n)
+        p.setPen(QPen(tint('#8c4d26', 92 if i%4 == 0 else 51), .7 if i%4 == 0 else .42))
+        p.drawLine(P(u, y), P(u, bottom))
+    p.setPen(QPen(QColor('#604329'), .85))
+    p.drawLine(P(x, y-2), P(x, bottom+1))
+    p.drawLine(P(x, bottom), P(x+w+1, bottom))
+    p.setFont(font(7, QFont.DemiBold))
+    for i in range(5):
+        v = bottom - h*i/4
+        p.drawLine(P(x-2.5, v), P(x, v))
+        if i%2 == 0:
+            rate = floor + (ceiling-floor)*i/4
+            QPainter.drawText(p, QRectF(x-21,v-4.5,17,9), Qt.AlignRight|Qt.AlignVCenter, f'{rate:.0f}')
+    for i, item in enumerate(samples):
+        u = x + (w*i/n if len(samples)>1 else w/2)
+        p.drawLine(P(u,bottom),P(u,bottom+2))
+        QPainter.drawText(p, QRectF(u-11,bottom+1,22,9), Qt.AlignCenter, str(item.get('number',i+1)))
+    p.restore()
 
 
 @lru_cache(maxsize=4)
 def recorder_glass(width, height):
-    """Dust and buffing scuffs on the pane, in front of the pen and paper."""
-    pix = QPixmap(math.ceil(width * 2), math.ceil(height * 2))
+    pix = QPixmap(math.ceil(width*2), math.ceil(height*2))
     pix.setDevicePixelRatio(2)
     pix.fill(Qt.transparent)
-    rng = Random(1909)
     with QPainter(pix) as p:
-        p.setRenderHint(QPainter.Antialiasing)
-        glare = QLinearGradient(0, 0, width * 0.54, height)
-        for stop, alpha in ((0, 4), (0.38, 9), (0.39, 43), (0.55, 10), (0.59, 36), (0.60, 4), (1, 12)):
-            glare.setColorAt(stop, tint('#fffff0', alpha))
-        p.fillRect(QRectF(0, 0, width, height), glare)
-        for x, y, dx, dy in (
-            (4, 19, 61, 32),
-            (width - 6, 7, -73, 46),
-            (width * 0.68, height - 1, 21, -39),
-            (width * 0.44, 1, -19, 27),
-        ):
-            scuff(p, x, y, dx, dy, 107)
-            scuff(p, x + 3, y, dx * 0.8, dy * 0.9, 74)
-        for i in range(390):
-            x, y = rng.uniform(0, width), rng.uniform(0, height)
-            rim = min(x, width - x, y, height - y) < 7
-            p.setPen(Qt.NoPen)
-            p.setBrush(
-                tint(
-                    rng.choice(('#452e1f', '#fffbdf')),
-                    rng.randrange(30, 105) if rim else rng.randrange(10, 50),
-                )
-            )
-            p.drawEllipse(P(x, y), 0.68 if rim else 0.36, 0.53 if rim else 0.36)
-        for i in range(34):
-            x = rng.uniform(0, width)
-            y = rng.choice((rng.uniform(0, 17), height - rng.uniform(0, 17)))
-            end = P(x + rng.uniform(-16, 16), y + rng.uniform(-14, 14))
-            p.setPen(QPen(tint('#261b13', 104), 0.64))
-            p.drawLine(P(x, y), end)
-            p.setPen(QPen(tint('white', 155), 0.46))
-            p.drawLine(P(x, y + 0.5), end + P(0, 0.5))
-        p.setBrush(Qt.NoBrush)
-        for i in range(4):
-            p.setPen(QPen(tint('#493523', 66 - 14 * i), 1))
-            p.drawRect(QRectF(i + 0.5, i + 0.5, width - 1 - 2 * i, height - 1 - 2 * i))
+        g = QLinearGradient(0, 0, 0, height)
+        for stop, alpha in ((0, 70), (.15, 0), (.84, 0), (1, 59)):
+            g.setColorAt(stop, tint('#5f3714', alpha))
+        p.fillRect(QRectF(0,0,width,height),g)
     return pix
 
 
@@ -1435,7 +1468,7 @@ def clock_seconds(text):
 class Scene(LayerScene):
     motion_key = 'steam_motion'
     textures = (worn_glass, drum_tile, aged_lens, chipped_paint, stamped_label, steel_texture,
-                grain, oxidation, gear_raster, steel_blank, bubble_strip, glyph_strip, fuel_face,
+                grain, oxidation, gear_raster, wheel_tile, steel_blank, bubble_strip, glyph_strip, gauge_face, patina,
                 sight_glass, paper_surface, recorder_glass, trace_image)
 
     def __init__(self):
@@ -1463,7 +1496,7 @@ class Scene(LayerScene):
         if self.moving:
             self.angle = (
                 self.angle + min(0.15, now - self.last) * min(95, max(15, 12 + 0.9 * self.speed))
-            ) % 1800
+            ) % 3600
         self.last = now
 
     def scenery(self, p, w, h, t, pill, compact, layout):
@@ -1481,28 +1514,28 @@ class Scene(LayerScene):
             plate(p, panel, t, None, bolts=False)
         if layout.cost_title.height or layout.ant_footer.height:
             top = layout.scenery_top
-            housing = QRectF(14, top - 1, 46, 44)
-            inset(p, housing, 4)
-
-            def wheels(painter, now):
-                painter.save()
-                painter.setClipRect(housing, Qt.IntersectClip)
-                gear(painter, housing.center() + P(-5, 5), 21, 14, self.angle)
-                gear(painter, housing.center() + P(17, -18), 15, 10, 20 - self.angle * 1.4)
-                painter.restore()
-
+            origin = P(10, top - 2)
+            cut = movement_window().translated(origin)
+            p.strokePath(cut.translated(0, .7), QPen(QColor('#fff9df'), 4.2))
+            p.strokePath(cut, QPen(QColor('#464339'), 3.4))
+            p.strokePath(cut, QPen(QBrush(brass(cut.boundingRect())), 1.7))
+            p.fillPath(cut, QColor('#161b20'))
             if self.moving:
-                self.add(housing, wheels)
+                self.add(cut.boundingRect().adjusted(-2,-2,2,2),
+                         lambda painter, now: movement(painter, origin, self.angle))
             else:
-                wheels(p, 0)
-            # The relief is cast into the nameplate. Its click target remains a separate control.
+                movement(p, origin, self.angle)
+            # 铭牌与表壳共用拉丝钢面，单独绘制黄铜蚂蚁，避免锈斑覆盖入口。
+            plate_box = QRectF(64, top - 1, w - 78, 44)
             p.save()
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            p.drawImage(
-                QRectF(64, top - 1, w - 78, 44),
-                steel_texture('steam-nameplate.jpg'),
-                QRectF(27, 27, 810, 132),
-            )
+            brushed_steel(p, plate_box, 'steam-nameplate.jpg', QRectF(68, 36, 606, 110))
+            p.setPen(QPen(QColor('#61574b'), .85))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(plate_box)
+            p.setPen(QPen(tint('#fff5d7', 181), .75))
+            p.drawRect(plate_box.adjusted(1,1,-1,-1))
+            clockwork_ant(p, P(w-34, top+20))
             p.restore()
 
     def spin(self, p, box):
@@ -1609,7 +1642,7 @@ class Scene(LayerScene):
         def paint(painter, now):
             elapsed = now - start
             fill = min(1, elapsed / 0.4)
-            fuel_dial(painter, box, row['time_left_percent'], ticks, 1 - (1 - fill) ** 3)
+            countdown_gauge(painter, box, row['time_left_percent'], ticks, 1 - (1 - fill) ** 3)
             percent = row['remaining_percent']
             if percent is not None and elapsed < 0.5:
                 percent *= 1 - (1 - elapsed / 0.5) ** 3
@@ -1636,7 +1669,7 @@ class Scene(LayerScene):
         self.sleeve(p, QRectF(x, y, width, 8), ticks, start + 0.5 if resetting else 0)
         self.counter(
             p,
-            QRectF(box.center().x() - 15, box.center().y() - 6, 30, 12),
+            QRectF(box.center().x() - 8.5, box.center().y() - 6, 27.5, 12),
             period,
             text,
             clock_seconds(text) if text != '—' else None,

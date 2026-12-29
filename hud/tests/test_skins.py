@@ -161,7 +161,7 @@ class SkinTests(unittest.TestCase):
                 self.assertAlmostEqual((1+turtle_angle(left)/360)*count,filled)
 
     def test_steam_digit_transitions_and_dial_intervals(self):
-        from skin_industrial import DrumRollState,ROLL_SECONDS,needle_angle,readout_slots,drum_boxes
+        from skin_industrial import DrumRollState,ROLL_SECONDS,level_height,readout_slots,drum_boxes
         from PySide6.QtCore import QRectF
         state=DrumRollState()
         state.sync('42.2',1,True)
@@ -186,8 +186,9 @@ class SkinTests(unittest.TestCase):
         for text in ('6d20h','2h14m','12m 03s','98.6%','350ms','109轮'):
             self.assertEqual(''.join(ch for _,ch in readout_slots(text)),text.replace(' ',''))
         for ticks in (5,7):
-            self.assertAlmostEqual(needle_angle(100*(1-1/(ticks*6))),-360/(ticks*6))
-        self.assertEqual([needle_angle(p) for p in (100,75,50,25,0)],[0,-90,-180,-270,-360])
+            self.assertAlmostEqual(30-level_height(100*(1-1/(ticks*6))),30/(ticks*6))
+        self.assertEqual([level_height(p) for p in (100,75,50,25,0,None)], [30,22.5,15,7.5,0,0])
+        self.assertEqual(level_height(80, .5), 12)
 
     def test_steam_recorder_dulls_bright_pens_without_replacing_custom_hues(self):
         from PySide6.QtGui import QColor

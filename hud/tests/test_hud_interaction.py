@@ -574,6 +574,26 @@ class HUDInteractionTests(unittest.TestCase):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_ocean_shallow_background_and_single_shell_fill(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor
+        from skins import hud_theme
+        from skin_ocean import chip, shell
+        from transparent import contrast
+        theme = hud_theme('ocean')
+        image = QImage(348, 235, QImage.Format_ARGB32)
+        image.fill(Qt.transparent)
+        with QPainter(image) as p:
+            shell(p, 348, 235, theme, False, False, (192,192,197))
+        for y in range(135, 191, 5):
+            bg = image.pixelColor(265, y).name()
+            self.assertGreaterEqual(contrast(theme['fg'],bg), 4.5)
+            self.assertGreaterEqual(contrast(theme['quota_text']['abundant'],bg), 4.5)
+        image.fill(Qt.transparent)
+        with QPainter(image) as p:
+            chip(p, QRectF(0, 0, 92, 19), QColor(10, 120, 90, 128), True)
+        self.assertEqual(max(image.pixelColor(x,y).alpha() for x in range(92) for y in range(19)),128)
+
     def test_ocean_lamp_is_on_the_result_side_and_retains_status_colors(self):
         from skin_ocean import angler
         w = self.w
@@ -811,6 +831,24 @@ class HUDInteractionTests(unittest.TestCase):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_steam_movement_is_clipped_and_has_independent_rotors(self):
+        import skin_industrial as steam
+        def image_at(angle):
+            image = QImage(240, 208, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            with QPainter(image) as p:
+                p.scale(4,4)
+                p.setRenderHint(QPainter.Antialiasing)
+                steam.movement(p, QPointF(4,4), angle)
+            return image
+        first, second = image_at(0), image_at(12)
+        self.assertEqual(first.pixelColor(12,12).alpha(),0)
+        self.assertEqual(first, image_at(0))
+        for x,y in ((13,13),(33,13),(33,31)):
+            cx, cy = (x+4)*4, (y+4)*4
+            self.assertEqual(first.pixelColor(cx,cy), second.pixelColor(cx,cy))
+            self.assertNotEqual(first.copy(cx-24,cy-24,48,48),second.copy(cx-24,cy-24,48,48))
+
     def test_steam_raised_labels_have_bold_faces_and_lit_upper_edges(self):
         from PySide6.QtGui import QColor,QFont
         from skin_industrial import stamped_label
@@ -928,6 +966,32 @@ class HUDInteractionTests(unittest.TestCase):
             w.grab()
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_forest_digits_share_highlights_and_two_moss_rows(self):
+        from forest_sprites import DIGITS
+        for ch in '0123456789':
+            rows = DIGITS[ch]
+            self.assertEqual(len(rows), 12)
+            for row, shade in zip(rows[1:11], 'LGGGGGggMm'):
+                self.assertEqual(set(row) - {'.', 'K'}, {shade}, ch)
+
+    def test_forest_settings_scroll_only_when_required(self):
+        w = self.w
+        w.set_skin('forest')
+        w.show_display_options()
+        self.app.processEvents()
+        d = w.display_dialog
+        bar = d.scroll.verticalScrollBar()
+        self.assertFalse(hasattr(d, '_forest_trim'))
+        self.assertEqual(d.scroll.verticalScrollBarPolicy(), Qt.ScrollBarAsNeeded)
+        d.resize(d.width(), d.sizeHint().height()+80)
+        self.app.processEvents()
+        self.assertFalse(bar.isVisible())
+        d.resize(d.width(), 230)
+        self.app.processEvents()
+        self.assertTrue(bar.isVisible())
+        self.assertLessEqual(bar.width(), 6)
+        d.accept()
+
     def test_forest_pill_keeps_pixel_digits_with_all_fields(self):
         w=self.w
         w._init_demo_data()
@@ -936,10 +1000,24 @@ class HUDInteractionTests(unittest.TestCase):
         w.panel_open=False
         w.draw()
         self.finish_animation()
-        with patch.object(w,'_draw_pixel_number',wraps=w._draw_pixel_number) as digits:
+        labels = []
+        class Capture(QPainter):
+            def drawText(self, *args):
+                labels.append(args[-1])
+                return super().drawText(*args)
+        with patch.object(w,'_draw_pixel_number',wraps=w._draw_pixel_number) as digits, patch('hud_qt.QPainter', Capture):
             w.grab()
             self.assertTrue(digits.called)
             self.assertEqual(digits.call_args.args[3],'42.2')
+        self.assertIn('tok/S', labels)
+        self.assertNotIn('t/s', labels)
+        from PySide6.QtGui import QColor
+        image = QImage(16, 16, QImage.Format_ARGB32)
+        image.fill(Qt.transparent)
+        with QPainter(image) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            w._draw_pixel_number(p, 0, 0, '4', 2, '#6ef087')
+        self.assertTrue(all(image.pixelColor(x,6)==QColor('#6ef087') for x in range(10)))
 
     def test_forest_character_states_and_number_alignment(self):
         from PySide6.QtCore import QRectF
@@ -1632,7 +1710,7 @@ class HUDInteractionTests(unittest.TestCase):
         self.assertFalse(w._activity_timer.isActive())
         self.assertIsNone(w._activity_box)
 
-    def test_all_quota_dials_empty_left_of_twelve_first(self):
+    def test_quota_clocks_drain_from_top_or_left_of_twelve(self):
         from PySide6.QtCore import QRectF
         from PySide6.QtGui import QColor
         import skin_art, skin_ocean, skin_cosmos
@@ -1653,13 +1731,12 @@ class HUDInteractionTests(unittest.TestCase):
                         else:
                             skin_art.dial(p,box,75,ticks,theme)
                     if key=='industrial':
-                        # At 75% remaining only a red needle at nine o'clock marks the elapsed quarter.
-                        from skin_industrial import NEEDLE
-                        red=QColor(NEEDLE)
-                        self.assertGreater(sum(image.pixelColor(x,y)==red for x in range(39,79)
-                                               for y in range(140,172)),35)
-                        self.assertFalse(any(image.pixelColor(x,y)==QColor('#30bd79')
-                                             for x in range(38,275,3) for y in range(38,275,3)))
+                        from skin_industrial import LEVEL
+                        # 剩余 75% 时上方空出四分之一，读数槽不被刻度柱覆盖。
+                        liquid = [y for y in range(320) if image.pixelColor(66,y) == QColor(LEVEL)]
+                        self.assertAlmostEqual(len(liquid), (30*.75-.85)*6, delta=2)
+                        self.assertAlmostEqual(max(liquid), 41*6-1, delta=1)
+                        self.assertFalse(any(image.pixelColor(156,y)==QColor(LEVEL) for y in range(320)))
                         continue
                     green = QColor(theme.get('quota_ring', theme.get('tide_ring', theme['green'])))
                     def green_pixels(start):

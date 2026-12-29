@@ -191,6 +191,10 @@ class HUDPainting:
         for ch in str(text).upper():
             glyph = GLYPHS.get(ch, GLYPHS['-'])
             for r, bits in enumerate(glyph):
+                if self.skin == 'forest':
+                    for run in re.finditer('1+', bits):
+                        p.fillRect(QRectF(cur_x+run.start()*step, y+r*step, len(run[0])*step, step), solid)
+                    continue
                 for c, bit in enumerate(bits):
                     if bit == '1' or (step >= 3 and ch.isdigit()):
                         p.setBrush(solid if bit == '1' else ghost)
@@ -891,8 +895,8 @@ class HUDPainting:
                 p.drawText(QRectF(sep_x-31, 0, 28, h), Qt.AlignVCenter | Qt.AlignLeft, unit)
             elif theme.get('pixel_digits') and space >= digit_cells(speed)+17:
                 # Keep the 5×7 bitmap readable at the narrowest width, including three-digit rates.
-                label = 't/s' if unit == 'tok/s' and space < 2*digit_cells(speed)+29 else unit
-                unit_w = 17 if label=='t/s' else 27
+                label = 'tok/S' if theme['shell']=='forest' and unit=='tok/s' else unit
+                unit_w = 29
                 cells = max(1,digit_cells(speed))
                 step = min(2, (space-unit_w-1)/cells)
                 p.save()
@@ -948,6 +952,10 @@ class HUDPainting:
             self._paint_update_notice(p, chev_rect)
             return
         self._hit_regions.append((chev_rect, 'expand-pill', '单击展开详情面板'))
+        if theme['shell'] == 'forest':
+            forest.sprite(p, ('..##..', '.####.', '##..##'), {'#':theme['muted']},
+                          chev_rect.center().x(), cy, 12)
+            return
         p.setPen(QPen(_qcolor(theme['muted'], 185), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         cx, cy2 = chev_rect.center().x(), chev_rect.center().y()
         p.drawLine(QPointF(cx - 3.2, cy2 + 1.5), QPointF(cx, cy2 - 1.8))
@@ -1304,10 +1312,11 @@ class HUDPainting:
         top_pad = {'ocean':36, 'cosmos':33, 'forest':36}.get(theme['shell'],25)
         top, bottom = box.top() + top_pad, box.bottom() - 8
         if theme['shell']=='industrial':
-            left+=4
-            right-=16
-            top+=3
-            bottom-=3
+            left += 18
+            right -= 16
+            top += 3
+            bottom -= 7
+            steam.recorder_axes(p, QRectF(left, top, right-left, bottom-top), samples, floor, ceiling)
         step = (right - left) / max(1, len(samples) - 1)
         first_x = left if len(samples) > 1 else (left + right)/2
         # 常驻仅显示轮数和峰值。悬停时显示所选轮的完整信息，纵轴与坐标不变。
@@ -1491,7 +1500,10 @@ class HUDPainting:
                 p.setPen(QColor(ink if theme['shell']=='cosmos' else theme['fg'] if signal in ('match','likely_match') else ink))
         p.drawText(badge, Qt.AlignCenter, QFontMetricsF(p.font()).elidedText(title, Qt.ElideRight, label_w-4))
         center = QPointF(lamp_x, bar.center().y()+1)
-        if same_target and self._scene and self._scene.enabled:
+        if theme['shell'] == 'forest' and signal == 'idle' and not same_target and self._scene.moving:
+            self._scene.add(QRectF(lamp_x-17,center.y()-20,40,37),
+                            lambda painter,now: forest.mushroom(painter,center,signal,ink,sleep_time=now))
+        elif same_target and self._scene and self._scene.enabled:
             extent = 21 if theme['shell']=='industrial' else 17
             self._scene.add(QRectF(lamp_x-extent,center.y()-extent,extent*2,extent*2),
                             lambda painter,now: self._paint_probe_lamp(painter,center,signal,theme,ink,now))
@@ -1830,7 +1842,7 @@ class HUDPainting:
                 if not sea and not sky and theme['shell'] not in ('forest','industrial'):
                     self._paint_reset_clock(p, box, q.get('time_left_percent'), q.get('clock_text', '—'), theme, segments)
                 unit = {300: '1 小时', 10080: '1 天'}.get(q.get('window_minutes'), '周期的 1/7')
-                label = '潮汐环每格' if sea else '圆环每格'
+                label = '潮汐环每格' if sea else '刻度柱每格' if theme['shell']=='industrial' else '圆环每格'
                 clock_tip = f"{q['label']} · {label} {unit}"
                 if q['time_left_percent'] is not None:
                     period_seconds = q['window_minutes'] * 60
@@ -1947,7 +1959,7 @@ class HUDPainting:
         if hovered:
             self._draw_rounded_box(p, rect, 6, _qcolor(ink, 38))
         if theme['shell'] == 'industrial':
-            return  # The stamped ant is part of the steel plate.
+            return  # 黄铜蚂蚁由蒸汽主题绘制在铭牌上。
         p.save()
         if theme['shell']=='forest':
             forest.icon(p,'ant',rect.center(),25)

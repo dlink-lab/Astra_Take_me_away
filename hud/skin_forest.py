@@ -150,9 +150,16 @@ def pine(p, x, y, s, color):
 
 def shell(p, w, h, t, pill, compact, stops):
     p.setRenderHint(QPainter.Antialiasing, False)
-    frame(p, QRectF(0, 0, w, h), t, t['surface'])
     if pill:
+        # 两像素为一级，折角与箭头使用相同的像素步长。
+        for inset, color in ((0, INK), (2, t['border']), (4, t['surface'])):
+            for y, cut in enumerate((12, 8, 6, 4, 2, 2)):
+                dx = inset + cut
+                px(p, dx, inset + 2*y, w - 2*dx, 2, color)
+                px(p, dx, h - inset - 2*y - 2, w - 2*dx, 2, color)
+            px(p, inset, inset+12, w - 2*inset, h - 2*inset - 24, color)
         return
+    frame(p, QRectF(0, 0, w, h), t, t['surface'])
     floor = stops[0]
     for cx in (0.28 * w, 0.76 * w):
         for i in range(0, int(min(floor - 12, 191)), 4):
@@ -183,7 +190,7 @@ def shell(p, w, h, t, pill, compact, stops):
             px(p, x, h - 6, 5, 2, '#533827')
 
 
-def mushroom(p, center, signal, color, phase=None):
+def mushroom(p, center, signal, color, phase=None, *, sleep_time=None):
     x, y = center.x(), center.y() + 1
     if signal == 'retry':
         signal = 'uncertain'
@@ -213,8 +220,13 @@ def mushroom(p, center, signal, color, phase=None):
             px(p, x + dx, y + 7, 1, 1, INK)
     else:
         px(p, x - 1, y + 7, 3, 1, INK)
+    if not lit:
+        for i, size in enumerate((5, 7)):
+            rise = 0 if sleep_time is None else round(1.6 * math.sin(sleep_time * 2.2 - i * 0.8))
+            sprite(p, ('#####', '...#.', '..#..', '.#...', '#####'), {'#': color},
+                   x + 12 + i * 6, y - 8 - i * 6 - rise, size)
+        return
     mark = {
-        'idle': ('###', '..#', '.#.', '#..', '###'),
         'uncertain': ('###', '..#', '.#.', '...', '.#.'),
         'mismatch': ('.#.', '.#.', '.#.', '...', '.#.'),
     }.get(signal)

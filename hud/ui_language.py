@@ -178,6 +178,7 @@ EN = {
     "海洋生物": "Sea life",
     "简洁": "Plain",
     "海洋动效": "Ocean motion",
+    "刻度柱每格": "Each gauge division",
     "潮汐环每格": "Each tide segment",
     "自动模式": "Automatic",
     "深色主题": "Dark themes",

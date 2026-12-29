@@ -3,7 +3,7 @@ from html import escape
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QHBoxLayout, QLabel,
-                               QPushButton, QSizePolicy, QToolButton, QToolTip, QWidget)
+                               QPushButton, QSizePolicy, QToolButton, QToolTip)
 from transparent import contrast
 import skin_ocean as ocean
 import skin_cosmos as cosmos
@@ -245,32 +245,7 @@ def setting_row(title, control, help_text=''):
     return row
 
 
-class _Canopy(QWidget):
-    """A non-interactive top trim above the dialog's scroll area."""
-    def __init__(self, dialog):
-        super().__init__(dialog)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        dialog.installEventFilter(self)
-        self.resize(dialog.width(),9)
-
-    def eventFilter(self, obj, event):
-        if event.type()==QEvent.Resize:
-            self.resize(obj.width(),9)
-        return False
-
-    def paintEvent(self,event):
-        with QPainter(self) as p:
-            forest.canopy(p,self.width(),compact=True,shift=-2)
-
-
 def apply_skin_controls(dialog,t):
-    is_forest = t['shell']=='forest'
-    trim = getattr(dialog, '_forest_trim', None)
-    if is_forest and trim is None:
-        trim = dialog._forest_trim = _Canopy(dialog)
-    if trim is not None:
-        trim.setVisible(is_forest)
-        trim.raise_()
     for widget in (*dialog.findChildren(HelpDot),*dialog.findChildren(TabButton)):
         for name in ('forest','ocean','cosmos','industrial'):
             widget.setProperty(name,t['shell']==name)
@@ -293,6 +268,9 @@ def control_styles(t):
         """
     if t['shell']=='forest':
         extra = """
+        QScrollBar:vertical {width:5px; background:#102919; border:none;}
+        QScrollBar::handle:vertical {background:#356445; min-height:20px; border-radius:0;}
+        QScrollBar::handle:vertical:hover {background:#4e865b;}
         QPushButton, QComboBox, QSpinBox, QLineEdit {
             background:#143321; border:1px solid #4ea867; border-top-color:#78e88d;
             border-bottom-color:#08170e; border-radius:0px;}

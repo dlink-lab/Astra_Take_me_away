@@ -23,6 +23,8 @@ from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint, trace
 
 TAU = math.tau
 COST_INSET = 4
+MARINE_INK = '#104756'
+OUTLINE_SCALE = .9
 NAVY, BLUE, AQUA, CORAL = '#0d2a3f', '#07699e', '#3ea9d1', '#e86642'
 
 
@@ -190,9 +192,18 @@ def shell(p, w, h, t, pill, compact, stops):
     path.addRoundedRect(box, radius, radius)
     p.setClipPath(path, Qt.IntersectClip)
     if pill:
-        p.fillPath(path, QColor('#dff6ff'))
-        p.setPen(stroke('#ffffff', 2))
-        line(p, 15, 3, w * 0.57, 3)
+        water = QLinearGradient(0, 0, 0, h)
+        water.setColorAt(0, QColor('#c4ecfb'))
+        water.setColorAt(.46, QColor('#e9fbff'))
+        water.setColorAt(1, QColor('#c9eff9'))
+        p.fillPath(path, water)
+        sheen = QLinearGradient(4, 0, w * 0.70, 0)
+        for k, a in ((0, 0), (0.14, 205), (0.46, 136), (1, 0)):
+            sheen.setColorAt(k, tint('#ffffff', a))
+        rim = QPainterPath(P(4, h * 0.42))
+        rim.quadTo(8, 3, 25, 3)
+        rim.cubicTo(w * 0.28, 2, w * 0.47, 7, w * 0.70, 4)
+        p.strokePath(rim, QPen(sheen, 2.2, Qt.SolidLine, Qt.RoundCap))
     else:
         middle, reef, bed = stops
         sky = QLinearGradient(0, 0, 0, 39)
@@ -220,13 +231,13 @@ def shell(p, w, h, t, pill, compact, stops):
 
         sea.setColorAt(0, QColor('#77d9ed'))
         sea.setColorAt(depth(min(106, middle - 6)), QColor('#d5f7fc'))
-        sea.setColorAt(depth(middle), QColor('#8eddea'))
-        sea.setColorAt(depth(reef), QColor('#53b3d3'))
-        if middle == bed:
-            # A speed-only layout has no midwater cards to back the text.
-            sea.setColorAt(0.99, QColor('#bcebf4'))
-            sea.setColorAt(1, QColor('#abe5ee'))
+        if compact or bed - reef <= 5:
+            # 隐藏额度时没有礁石区的浅色衬底，保持读数下方的浅海色。
+            sea.setColorAt(depth(middle), QColor('#baeaf5'))
+            sea.setColorAt(1, QColor('#c4f1f8'))
         else:
+            sea.setColorAt(depth(middle), QColor('#8eddea'))
+            sea.setColorAt(depth(reef), QColor('#53b3d3'))
             sea.setColorAt(1, QColor('#287da8'))
         crest = wave(w, 2.4, 60).translated(0, 36)
         below(p, w, h, crest, sea)
@@ -303,8 +314,7 @@ def chip(p, rect, ink, badge):
     if badge:
         path = QPainterPath(P(0, 4))
         for i in range(5):
-            x = w * i / 5
-            path.cubicTo(x + 1, -0.5, x + w / 5 - 1, -0.5, x + w / 5, 4)
+            path.quadTo(w*(i+0.5)/5, -2, w*(i+1)/5, 4)
         path.lineTo(w, h - 4)
         path.quadTo(w, h, w - 5, h)
         path.lineTo(5, h)
@@ -491,12 +501,12 @@ def eye(p, x, y, closed=False, radius=3.05):
 
 
 def body(p, path, color, width=6):
-    p.strokePath(path, stroke(NAVY, width + 3.5))
+    p.strokePath(path, stroke(MARINE_INK, width + 3.5 * OUTLINE_SCALE))
     p.strokePath(path, stroke(color, width))
 
 
 def fin(p, color, *vertices):
-    p.setPen(QPen(QColor(NAVY), 1.3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setPen(QPen(QColor(MARINE_INK), 1.3 * OUTLINE_SCALE, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     p.setBrush(QColor(color))
     p.drawPolygon(poly(*vertices))
 
@@ -545,7 +555,7 @@ def creature(p, ch, detail, closed):
         path.lineTo(12, 25)
         path.cubicTo(13, 33, 22, 31, 18, 26)
         body(p, path, gold, 6)
-        p.setPen(stroke(NAVY, 3.7))
+        p.setPen(stroke(MARINE_INK, 3.7 * OUTLINE_SCALE))
         line(p, 5, 11, 2.3, 11)
         p.setPen(stroke(orange, 1.5))
         line(p, 5, 11, 2.3, 11)
@@ -555,10 +565,10 @@ def creature(p, ch, detail, closed):
             p.setPen(stroke('#bd5b25', 1.25))
             for y in (16, 19, 22):
                 line(p, 10.3, y, 12.5, y + 0.5)
-        p.setPen(stroke(NAVY, 1.4))
+        p.setPen(stroke(MARINE_INK, 1.4 * OUTLINE_SCALE))
         p.setBrush(Qt.NoBrush)
         curve(p, 19, 25, 16, 22, 14, 27, 17, 27)
-        p.setPen(stroke(NAVY, 3.4))
+        p.setPen(stroke(MARINE_INK, 3.4 * OUTLINE_SCALE))
         line(p, 6, 31, 15, 31)
     elif animal == 'eel':
         fin(p, '#5ae4cc', (7, 7), (5, 1), (10, 4), (14, 1), (16, 6))
@@ -571,7 +581,7 @@ def creature(p, ch, detail, closed):
         disk(p, 6.4, 10.4, 5, NAVY)
         disk(p, 6.4, 10.4, 3.7, '#59e3bc')
         eye(p, 6.2, 8.4, closed)
-        p.setPen(stroke(NAVY, 1.3))
+        p.setPen(stroke(MARINE_INK, 1.3 * OUTLINE_SCALE))
         line(p, 2.5, 12, 5.5, 12.5)
         if detail:
             for x, y in [(15, 8), (17.5, 12), (14, 17), (10, 21), (7, 25)]:
@@ -584,7 +594,7 @@ def creature(p, ch, detail, closed):
         path.cubicTo(24, 16.3, 21, 35, 6, 29.4)
         body(p, path, '#ff6448', 6.2)
         for y in (8, 28.8):
-            p.setPen(stroke(NAVY, 1.45))
+            p.setPen(stroke(MARINE_INK, 1.45 * OUTLINE_SCALE))
             p.setBrush(QColor('#ff754c'))
             p.drawPie(QRectF(0.9, y - 4.8, 9.6, 9.6), 180 * 16, 284 * 16)
         eye(p, 10.5, 4.3, closed, 2.45)
@@ -601,10 +611,10 @@ def creature(p, ch, detail, closed):
             p.setPen(stroke('white', 1.65))
             line(p, 7, 17, 13, 17)
             line(p, 10, 13, 13, 13)
-        p.setPen(stroke(NAVY, 3.2))
+        p.setPen(stroke(MARINE_INK, 3.2 * OUTLINE_SCALE))
         line(p, 2.5, 21, 14, 6)
         line(p, 2.5, 21.4, 21.5, 21.4)
-        p.setPen(stroke(NAVY, 4.5))
+        p.setPen(stroke(MARINE_INK, 4.5 * OUTLINE_SCALE))
         line(p, 15.5, 3, 15.5, 32.4)
         fin(p, orange, (3, 28), (22.5, 28), (19.5, 32.2), (9, 32.2))
         if detail:
@@ -620,7 +630,7 @@ def creature(p, ch, detail, closed):
         body(p, path, '#ff812c', 6.5)
         if detail:
             for x, y, a, b in [(12, 3, 11, 9), (3, 11, 8.5, 12), (12, 26.6, 13.4, 32)]:
-                p.setPen(stroke(NAVY, 3.6))
+                p.setPen(stroke(MARINE_INK, 3.6 * OUTLINE_SCALE))
                 line(p, x, y, a, b)
                 p.setPen(stroke('white', 2.1))
                 line(p, x, y, a, b)
@@ -659,11 +669,11 @@ def creature(p, ch, detail, closed):
         eye(p, 6.1, 6.2, closed, 2.85)
         fin(p, 'white', (2, 10), (11, 10), (9, 13.5), (7, 11.4), (5, 13.5))
         if detail:
-            p.setPen(stroke(NAVY, 1.05))
+            p.setPen(stroke(MARINE_INK, 1.05 * OUTLINE_SCALE))
             for x in (12, 14, 16):
                 line(p, x, 6, x - 1, 9)
     elif animal == 'octopus':
-        p.setPen(stroke(NAVY, 3.2))
+        p.setPen(stroke(MARINE_INK, 3.2 * OUTLINE_SCALE))
         p.setBrush(Qt.NoBrush)
         for x in (5, 10, 15, 20):
             curve(p, x, 26, x - 3, 31, x + 3, 33, x, 34)

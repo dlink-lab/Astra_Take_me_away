@@ -412,6 +412,7 @@ class _ScrollableSettings(QDialog):
         self.scroll = QScrollArea()
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidgetResizable(True)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         content = QWidget()
         self.body = QVBoxLayout(content)
         self.body.setContentsMargins(margin, 16, margin, 0)
@@ -425,6 +426,8 @@ class _ScrollableSettings(QDialog):
         self.windowHandle().screenChanged.connect(self._screen_changed)
 
     def scroll_style(self, t):
+        margin = 2 if t['shell'] == 'forest' else 0
+        self.layout().setContentsMargins(margin, 0, margin, 0)
         return f"""
             QScrollArea,
     QToolTip, QScrollArea > QWidget, QScrollArea > QWidget > QWidget {{background:{t['surface']}}}
@@ -468,6 +471,9 @@ class _ScrollableSettings(QDialog):
         natural = content_h + self.layout().spacing() + self.footer.sizeHint().height()
         for i in range(self.layout().indexOf(self.scroll)):
             natural += self.layout().itemAt(i).sizeHint().height() + self.layout().spacing()
+        if self.hud.skin == 'forest':
+            # 像素主题的对话框边缘占用上下各两像素，不能算成正文溢出。
+            natural += 4
         self.resize(width, natural)
         self.showNormal()
         # Windows 初次显示前返回的标题栏高度可能为零，必须使用显示后的外框尺寸。
@@ -616,6 +622,16 @@ class QuotaGuardDialog(_ScrollableSettings):
         self.show_beside_hud(bottom=True)
 
 
+class _DisplayPages(QStackedWidget):
+    """窗口按最长页面预留空间，滚动条只看当前页面。"""
+
+    def minimumSizeHint(self):
+        size = super().minimumSizeHint()
+        if self.currentWidget():
+            size.setHeight(self.currentWidget().minimumSizeHint().height())
+        return size
+
+
 class DisplayDialog(_ScrollableSettings):
     """视图开关只控制呈现，采集、抽检和更新策略不受影响。"""
 
@@ -630,7 +646,7 @@ class DisplayDialog(_ScrollableSettings):
         tabs.setContentsMargins(16, 12, 16, 0)
         tabs.setSpacing(0)
         self.layout().insertLayout(0, tabs)
-        self.pages = QStackedWidget()
+        self.pages = _DisplayPages()
         self.body.addWidget(self.pages)
         self.tabs = QButtonGroup(self)
         sections = []
@@ -650,6 +666,7 @@ class DisplayDialog(_ScrollableSettings):
             self.pages.addWidget(page)
         self.tabs.button(0).setChecked(True)
         self.tabs.idClicked.connect(self.pages.setCurrentIndex)
+        self.pages.currentChanged.connect(self.pages.updateGeometry)
         self.pages.currentChanged.connect(lambda: self.scroll.verticalScrollBar().setValue(0))
         body = sections[0]
 
