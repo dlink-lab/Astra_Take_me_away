@@ -1,4 +1,5 @@
-"""Click-through night sky for Codex, with a separate narrow animation strip."""
+"""Click-through sky atlas for Codex, with a separate intermittent meteor."""
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 from ctypes import wintypes
 from functools import lru_cache
@@ -7,11 +8,12 @@ from random import Random
 import time
 
 from PySide6.QtCore import QEasingCurve, QLineF, QPointF as P, QRectF, QRect, Qt, QTimeLine
-from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
-from skin_cosmos import BIG_DIPPER_7, CASSIOPEIA_5, disk, glow, star, stroke, night_glow
+from sky_atlas import BEIJING, NAMES, project
+from skin_cosmos import disk, glow, star, stroke, night_glow
 from skin_scene import motion_allowed, tint
 
 
@@ -44,17 +46,11 @@ def above_host(surface, host):
     user.SetWindowPos(surface, previous, 0, 0, 0, 0, 0x0213)  # no move/size/activation/owner change
 
 
-def sparkle(p, pos, r, bright):
-    glow(p, pos, 4.6*r, '#649ffe', bright*.24)
-    star(p, pos, r, tint('#c5eaff', bright))
-    disk(p, pos, max(.7, .24*r), tint('#ffffff', bright))
-
-
 @lru_cache(maxsize=1)
 def _nebula():
     # 在完整面板的纵向比例上复用同一组微光，避免宽窗口把蓝光扩散到整块正文。
     cloud = QImage(380, 620, QImage.Format_ARGB32_Premultiplied)
-    cloud.fill(tint('#000003', 8))
+    cloud.fill(tint('#000003', 4))
     with QPainter(cloud) as q:
         night_glow(q, cloud.width())
         # 左侧导航只留星点，微光在对话区渐入，避免铺一整层底色。
@@ -66,134 +62,92 @@ def _nebula():
     return cloud
 
 
-@lru_cache(maxsize=1)
-def _starlight():
-    # 原尺寸平铺，缩放窗口时保持星点大小和间距。静态纹理只在首次使用时生成。
-    stars = QImage(1152, 768, QImage.Format_ARGB32_Premultiplied)
-    stars.fill(Qt.transparent)
-    rng = Random(909)
-    # 每个 12px 网格最多一颗星，错开位置，限制星点叠加后的亮度。
-    groups = ((1060,.54,32), (450,.81,40), (120,1.10,41))
-    columns = stars.width()//12
-    cells = rng.sample(range(columns*(stars.height()//12)), sum(n for n, _, _ in groups) + 40)
+def _labels(p, w, h, figures, english):
+    # 用可见节点的重心作锚点。文字只在星座附近避让，避免跑到相邻星座。
+    font = QFont('Microsoft YaHei UI')
+    font.setPixelSize(12)
+    p.setFont(font)
+    metrics = p.fontMetrics()
+    placed = []
+    for name, edges in sorted(figures.items(), key=lambda item: -len(item[1])):
+        points = {(x, y) for x1,y1,x2,y2 in edges for x,y in ((x1,y1), (x2,y2))
+                  if 0 < x < w and 0 < y < h}
+        if len(points) < 2:
+            continue
+        x = sum(a for a,b in points)/len(points)
+        y = sum(b for a,b in points)/len(points)
+        text = name if english else NAMES[name]+'座'
+        width = metrics.horizontalAdvance(text)+6
+        for dx,dy in ((0,17), (0,-17), (width*.6,0), (-width*.6,0)):
+            rect = QRectF(x+dx-width/2, y+dy-9, width, 18)
+            if not QRectF(8,42,w-16,h-72).contains(rect):
+                continue
+            if any(rect.intersects(other) for other in placed):
+                continue
+            if any(rect.contains(P(a,b)) for a,b in points):
+                continue
+            p.setPen(tint('#bddcff', 132))
+            p.drawText(rect, Qt.AlignCenter, text)
+            placed.append(rect.adjusted(-6,-4,6,4))
+            break
 
-    def position():
-        row, col = divmod(cells.pop(), columns)
-        return P(col*12+rng.uniform(2,10), row*12+rng.uniform(2,10))
 
-    with QPainter(stars) as q:
+def _draw_atlas(p, w, h, timestamp, location, labels, english):
+    dots, figures = project(timestamp, location, w, h)
+    # 先在独立透明层按星等和 B-V 色指数分批画点，星座连线共用同一组投影坐标。
+    image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    groups = {}
+    highlights = []
+    density = min(1., max(.54, w/1400))
+    colors = ('#b9dcff', '#eff6ff', '#ffe2bd')
+    with QPainter(image) as q:
         q.setRenderHint(QPainter.Antialiasing)
-        # 暗星和星位保持原样，只为最亮一档保留高光坐标。
-        bright = []
-        for count, radius, alpha in groups:
-            q.setPen(stroke(tint('#b0d8ff', alpha), 2*radius))
-            points = [position() for _ in range(count)]
+        q.setPen(stroke(tint('#accfff', 167), .92*density))
+        q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
+        for x,y,mag,ci in dots:
+            color = colors[0 if ci < .25 else 1 if ci < .9 else 2]
+            level = min(7, max(0, int(mag)))
+            point = P(x,y)
+            groups.setdefault((level,color),[]).append(point)
+            if mag < 3.4:
+                strength = min(1., (4-mag)/4)
+                glow(q, point, (5+12*strength)*density**2, color, 143*strength)
+                if mag < 2.3:
+                    star(q, point, (2.8+4.4*strength)*density, tint(color,245))
+                if 40 < y < .74*h and (y < .17*h or x > .76*w or .19*w < x < .28*w):
+                    highlights.append((point, strength, color))
+        for (level,color), points in sorted(groups.items(), reverse=True):
+            diameter = (4.2,3.8,3.2,2.8,2.35,1.95,1.65,1.35)[level]
+            alpha = (255,255,255,255,255,239,212,180)[level]
+            q.setPen(stroke(tint(color, alpha), diameter*density))
             q.drawPoints(points)
-            if radius >= 1:
-                bright.extend(points)
-        while cells:
-            point = position()
-            glow(q, point, 7, '#69aeff', 10)
-            star(q, point, 3.2, tint('#c5eaff', 33))
-            bright.append(point)
-    return stars, bright
+        # 对合成后的星光统一限亮，密集星团、交叉连线也不盖住正文或输入框。
+        fade = QLinearGradient(0,h*.69,0,h*.78)
+        fade.setColorAt(0, QColor(0,0,0,49))
+        fade.setColorAt(1, QColor(0,0,0,31))
+        q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        q.fillRect(image.rect(), fade)
+    p.drawImage(0,0,image)
+    for point, strength, color in highlights:
+        glow(p, point, 3+10*strength, color, 60*strength)
+        disk(p, point, .75+strength, tint(color, 224*strength))
+        if strength > .58:
+            star(p, point, 4, tint('#ffffff', 96*strength))
+    if labels:
+        _labels(p,w,h,figures,english)
+    return len(dots), len(figures)
 
 
-def _bright_stars(p, w, h, tile, points):
-    # 高光沿用平铺星图的坐标，向标题栏下方和阅读区两侧渐强，避开左栏文字与输入框。
-    sidebar = max(265, w*.17)
-    for col, dx in enumerate(range(0, w, tile.width())):
-        for row, dy in enumerate(range(0, h, tile.height())):
-            for rank, point in enumerate(points, start=col+3*row):
-                x, y = dx+point.x(), dy+point.y()
-                if x >= w or y >= h*.75-12 or y < 46:
-                    continue
-                left = min((x-sidebar)/60, (.30-x/w)*14)
-                right = (x/w-.73)*8
-                upper = min((x-sidebar*.6)/64, (.19-y/h)*15)
-                strength = min(1., max(left, right, upper))
-                if strength <= 0:
-                    continue
-                center = P(x, y)
-                warm = rank % 5 == 1
-                core = '#ffe2bc' if warm else '#e2f2ff'
-                halo = '#ffb872' if warm else '#77baff'
-                light = strength * (1., .42, .22, .56, .32, .72, .28)[rank % 7]
-                glow(p, center, 4+8*light, halo, 26*light)
-                glow(p, center, 2+2*light, halo, 38*light)
-                disk(p, center, .72+.49*light, tint(core, 160*light))
-                if light > .85:
-                    star(p, center, 3.9, tint('#ffffff', 95*light))
-
-
-def _conversation_stars(p, w, h):
-    # 两组星图错开分布。坐标按同一比例缩放，避免窄窗压扁星座、侵入输入框。
-    span = min(w*.115, h*.155, 146.)
-    orion = ((-.32,-.34), (.02,-.51), (.27,-.28), (.11,-.04),
-             (.01,.01), (-.09,.06), (-.23,.48), (.31,.38))
-    cygnus = ((.38,-.34), (.15,-.14), (-.07,.11), (-.43,.38),
-              (-.42,-.38), (-.14,-.28), (.38,.08), (.52,.29))
-    for cx, cy, points, lines in (
-        (.41, .245, orion, ((0,1,2,3,4,5,0), (5,6,7,3))),
-        (.66, .57, cygnus, ((0,1,2,3), (4,5,1,6,7))),
-    ):
-        dots = [P(w*cx+span*x, h*cy+span*y) for x,y in points]
-        # 在节点处给星芯留白，防止几条线交汇时叠亮。
-        p.setPen(stroke(tint('#98c8ff', 24), .8))
-        for line in lines:
-            for a, b in zip(line, line[1:]):
-                segment = QLineF(dots[a], dots[b])
-                gap = min(.4, 2.2/segment.length())
-                p.drawLine(segment.pointAt(gap), segment.pointAt(1-gap))
-        for i, dot in enumerate(dots):
-            r = 1.55 if i in (0, 3, 7) else 1.05
-            glow(p, dot, 5*r, '#76b7ff', 9)
-            disk(p, dot, r, tint('#e2efff', 34))
-
-
-def paint_sky(p, w, h):
-    """Paint the static layer only when Qt invalidates the window."""
+def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, english=False):
+    """Paint the current sky, or a specific UTC instant for a reproducible preview."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.setClipRect(QRectF(0,0,w,h), Qt.IntersectClip)
-    side, cap = min(210, w*.17), min(108, h*.15)
-    full = QRectF(0,0,w,h)
-    p.save()
     p.setRenderHint(QPainter.SmoothPixmapTransform)
-    p.drawImage(full, _nebula())
-    # 星点随窗口平铺，底部减弱亮度，不需要读取输入内容或跟踪每行文字。
-    tile, bright = _starlight()
-    stars = QBrush(tile)
-    split = round(h*.75)
-    p.fillRect(QRect(0,0,w,split), stars)
-    p.setOpacity(.60)
-    p.fillRect(QRect(0,split,w,h-split), stars)
-    p.restore()
-    _bright_stars(p, w, h, tile, bright)
-    _conversation_stars(p, w, h)
-    for x, y, dx, dy in ((w,0,-side,0), (0,0,0,cap)):
-        wash = QLinearGradient(x,y,x+dx,y+dy)
-        for f, color, strength in ((0,'#01030a',58),(.15,'#051026',22),
-                                   (.54,'#0a1a37',9),(1,'#10204a',0)):
-            wash.setColorAt(f,tint(color,strength))
-        p.fillRect(QRectF(min(x,x+dx),min(y,y+dy),abs(dx) or w,abs(dy) or h),wash)
-    # 两侧星座来自浮窗同一份星图，亮星与辅线有意分开绘制。
-    p.save()
-    p.setOpacity(.38)
-    for points, ox, oy, length, slope in (
-        (CASSIOPEIA_5, w-side*.62, h*.40, min(181,h*.21), 1),
-        (BIG_DIPPER_7, side*.53, h*.81, min(155,h*.22), -1),
-    ):
-        dots = [P(ox+slope*(v-.5)*min(64,side*.48), oy+slope*u*length) for u,v in points]
-        p.setPen(stroke(tint('#a9caff',83), .72))
-        for a,b in zip(dots,dots[1:]):
-            p.drawLine(a,b)
-        for i,dot in enumerate(dots):
-            sparkle(p,dot,3.7 if i%2==0 else 2.15,180 if i%2==0 else 123)
-    for x,y,r in ((.12,.035,3.5),(.24,.012,2.3),(.75,.048,3.4),(.823,.019,3.0),
-                  (.024,.29,4),(.985,.85,4.2),(.055,.92,3.4),(.89,.965,3.8)):
-        sparkle(p,P(w*x,h*y),r,183)
-    p.restore()
+    p.drawImage(QRectF(0,0,w,h), _nebula())
+    counts = _draw_atlas(p,w,h,time.time() if timestamp is None else timestamp,location,labels,english)
+
     rim = QLinearGradient(0,0,0,h)
     for pos,a in ((0,190),(.16,81),(.64,42),(.94,0)):
         rim.setColorAt(pos,tint('#c8e0ff',a))
@@ -201,6 +155,17 @@ def paint_sky(p, w, h):
     p.setBrush(Qt.NoBrush)
     p.drawRoundedRect(QRectF(.8,.8,w-1.6,h-1.6),10,10)
     p.restore()
+    return counts
+
+
+def _render_chart(w, h, timestamp, location, labels, english):
+    # 工作线程只画 QImage，不访问 QWidget 或窗口句柄。
+    image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    with QPainter(image) as p:
+        counts = paint_sky(p, w, h, timestamp=timestamp, location=location,
+                           labels=labels, english=english)
+    return image, counts
 
 
 def paint_meteor(p, w, h, phase, size, brightness, rightward):
@@ -298,6 +263,9 @@ class SkyFrame(_Decoration):
     def __init__(self):
         super().__init__()
         self.meteor = _Meteor()
+        self.renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-sky')
+        self.pending = self.pending_key = self.chart = self.chart_key = None
+        self.counts = (0, 0)
 
     def suspend(self):
         self.meteor.stop()
@@ -305,19 +273,42 @@ class SkyFrame(_Decoration):
 
     def dispose(self):
         self.suspend()
+        self.renderer.shutdown(wait=True, cancel_futures=True)
         self.meteor.deleteLater()
         self.deleteLater()
 
-    def sync(self, bounds, host, motion):
+    def _sync_chart(self, location, labels, english, moving):
+        # 复用窗口跟随节拍。每 15 秒按当前时刻校正，切回窗口时不补算错过的帧。
+        instant = int(time.time()//15)*15
+        if not moving and self.chart_key:
+            instant = self.chart_key[2]
+        key = (self.width(), self.height(), instant, tuple(location), labels, english)
+        if self.pending is not None:
+            if not self.pending.done():
+                return
+            image, counts = self.pending.result()
+            self.pending = None
+            # 计算期间窗口或观测地可能已切换。最多保留一个在途任务。
+            if self.pending_key == key:
+                self.chart, self.counts, self.chart_key = image, counts, key
+                self.update()
+        if self.chart_key != key:
+            self.pending_key = key
+            self.pending = self.renderer.submit(_render_chart, *key)
+
+    def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
         self.follow(bounds, host)
-        if motion and motion_allowed():
+        moving = motion and motion_allowed()
+        self._sync_chart(location, labels, english, moving)
+        if moving:
             self.meteor.sync(self)
         else:
             self.meteor.stop()
 
     def paintEvent(self, event):
-        with QPainter(self) as p:
-            paint_sky(p,self.width(),self.height())
+        if self.chart is not None:
+            with QPainter(self) as p:
+                p.drawImage(0,0,self.chart)

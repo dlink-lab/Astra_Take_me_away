@@ -912,7 +912,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             return
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
-        self.global_sky.sync(area, self.host['hwnd'], self.display_options.get('cosmos_motion', True))
+        options = self.display_options
+        self.global_sky.sync(area, self.host['hwnd'], options.get('cosmos_motion', True),
+                             options.get('sky_location', global_cosmos.BEIJING),
+                             options.get('sky_labels', False), self.ui.en)
 
     def set_global_sky(self, enabled):
         if self.closed or bool(self.global_sky) == enabled:
@@ -1500,7 +1503,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.global_sky:
             sky = self.global_sky
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
-                                       animating=sky.meteor.isVisible())
+                                       animating=sky.meteor.isVisible(), stars=sky.counts[0],
+                                       figures=sky.counts[1], chart_time=sky.chart_key[2] if sky.chart_key else None)
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。
         for name, surface in (('hud', self), ('model_panel', self._watch_dialog)):
             if not surface or not surface.isVisible() or surface.isMinimized():

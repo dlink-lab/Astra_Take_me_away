@@ -9,12 +9,16 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from PySide6.QtCore import QRect, Qt, QEvent
+from PySide6.QtCore import QRect, Qt, QEvent, QTimer
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QPushButton, QWidget
 
 from global_cosmos import SkyFrame, client_frame, paint_sky
 from native_window import foreground_window, windows_dll
+from sky_atlas import BEIJING, J2000, NAMES, catalog, project, sidereal_angle, sky_axes
+
+
+WINTER = 1798551000  # 北京时间 2026-12-29 21:30
 
 
 class SkyTests(unittest.TestCase):
@@ -32,7 +36,7 @@ class SkyTests(unittest.TestCase):
         window = QImage(1920, 1032, QImage.Format_RGB32)
         window.fill(0xff000003)
         with QPainter(window) as p:
-            paint_sky(p, 1920, 1032)
+            paint_sky(p, 1920, 1032, timestamp=WINTER)
 
         # 分区比较背景，避免星点和底部月面干扰，也能发现局部蓝紫色偏。
         def tone(image, y):
@@ -49,7 +53,8 @@ class SkyTests(unittest.TestCase):
         image = QImage(1920, 1032, QImage.Format_RGB32)
         image.fill(0xff181818)
         with QPainter(image) as p:
-            paint_sky(p, image.width(), image.height())
+            # 亮星随时刻移入移出，选用已有亮星经过北侧的观测时刻。
+            paint_sky(p, image.width(), image.height(), timestamp=WINTER+4*3600)
         # 在标题和正文之间检查合成后的亮星，避开边缘装饰。
         sky = image.copy(570, 65, 774, 110)
         green = bytes(sky.constBits())[1::4]
@@ -62,7 +67,7 @@ class SkyTests(unittest.TestCase):
             image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
             image.fill(Qt.transparent)
             with QPainter(image) as p:
-                paint_sky(p,width,height)
+                paint_sky(p,width,height,timestamp=WINTER)
             # 侧栏星点之间应完全透出原生背景，正文和输入区保留微光。
             for name, x, y, w, h in (('sidebar', .05, .34, .11, .22),
                                       ('text', .30, .20, .40, .48),
@@ -82,6 +87,73 @@ class SkyTests(unittest.TestCase):
             alpha = bytes(bottom.constBits())[3::4]
             self.assertGreater(min(alpha), 0)
             self.assertLess(max(alpha), 50)
+
+    def test_catalog_and_sidereal_rotation(self):
+        stars, lines = catalog()
+        self.assertEqual(len(stars), 25791)
+        self.assertEqual(len(lines), 88)
+        self.assertEqual(set(lines), set(NAMES))
+        for edges in lines.values():
+            self.assertTrue(edges)
+            self.assertEqual(len(edges), len({tuple(sorted(edge)) for edge in edges}))
+            for a,b in edges:
+                self.assertTrue(stars[a][-1] and stars[b][-1])
+        self.assertAlmostEqual(sidereal_angle(J2000,0), 280.46061837)
+        initial = sidereal_angle(WINTER,116.4)
+        self.assertAlmostEqual(sidereal_angle(WINTER+86164.09,116.4), initial, places=4)
+        self.assertAlmostEqual(sidereal_angle(WINTER+86400,116.4)-initial, .985647, places=5)
+
+    def test_sky_orientation_horizon_and_angular_scale(self):
+        # J2000 的零时角赤道天顶；东侧 90 度在左边，北极在上，背面恒星不可见。
+        site = (0,360-sidereal_angle(J2000,0))
+        west,south,up = sky_axes(J2000,*site)
+        for actual,expected in zip((west,south,up), ((0,-1,0),(0,0,-1),(1,0,0))):
+            for a,b in zip(actual,expected):
+                self.assertAlmostEqual(a,b)
+        stars = [(x,y,z,2.,0.,True) for x,y,z in
+                 ((1,0,0),(.8,.6,0),(.8,0,.6),(-1,0,0))]
+        with patch('sky_atlas.catalog', return_value=(stars,{'Ori':[[0,1],[0,2],[1,3]]})):
+            dots,figures = project(J2000,site,800,600)
+            self.assertEqual(len(dots),3)
+            self.assertEqual(len(figures['Ori']),2)
+            self.assertAlmostEqual(dots[0][0],400)
+            self.assertAlmostEqual(dots[1][0],400-500/3)
+            self.assertAlmostEqual(dots[2][1],300-500/3)
+            self.assertAlmostEqual(figures['Ori'][0][2],dots[1][0])
+        winter, figures = project(WINTER, BEIJING, 1920, 1032)
+        self.assertIn('Ori', figures)
+        self.assertNotIn('Cru', figures)
+        self.assertGreater(sum(576 < x < 1344 and 206 < y < 702 for x,y,_,_ in winter),2000)
+        self.assertNotIn('Ori', project(WINTER+43200, BEIJING, 1920, 1032)[1])
+
+    def test_chart_refresh_and_location_changes(self):
+        sky = SkyFrame()
+        sky.resize(880,560)
+        try:
+            with patch('global_cosmos.time.time', return_value=WINTER):
+                sky._sync_chart(BEIJING, False, False, True)
+                sky.pending.result(timeout=5)
+                sky._sync_chart(BEIJING, False, False, True)
+                base = sky.chart
+                self.assertIsNotNone(base)
+                self.assertIsNone(sky.pending)
+                sky._sync_chart(BEIJING, True, False, True)
+                sky.pending.result(timeout=5)
+                sky._sync_chart(BEIJING, True, False, True)
+                self.assertNotEqual(sky.chart, base)
+            with patch('global_cosmos.time.time', return_value=WINTER+3600):
+                sky._sync_chart(BEIJING, True, False, False)
+                self.assertIsNone(sky.pending)
+                sky._sync_chart(BEIJING, True, False, True)
+                sky.pending.result(timeout=5)
+                sky._sync_chart((-32,151), False, False, True)
+                sky.pending.result(timeout=5)
+                sky._sync_chart((-32,151), False, False, True)
+                self.assertEqual(sky.chart_key[2:4], (WINTER+3600,(-32,151)))
+                self.assertNotEqual(sky.chart,base)
+        finally:
+            sky.dispose()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     def test_random_passes_are_spaced_and_stable_during_motion(self):
         sky = SkyFrame()
@@ -192,8 +264,29 @@ class SkyTests(unittest.TestCase):
                     menu.deleteLater()
                 w.set_skin('industrial')
                 w.set_global_sky(True)
+                menu=w._build_context_menu()
+                submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
+                labels=next(a for a in submenu.actions() if a.text()==w.ui('显示星座名称'))
+                self.assertFalse(labels.isChecked())
+                labels.trigger()
+                place=next(a for a in submenu.actions() if a.text()==w.ui('星图观测地…'))
+                values=[]
+                def edit():
+                    dialog = self.app.activeModalWidget()
+                    fields = dialog.findChildren(QDoubleSpinBox)
+                    values.append([f.value() for f in fields])
+                    for field,value in zip(fields,(-33.87,151.21)):
+                        field.setValue(value)
+                    next(b for b in dialog.findChildren(QPushButton) if b.objectName()=='save').click()
+                QTimer.singleShot(50,edit)
+                place.trigger()
+                self.assertEqual(values,[list(BEIJING)])
+                menu.deleteLater()
                 w.set_scale(1.25)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'industrial')
+                options=read_preferences(w.preferences_path)['display']
+                self.assertTrue(options['sky_labels'])
+                self.assertEqual(options['sky_location'],[-33.87,151.21])
                 w.set_skin('forest')
                 self.assertIsNone(w.global_sky)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'forest')

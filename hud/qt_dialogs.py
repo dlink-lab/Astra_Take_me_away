@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QColorDialog,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -55,6 +56,7 @@ from durable import read_snapshot
 from skins import SKINS, SKIN_GROUPS
 import skin_ocean as ocean
 import skin_cosmos as cosmos
+from sky_atlas import BEIJING
 import skin_forest as forest
 import skin_industrial as steam
 import release
@@ -1304,6 +1306,65 @@ class DialogActions:
         if accepted and not self.closed:
             self.close(manual=True)
 
+    def _sky_names(self, checked):
+        self.display_options['sky_labels'] = checked
+        self.save_preferences()
+        if self.global_sky:
+            self._sync_global_sky()
+
+    def _sky_location(self):
+        theme = self._active_theme()
+        dialog = QDialog(self, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        dialog.setWindowTitle(self.ui('星图观测地'))
+        dialog.setStyleSheet(f"""
+            QDialog {{background:{theme['surface']};{dialog_edge(theme)}}}
+            QLabel {{font:13px 'Microsoft YaHei UI'; color:{theme['fg']}}}
+            QDoubleSpinBox {{color:{theme['fg']}; background:{theme['tile']};
+                border:1px solid {theme['border']}; border-radius:5px; padding:5px;}}
+        """ + control_styles(theme))
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+        layout.addWidget(QLabel(self.ui('仅在本机计算星图，不自动定位。')))
+        layout.addWidget(QLabel(self.ui('面向天顶，北上东左。南纬和西经请输入负数。')))
+        site = self.display_options.get('sky_location', BEIJING)
+        boxes = []
+        for label, value, bound in zip(('纬度', '经度'), site, (90, 180)):
+            box = QDoubleSpinBox()
+            box.setRange(-bound, bound)
+            box.setDecimals(4)
+            box.setSuffix('°')
+            box.setValue(value)
+            box.setMinimumWidth(151)
+            box.setAccessibleName(self.ui(label))
+            layout.addLayout(setting_row(self.ui(label), box))
+            boxes.append(box)
+
+        def reset():
+            for field, value in zip(boxes, BEIJING):
+                field.setValue(value)
+
+        buttons = QHBoxLayout()
+        beijing = QPushButton(self.ui('恢复北京'))
+        beijing.clicked.connect(reset)
+        buttons.addWidget(beijing)
+        buttons.addStretch()
+        cancel = QPushButton(self.ui('取消'))
+        cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(cancel)
+        save = QPushButton(self.ui('保存设置'))
+        save.setObjectName('save')
+        save.setDefault(True)
+        save.clicked.connect(dialog.accept)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+        if dialog.exec() == QDialog.Accepted and not self.closed:
+            self.display_options['sky_location'] = [box.value() for box in boxes]
+            self.save_preferences()
+            if self.global_sky:
+                self._sync_global_sky()
+        dialog.deleteLater()
+
     def _build_context_menu(self):
         theme = self._active_theme()
         border_c = QColor(theme['border'])
@@ -1356,6 +1417,12 @@ class DialogActions:
             sky.setCheckable(True)
             sky.setChecked(self.global_sky is not None)
             sky.triggered.connect(self.set_global_sky)
+            if self.global_sky:
+                names = view_sub.addAction('显示星座名称')
+                names.setCheckable(True)
+                names.setChecked(self.display_options.get('sky_labels', False))
+                names.triggered.connect(self._sky_names)
+                view_sub.addAction('星图观测地…').triggered.connect(self._sky_location)
             view_sub.addSeparator()
         zg = QActionGroup(view_sub)
         for val in (0.75, 1.0, 1.25, 1.5, 2.0):

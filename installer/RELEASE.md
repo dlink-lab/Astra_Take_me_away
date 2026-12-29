@@ -22,6 +22,8 @@ v1.1.0 的 [源码入口](../hud/widget.py) 按需加载 [Tk](../hud/tk_hud.py)�
 
 更新[离线基准](../hud/rate_card.py)时，分别核对[企业美元费率](https://help.openai.com/en/articles/20001415-chatgpt-rate-card-for-enterprise-usd-pricing)和[速度倍率](https://learn.chatgpt.com/docs/pricing.md)，同步日期与使用说明。检查初次离线、已有缓存与未知型号，缺价时应提示待定价。
 
+星图资源 `hud/sky_catalog.json.gz` 随源码提供，正常构建无需下载。仅在重建星表时，将 [HYG v4.1](https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv) 和 [ConstellationLines](https://raw.githubusercontent.com/MarcvdSluys/ConstellationLines/master/ConstellationLines.dat) 分别保存为 `hygdata_v41.csv` 和 `lines.dat`，放入同一临时目录。从根目录执行 `conda run -n codex-usage-astra python -s tools/prepare_sky_catalog.py <临时目录>`。脚本校验输入摘要。更新数据版本时复核双星编号、88 个星座的连线和[署名](THIRD-PARTY.md)。
+
 ### 日常回归
 
 [统一入口](../tools/run_tests.py)默认发现 `hud/tests` 下全部单元测试，不安装软件。保留 `python -m unittest discover -s hud/tests -q` 作为等价的原生入口。指定 `--group` 可分组运行，重复指定时同一文件只跑一次。使用 `-v` 查看用例名和跳过原因。

@@ -20,8 +20,8 @@ import publisher
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HUD = ROOT/'hud'
-THEME_TEXTURES = ('steam-steel.jpg', 'steam-plates.jpg', 'steam-nameplate.jpg',
-                  'steam-chips.png', 'steam-grain.png', 'steam-rust.png')
+THEME_ASSETS = ('steam-steel.jpg', 'steam-plates.jpg', 'steam-nameplate.jpg',
+                'steam-chips.png', 'steam-grain.png', 'steam-rust.png', 'sky_catalog.json.gz')
 sys.path.insert(0, str(HUD))
 import release
 from updates import canonical
@@ -74,7 +74,7 @@ def freeze(work, version, test, pub):
     src.mkdir(parents=True, exist_ok=True)
     for file in HUD.glob('*.py'):
         shutil.copy2(file, src)
-    for name in THEME_TEXTURES:
+    for name in THEME_ASSETS:
         shutil.copy2(HUD/name,src/name)
     channel = (HUD/'release.py').read_text(encoding='utf-8')
     if not test and release.BETA_VERSION.fullmatch(version):
@@ -109,7 +109,7 @@ def freeze(work, version, test, pub):
     app = work/'dist'/'AstraHUD'
     if any((app/'_internal'/name).exists() for name in ('_tkinter.pyd', '_tk_data', '_tcl_data')):
         raise RuntimeError('Unexpected Tcl/Tk dependencies in the Qt distribution')
-    for name in THEME_TEXTURES:
+    for name in THEME_ASSETS:
         shutil.copy2(src/name,app/'_internal'/name)
     shutil.copy2(capture, app/'_internal'/capture.name)
     # 只打包自测通过的计分资源，开发目录可能同时保留旧版对照环境。

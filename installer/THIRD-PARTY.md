@@ -9,6 +9,12 @@
 - The application is packaged with PyInstaller and NSIS. The installer and application do not include the publisher's private signing key.
 - Compressed Codex logs are read with backports.zstd and Zstandard. See the bundled LICENSE.txt and LICENSE_zstd.txt notices for backports.zstd.
 
+## Offline sky atlas
+
+- Stellar positions, visual magnitudes and B−V colour indices from [HYG v4.1](https://github.com/astronexus/HYG-Database/tree/main/hyg/CURRENT) by David Nash / Astronomy Nexus, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The atlas omits the Sun, selects stars through magnitude 7.5, converts right ascension to degrees and rounds coordinates and colour indices.
+- Constellation figures from [ConstellationLines](https://github.com/MarcvdSluys/ConstellationLines), copyright 2005–2026 Marc van der Sluys, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). HR paths are converted to undirected edges and duplicate strokes removed. Seven close pairs use the corresponding HYG system as checked against the [Yale Bright Star Catalogue, fifth edition](https://github.com/brettonw/YaleBrightStarCatalog).
+- The resulting data file `sky_catalog.json.gz` is distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It contains the star rows and indexed connections. The separate program code retains its own license.
+
 ## GitHub Octicons
 
 [mark-github-16](https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg) is bundled as light and dark PNGs in the AntTrail introduction.

@@ -325,6 +325,13 @@ def display_options(raw=None):
             options[key] = color.lower()
     if raw.get('rate_mode') == 'total':
         options['rate_mode'] = 'total'
+    if raw.get('sky_labels') is True:
+        options['sky_labels'] = True
+    site = raw.get('sky_location')
+    if (isinstance(site, list) and len(site) == 2
+            and all(type(v) in (float, int) and -bound <= v <= bound
+                    for v, bound in zip(site, (90, 180)))):
+        options['sky_location'] = list(site)
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
     for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion',
