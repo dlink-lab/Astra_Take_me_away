@@ -1630,6 +1630,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         value['fingerprint'] = latest.snapshot() if latest else dict(
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
         value['global_theme'] = self.global_theme
+        # Dot 通过已有心跳同步浮窗实际配色，包括反色模式下的采样结果。
+        theme = self._active_theme()
+        value['dot_palette'] = {k: theme[k] for k in (
+            'bg', 'surface', 'tile', 'fg', 'muted', 'accent', 'warn', 'track')}
         value['global_theme_ready'] = self._scene_ready()
         if self.global_view and self.global_theme == 'ocean':
             sea = self.global_view

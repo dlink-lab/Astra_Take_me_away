@@ -132,12 +132,22 @@ namespace AstraDot
             });
             p.Window.ShowActivated=false;
             p.Window.Show();
+            test.Palette=Json.Parse("{\"bg\":\"#e3f2f9\",\"surface\":\"#f2fafd\",\"tile\":\"#d4ebf5\",\"fg\":\"#0d2a3f\","+
+                "\"muted\":\"#294e66\",\"accent\":\"#065c8c\",\"warn\":\"#754500\",\"track\":\"#cfe6f0\"}");
+            p.Tick();
             Snapshot(p,"DotPanel");
+            Require(p.Element<Button>("Copy").Background.ToString()=="#FF065C8C","ocean button");
             Click(p,"Copy");
             Until(()=>p.Element<Button>("Copy").IsEnabled);
             var question=p.Element<TextBox>("Question");
             Require(question!=null && question.IsVisible && question.Text.Contains("355"),"clipboard fallback");
             var first=question.Text;
+            test.Palette=Json.Parse("{\"bg\":\"#000001\",\"surface\":\"#010108\",\"tile\":\"#0b1326\",\"fg\":\"#d1e1f9\","+
+                "\"muted\":\"#a2bce1\",\"accent\":\"#85a7dc\",\"warn\":\"#cca76d\",\"track\":\"#151f32\"}");
+            p.Tick();
+            Until(()=>p.Element<Button>("Reset").IsEnabled);
+            Snapshot(p,"DotCosmos");
+            Require(p.Element<Button>("Copy").Background.ToString()=="#FF85A7DC" && question.Text==first,"theme change kept question");
             blocked=false;
             for (int i=1;i<=3;i++)
             {

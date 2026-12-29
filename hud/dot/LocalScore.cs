@@ -13,6 +13,7 @@ namespace AstraDot
     sealed class Target
     {
         public string Id, Exe, Data, Model, Effort, Independent;
+        public Row Palette;
         public int Pid;
         public string ShortId { get { return Id.Substring(Id.Length-8); } }
 
@@ -35,7 +36,8 @@ namespace AstraDot
             var status=Read(Path.Combine(data,"widget-status.json"));
             int pid=Convert.ToInt32(status.Field("pid"));
             double age=DateTimeOffset.UtcNow.ToUnixTimeSeconds()-Convert.ToDouble(status.Field("updated_at"));
-            if (pid<=0 || pid!=Convert.ToInt32(receipt.Field("pid")) || age>12 || age< -3)
+            // 浮窗状态不变时每 20 秒刷新心跳，后台轮询可能另有数秒延迟。
+            if (pid<=0 || pid!=Convert.ToInt32(receipt.Field("pid")) || age>35 || age< -3)
                 throw new InvalidDataException("Astra 状态已过期，等待重新连接。");
             using (var process=Process.GetProcessById(pid))
             {
@@ -56,7 +58,8 @@ namespace AstraDot
                 var at=DateTimeOffset.FromUnixTimeSeconds((long)Convert.ToDouble(fp.Field("last_at"))).ToLocalTime();
                 independent=at.ToString("MM-dd HH:mm")+"  ·  "+fp.Text("target")+"  ·  "+fp.Text("verdict");
             }
-            return new Target { Id=id, Pid=pid, Exe=exe, Data=data, Model=watch.Text("models") ?? watch.Text("settings"),
+            return new Target { Id=id, Pid=pid, Exe=exe, Data=data, Palette=status.Child("dot_palette"),
+                                Model=watch.Text("models") ?? watch.Text("settings"),
                                 Effort=watch.Text("effort"), Independent=independent };
         }
     }

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import math
 import os
+from pathlib import Path
+import subprocess
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSignalBlocker, Qt, QTimer, QUrl
@@ -66,6 +68,24 @@ import release
 from qt_painters import _qcolor
 
 ANTTRAIL_URL = 'https://github.com/zhaotingding/anttrail'
+
+
+def dot_executable():
+    """只使用当前用户安装的 Dot 面板，支持用户自选安装目录。"""
+    if os.name != 'nt':
+        return None
+    import winreg
+    key = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AstraDot'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as entry:
+            location, kind = winreg.QueryValueEx(entry, 'InstallLocation')
+    except FileNotFoundError:
+        return None
+    if kind == winreg.REG_SZ and Path(location).is_absolute():
+        exe = Path(location) / 'AstraDot.exe'
+        if exe.is_file():
+            return exe
+    return None
 
 
 class _TooltipBubble(QWidget):
@@ -1325,6 +1345,17 @@ class DialogActions:
         if not QDesktopServices.openUrl(QUrl(release.HOMEPAGE)):
             self._show_toast('无法打开浏览器，请从使用说明访问项目主页')
 
+    def show_dot_panel(self):
+        self._tooltip.hide()
+        try:
+            exe = dot_executable()
+            if exe is None:
+                self._show_toast('未找到 Dot 面板，请先安装 Astra Dot。', seconds=4)
+                return
+            subprocess.Popen([str(exe)], cwd=str(exe.parent))
+        except OSError:
+            self._show_toast('Dot 面板启动失败，请检查安装路径和权限。', seconds=4)
+
     def show_quota_guard(self):
         self._tooltip.hide()
         if self.guard_dialog is None:
@@ -1357,6 +1388,13 @@ class DialogActions:
                 probe = self._latest_probe()
                 state = probe.lamp if probe else 'idle'
                 self._paint_probe_lamp(p, QPointF(), state, theme, self._lamp_color(state, theme))
+            elif kind == 'dot':
+                p.drawRoundedRect(QRectF(2, 3, 16, 13), 4, 4)
+                p.drawLine(QPointF(6, 16), QPointF(5, 18))
+                p.setBrush(ink)
+                p.setPen(Qt.NoPen)
+                for x in (6, 10, 14):
+                    p.drawEllipse(QPointF(x, 9.5), 1.15, 1.15)
             elif kind == 'guard':
                 self._draw_guard_icon(p, center, theme, theme['accent'])
             elif kind in ('settings', 'theme'):
@@ -1546,6 +1584,7 @@ class DialogActions:
             return action
 
         add('probe', '模型指纹…', lambda: self.show_model_watch(probe=True))
+        add('dot', 'Dot 对话指纹…', self.show_dot_panel)
         add('guard', '额度守护…', self.show_quota_guard)
         menu.addSeparator()
         add('settings', '显示设置…', self.show_display_options)

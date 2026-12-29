@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,7 +13,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Astra Dot 对话指纹")]
 [assembly: AssemblyProduct("Astra Dot")]
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
 
 namespace AstraDot
 {
@@ -31,8 +32,28 @@ namespace AstraDot
         DirectSample pending;
         bool busy, polling;
         string feedback, results;
-        static readonly Brush Filled=new SolidColorBrush(Color.FromRgb(136,230,209));
-        static readonly Brush Empty=new SolidColorBrush(Color.FromRgb(55,72,94));
+        static readonly string[] Keys={"bg","surface","tile","fg","muted","accent","warn","track"};
+        static readonly string[] Defaults={"#10151F","#1B2638","#253044","#EDF4FF","#A5B6CD","#88E6D1","#FFD498","#37485E"};
+        string paletteKey;
+
+        void ApplyPalette(Target target)
+        {
+            // 未安装菜单版的浮窗不提供色板，沿用独立版深色样式。
+            string[] colors=target==null ? Defaults : Keys.Select(key=>target.Palette.Text(key)).ToArray();
+            if (colors.Any(c=>c==null || !System.Text.RegularExpressions.Regex.IsMatch(c,@"\A#[0-9a-fA-F]{6}\z")))
+                colors=Defaults;
+            var identity=String.Concat(colors);
+            if (identity==paletteKey) return;
+            for (int i=0;i<Keys.Length;i++) Window.Resources[Keys[i]]=ColorBrush(colors[i]);
+            paletteKey=identity;
+        }
+
+        static Brush ColorBrush(string color)
+        {
+            var brush=new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            brush.Freeze();
+            return brush;
+        }
 
         internal T Element<T>(string name) where T : class { return Window.FindName(name) as T; }
         void Text(string name,string value) { Element<TextBlock>(name).Text=value; }
@@ -41,6 +62,18 @@ namespace AstraDot
         {
             using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("panel"))
                 Window=(Window)XamlReader.Load(stream);
+            ApplyPalette(null);
+            var header=Element<DockPanel>("Caption");
+            header.MouseLeftButtonDown+=(sender,e)=>{
+                if (e.ClickCount==2)
+                    Window.WindowState=Window.WindowState==WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+                else Window.DragMove();
+            };
+            Element<Button>("Minimize").Click+=delegate { Window.WindowState=WindowState.Minimized; };
+            Element<Button>("Close").Click+=delegate { Window.Close(); };
+            Window.KeyDown+=(sender,e)=>{
+                if (e.Key==System.Windows.Input.Key.Escape) Window.Close();
+            };
             home=directory;
             current=read;
             sendToClipboard=clipboard;
@@ -82,7 +115,8 @@ namespace AstraDot
             Text("Model",shown==null ? "—" : (shown.Model ?? "等待模型记录")+"    "+shown.Effort);
             Text("Independent",shown==null ? "—" : shown.Independent);
             Text("Count",count+" / 3 组");
-            for (int i=1;i<=3;i++) Element<Border>("Step"+i).Background=i<=count ? Filled : Empty;
+            for (int i=1;i<=3;i++)
+                Element<Border>("Step"+i).SetResourceReference(Border.BackgroundProperty,i<=count ? "accent" : "track");
             Text("Details",count==0 ? "仅收集复制题目后、同一对话中的纯数字回复" :
                 batch.Samples[0].Model+"  ·  "+batch.Samples[0].Effort+"  ·  "+batch.Samples[0].Provider+
                 "    已用数字 "+String.Join(" / ",batch.Samples.Select(s=>s.Count.ToString())));
@@ -100,6 +134,8 @@ namespace AstraDot
                 note=locked.Pid==live.Pid ? "浮窗已切换对话，暂停收样。切回原对话继续，或清空后重新跟随。" :
                     "Astra 已重启，请清空后重新锁定。";
             Text("Hint",issue ?? note);
+            Element<TextBlock>("Hint").SetResourceReference(TextBlock.ForegroundProperty,
+                issue!=null || !SameTarget() || retry.Visibility==Visibility.Visible ? "warn" : "fg");
             copy.Content=pending!=null ? "再次复制当前题" : count==3 ? "已完成三组" : "复制第 "+(count+1)+" 题";
             copy.IsEnabled=SameTarget() && !busy && !polling && count<3 && retry.Visibility!=Visibility.Visible;
             reset.IsEnabled=!busy && !polling && locked!=null;
@@ -154,6 +190,7 @@ namespace AstraDot
             if (busy || polling) return;
             try { live=current(); }
             catch (Exception ex) { live=null; Draw(Problem(ex)); return; }
+            ApplyPalette(live);
             var selected=locked ?? live;
             if (indexed!=selected.Id)
             {
@@ -222,11 +259,27 @@ namespace AstraDot
         [STAThread]
         public static int Main()
         {
-            var app=new Application();
-            var home=Environment.GetEnvironmentVariable("CODEX_HOME");
-            if (String.IsNullOrEmpty(home)) home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
-            var panel=new Panel(home,Target.Current,s=>System.Windows.Forms.Clipboard.SetDataObject(s,true,6,65));
-            return app.Run(panel.Window);
+            // 开始菜单和浮窗共用一个面板，重复启动只唤回原窗口，保留已收样本。
+            bool first;
+            using (var activate=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\AstraDot.Open",out first))
+            {
+                if (!first) { activate.Set(); return 0; }
+                var app=new Application();
+                var home=Environment.GetEnvironmentVariable("CODEX_HOME");
+                if (String.IsNullOrEmpty(home)) home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+                var panel=new Panel(home,Target.Current,s=>System.Windows.Forms.Clipboard.SetDataObject(s,true,6,65));
+                var window=panel.Window;
+                var watcher=ThreadPool.RegisterWaitForSingleObject(activate,(state,timeout)=>
+                    window.Dispatcher.BeginInvoke(new Action(delegate {
+                        if (window.WindowState==WindowState.Minimized) window.WindowState=WindowState.Normal;
+                        window.Show();
+                        window.Topmost=true;
+                        window.Activate();
+                        window.Topmost=false;
+                    })),null,Timeout.Infinite,false);
+                try { return app.Run(window); }
+                finally { watcher.Unregister(null); }
+            }
         }
     }
 }
