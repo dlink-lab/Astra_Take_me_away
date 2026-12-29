@@ -130,6 +130,7 @@ class RoundCell:
     tone: str
     action: str
     right: bool = False
+    literal: bool = False
 
 
 class _Lines:
@@ -146,7 +147,7 @@ class _Lines:
         height = max(18, *(self.measure(text, w-8)+5 for w, text, _, _, _ in parts))
         x = 0
         for w, text, ink, key, aligned in parts:
-            self.cells.append(RoundCell(x, self.y, w, height, text, ink, 'cost-round-'+key if key else '', aligned))
+            self.cells.append(RoundCell(x, self.y, w, height, text, ink, 'cost-round-'+key if key else '', aligned, literal))
             x += w
         self.y += height
 

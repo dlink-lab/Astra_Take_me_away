@@ -149,6 +149,26 @@ class PanelTests(unittest.TestCase):
             dubias.assert_not_called()
             bank.assert_not_called()
 
+    def test_cosmos_samples_and_primary_button_keep_solid_backgrounds(self):
+        self.win.set_skin('cosmos')
+        self.load_turn()
+        self.win.show_model_watch(probe=True)
+        panel = self.win._watch_dialog
+        self.app.processEvents()
+
+        def background(widget):
+            image = widget.grab().toImage()
+            return image.pixelColor(image.width() // 2, image.height() // 6).name()
+
+        self.assertTrue(panel.run_btn.isEnabled())
+        self.assertEqual(background(panel.run_btn), '#b7d7ff')
+        for edit in panel.inputs:
+            self.assertEqual(background(edit), '#0b1326')
+        self.win._demo_mode = True
+        panel.refresh()
+        self.assertFalse(panel.run_btn.isEnabled())
+        self.assertEqual(background(panel.run_btn), '#263957')
+
     def test_integrated_button_and_reconnect(self):
         t = SessionTelemetry(Path('unused'), 'local')
         t.consume(dict(type='event_msg', payload=dict(type='task_started', turn_id='t')))

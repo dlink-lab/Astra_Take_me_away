@@ -307,6 +307,10 @@ def control_styles(t):
         QPushButton, QComboBox {border-color:rgba(133,167,220,0.42)}
         QToolButton#help {border:1px solid #729ad4; color:#d1e1f9; border-radius:9px;}
         QPushButton#primary, QPushButton#done, QPushButton#save, QPushButton#install {color:#070a12;}
+        QPushButton#primary:enabled {background:#b7d7ff; border-color:#d5e8ff;}
+        QPushButton#primary:enabled:hover {background:#d7eaff;}
+        QPushButton#primary:enabled:pressed {background:#8fb5e4;}
+        QPushButton#primary:disabled {background:#263957; border-color:#364e71; color:#9eb4d1;}
         '''
     if t['shell']=='ocean':
         extra = '''

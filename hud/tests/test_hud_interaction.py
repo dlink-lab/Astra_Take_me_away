@@ -300,7 +300,7 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertIsNone(w._scene.next_meteor)
             self.assertFalse(w._activity_timer.isActive())
 
-    def test_cosmos_comet_has_no_sample_dots_and_preserves_gaps(self):
+    def test_cosmos_comet_bridges_missing_turns_without_inventing_dots(self):
         from PySide6.QtGui import QColor
         from PySide6.QtCore import QRectF
         from skin_cosmos import comet_plot
@@ -325,7 +325,9 @@ class HUDInteractionTests(unittest.TestCase):
         on_head = plot([[0,1,2,3,4]],True,4)
         self.assertEqual(full.pixelColor(121,11),on_head.pixelColor(121,11))
         gap = plot([[0,1],[3,4]])
-        self.assertEqual(gap.pixelColor(80,15),QColor(t['tile']))
+        self.assertEqual(gap,plot([[0,1,3,4]]))
+        self.assertEqual(gap,plot([[0,1],[3,4]],True,2))
+        self.assertNotEqual(gap.pixelColor(80,15),QColor(t['tile']))
         self.assertNotEqual(gap.pixelColor(150,15),QColor(t['tile']))
         self.assertNotEqual(plot([[1]]).pixelColor(45,15),QColor(t['tile']))
 
@@ -338,10 +340,12 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertGreater(interrupted.pixelColor(x - 18, 13).green(), empty.pixelColor(x - 18, 13).green() + 10)
             self.assertEqual(interrupted.pixelColor(x + 35, 15), empty.pixelColor(x + 35, 15))
 
-        # 缺口之后只有一个有效点时仅显示星头，不跨过空白补线。
+        # 缺口后只恢复一个有效点，也有完整彗尾，末尾缺测仍留空。
         resumed = plot([[0, 1], [3]])
         self.assertEqual(resumed.pixelColor(115, 15), full.pixelColor(150, 15))
-        self.assertEqual(resumed.pixelColor(80, 15), empty.pixelColor(80, 15))
+        self.assertEqual(resumed, plot([[0, 1, 3]]))
+        self.assertNotEqual(resumed.pixelColor(80, 15), empty.pixelColor(80, 15))
+        self.assertEqual(resumed.pixelColor(150, 15), empty.pixelColor(150, 15))
 
     def test_cosmos_atlas_uses_real_usage_and_stable_engraving(self):
         import skin_cosmos as cosmos
@@ -369,6 +373,33 @@ class HUDInteractionTests(unittest.TestCase):
         first = cosmos.atlas_band(112.5,13.5,'#347f79',0).toImage()
         cosmos.atlas_band.cache_clear()
         self.assertEqual(first,cosmos.atlas_band(112.5,13.5,'#347f79',0).toImage())
+
+    def test_cosmos_stat_digits_cover_expanded_sections_and_respect_switch(self):
+        import skin_cosmos as cosmos
+        w = self.w
+        w._init_demo_data()
+        w.set_skin('cosmos')
+        w.set_view_mode('expanded')
+        w.cost.update(turn='$10.67', session='$1,755.37')
+        w.performance['context_window'].update(used=186048, free=72352, percent=72)
+        w.display_options['cosmos_motion'] = False
+        with patch.object(cosmos, 'draw_stat', wraps=cosmos.draw_stat) as draw:
+            w.draw()
+            self.finish_animation()
+            w.grab()
+            texts = [call.args[3] for call in draw.call_args_list]
+            for value in ('79.6%', '6', '18.4s', '72.0%', '5 小时额度', '7 天额度'):
+                self.assertIn(value, texts)
+            for value in ('186.0K', '$10.67', '$1,755.37'):
+                self.assertTrue(any(value in text for text in texts), value)
+            for quota in w._paint_snapshot['quotas']:
+                self.assertIn(quota['clock_text'], texts)
+            self.assertFalse(any('GPT-' in text for text in texts))
+            draw.reset_mock()
+            w.display_options['constellation_digits'] = False
+            w.draw()
+            w.grab()
+            draw.assert_not_called()
 
     def test_cosmos_dials_hits_spectrum_and_lunar_prices(self):
         w=self.w

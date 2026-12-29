@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 HUD = ROOT/'hud'
 THEME_TEXTURES = ('steam-steel.jpg', 'steam-plates.jpg', 'steam-nameplate.jpg',
-                  'steam-chips.png', 'steam-grain.png', 'steam-rust.png', 'cosmos-walnut.png')
+                  'steam-chips.png', 'steam-grain.png', 'steam-rust.png')
 sys.path.insert(0, str(HUD))
 import release
 from updates import canonical

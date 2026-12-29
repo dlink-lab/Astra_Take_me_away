@@ -3,15 +3,13 @@
 from dataclasses import dataclass
 from functools import lru_cache
 from math import cos, hypot, pi, radians, sin, tau
-from pathlib import Path
 from random import Random
 import math
+import re
 
 from PySide6.QtCore import QPointF as P, QRectF, Qt
 from PySide6.QtGui import (
-    QBrush,
     QColor,
-    QImage,
     QFont,
     QFontMetricsF,
     QIcon,
@@ -22,6 +20,9 @@ from PySide6.QtGui import (
     QPixmap,
     QPolygonF,
     QRadialGradient,
+    QTextCharFormat,
+    QTextLayout,
+    QTextOption,
 )
 from skin_scene import LayerScene, remaining_arcs, tint
 
@@ -29,7 +30,6 @@ ROW_HEIGHT = 82
 COST_INSET = 4
 SILVER = '#9cb0cc'
 ICE = '#85a7dc'
-SKY = '#050609'
 ATLAS_NIGHT = '#040814'
 
 
@@ -83,60 +83,54 @@ def chip(p, rect, ink, *, badge=False, radius=6):
     p.restore()
 
 
-@lru_cache(maxsize=1)
-def walnut():
-    # 固定木纹已按原画笔和随机种子 962 预渲染，保留原来的双倍像素密度。
-    image = QImage(str(Path(__file__).with_name('cosmos-walnut.png')))
-    image.setDevicePixelRatio(2)
-    return QBrush(image)
-
-
-def tile(p, box, t, fill, edge):
-    # Midnight blue wood grain with a narrow silver-blue inlay.
+def tile(p, box, t, fill=None, edge=None):
+    # 星光透过同一层夜色，卡片只在上沿反光。
     path = QPainterPath()
     path.addRoundedRect(box, 7, 7)
-    p.fillPath(path, walnut())
     shade = QLinearGradient(box.topLeft(), box.bottomLeft())
-    shade.setColorAt(0, tint('#4f84cd', 25))
-    shade.setColorAt(0.08, tint('#030610', 78))
-    shade.setColorAt(0.85, tint('#030610', 60))
-    shade.setColorAt(1, tint('#020306', 157))
+    shade.setColorAt(0, tint('#233657', 88))
+    shade.setColorAt(0.28, tint(t['tile'], 105))
+    shade.setColorAt(1, tint(t['tile'], 48))
     p.fillPath(path, shade)
-    if fill.alpha() != t['tile_alpha']:
+    if fill is not None and fill.alpha() != t['tile_alpha']:
         p.fillPath(path, fill)
-    p.strokePath(path, stroke(edge or tint(t['border'], 126), 0.9))
-    p.setBrush(Qt.NoBrush)
-    p.setPen(stroke(tint('#030610', 195), 0.9))
-    p.drawRoundedRect(box.adjusted(1.45, 1.45, -1.45, -1.45), 5.8, 5.8)
-    for pt in (box.topRight() + P(-4.6, 4.6), box.bottomLeft() + P(4.6, -4.6)):
-        star(p, pt, 3, tint(ICE, 130))
+    if edge:
+        p.strokePath(path, stroke(edge, 0.9))
+    rim = QLinearGradient(box.topLeft(), box.topRight())
+    for pos, alpha in ((0, 0), (0.25, 68), (0.72, 100), (1, 0)):
+        rim.setColorAt(pos, tint('#d7eaff', alpha))
+    p.setPen(QPen(rim, 0.85))
+    p.drawLine(box.topLeft(), box.topRight())
 
 
-def walnut_frame(p, outer, w, h, radius):
-    inner = QPainterPath()
-    inner.addRoundedRect(QRectF(6, 6, w - 12, h - 12), radius - 5, radius - 5)
-    p.fillPath(outer.subtracted(inner), walnut())
-    p.strokePath(outer, stroke('#416095', 1.2))
-    p.strokePath(inner, stroke('#416095', 0.85))
+def night_sky(p, w, bottom):
+    # 按行固定星位。展开明细不会让上半屏的星星重新随机排列。
+    rng = Random(731)
+    glow(p, P(w * 0.92, -24), w * 0.96, '#507fbb', 69)
+    glow(p, P(w * 0.17, 276), w * 0.72, '#203d78', 38)
+    for y in range(5, int(bottom), 24):
+        for _ in range(14):
+            pos = P(rng.uniform(5, w - 5), y + rng.uniform(0, 24))
+            radius = rng.uniform(0.36, 0.94)
+            if pos.y() < bottom:
+                disk(p, pos, radius, tint('#e4efff', int(138 * radius ** 1.5)))
+    for x, y, r in ((0.73, 35, 3.6), (0.035, 103, 2.7), (0.48, 176, 3.3),
+                    (0.94, 241, 2.6), (0.29, 298, 3.5), (0.97, 377, 3.8),
+                    (0.61, 408, 2.5), (0.80, 497, 3.1), (0.24, 568, 3.5)):
+        if y < bottom:
+            pos = P(w * x, y)
+            glow(p, pos, r * 3.6, '#a9cbff', 47)
+            star(p, pos, r, tint('#e4f3ff', 185))
+
+
+def moonlit_frame(p, w, h, radius):
     p.setBrush(Qt.NoBrush)
-    p.setPen(stroke('#030610', 1))
-    p.drawRoundedRect(QRectF(2, 2, w - 4, h - 4), radius - 1.6, radius - 1.6)
-    # Mirror the engraved corner flourishes without taking space from the controls.
-    for x, y, sx, sy in ((0, 0, 1, 1), (w, 0, -1, 1), (0, h, 1, -1), (w, h, -1, -1)):
-        p.save()
-        p.translate(x, y)
-        p.scale(sx, sy)
-        for _ in range(2):
-            scroll = QPainterPath(P(8, 8))
-            scroll.cubicTo(14, 7, 16, 2, 20, 4)
-            scroll.cubicTo(21, 6, 16, 6, 17.5, 4.4)
-            p.strokePath(scroll, stroke('#729ad4', 0.8))
-            p.setPen(stroke('#416095', 0.65))
-            line(p, 21, 4, 36, 4)
-            p.rotate(90)
-            p.scale(1, -1)
-        star(p, P(8.2, 8.2), 3.35, ICE)
-        p.restore()
+    for inset, strength in ((0.95, 1), (3.4, 0.36)):
+        rim = QLinearGradient(0, 0, 0, h)
+        for stop, alpha in ((0, 205), (0.13, 103), (0.63, 46), (1, 30)):
+            rim.setColorAt(stop, tint('#d1e5ff', int(alpha * strength)))
+        p.setPen(QPen(rim, 0.9))
+        p.drawRoundedRect(QRectF(inset, inset, w - 2 * inset, h - 2 * inset), radius - inset, radius - inset)
 
 
 def crater(p, x, y, r):
@@ -231,28 +225,12 @@ def shell(p, w, h, t, pill, compact, stops):
         for x in (6, w - 6):
             star(p, P(x, h / 2), 2.3, t['accent'])
     else:
-        rng = Random(731)
-        p.setBrush(Qt.NoBrush)
-        p.setPen(stroke(tint(t['border'], 22), 0.9))
-        for r in (w * 0.44, w * 0.60):
-            p.drawEllipse(P(w * 0.94, h * 0.03), r, r)
-        for i in range(12 if compact else 44):
-            # Fixed distribution across the edges and open areas. Never flicker with the readings.
-            x = rng.uniform(3, w - 3)
-            if i % 3 == 0:
-                x = rng.uniform(7, 14) if i % 2 else w - rng.uniform(7, 14)
-            y = rng.uniform(38, max(39, stars_bottom))
-            color = ('#dbeafe', 'white', '#d1e1f9')[0 if i % 20 < 10 else 1 if i % 20 < 17 else 2]
-            alpha = rng.randint(65, 158) if x < 15 or x > w - 15 else rng.randint(40, 84)
-            disk(p, P(x, y), rng.uniform(0.6, 1.15), tint(color, alpha))
-        if not compact:
-            for i, k in enumerate((0.12, 0.36, 0.60, 0.86)):
-                star(p, P(11 if i % 2 else w - 11, 38 + (stars_bottom - 38) * k), 3, tint(SILVER, 135))
+        night_sky(p, w, stars_bottom)
         lunar_surface(p, w, h, cost_top, t, compact or h - cost_top < 16)
     if pill:
         p.strokePath(path, stroke(tint(ICE, 136), 1))
     else:
-        walnut_frame(p, path, w, h, radius)
+        moonlit_frame(p, w, h, radius)
     p.restore()
 
 
@@ -301,10 +279,10 @@ def advance(ch):
     return 0.26 if ch == '.' else 0.62
 
 
-@lru_cache(maxsize=80)
-def glyph(ch, h):
+@lru_cache(maxsize=256)
+def glyph(ch, h, width=None):
     lines, stars = QPainterPath(), QPainterPath()
-    w = h * advance(ch)
+    w = h * advance(ch) if width is None else width
     if ch == '.':
         if h >= 30:
             stars.addPath(star_path(h * 0.105).translated(w / 2, h * 0.82))
@@ -312,8 +290,14 @@ def glyph(ch, h):
             stars.addEllipse(P(w / 2, h * 0.82), 1.5, 1.5)
         return lines, stars
     seen = set()
-    for stroke_points in CONSTELLATION_SEGMENTS.get(ch, CONSTELLATION_SEGMENTS['-']):
+    segments = CONSTELLATION_SEGMENTS.get(ch, CONSTELLATION_SEGMENTS['-'])
+    small = width is not None and h < 21
+    if small and ch == '0':
+        segments = segments[:1]
+    for stroke_points in segments:
         for n, (x, y) in enumerate(stroke_points):
+            if small:
+                x = 0.5 + (x - 0.5) * 1.1
             pt = P(x * w, y * h)
             (lines.lineTo if n else lines.moveTo)(pt)
             if (x, y) in seen:
@@ -322,9 +306,70 @@ def glyph(ch, h):
             if (ch == '~' and len(seen) % 2 == 1) or (ch != '~' and h >= 30 and len(seen) % 3 == 0):
                 stars.addPath(star_path(max(2.2 if ch == '~' else 3.2, h * 0.072)).translated(pt))
             else:
-                r = 1.25 if h < 30 else max(1.7, h * 0.032)
+                r = min(1.25, h * 0.066) if h < 30 else max(1.7, h * 0.032)
                 stars.addEllipse(pt, r, r)
     return lines, stars
+
+
+@lru_cache(maxsize=128)
+def stat_layout(text, font, width, flags):
+    """让 Qt 排版混合文本，星座字形沿用原数字的字宽、基线和换行位置。"""
+    numbers = list(re.finditer('[0-9]+', text))
+    layout = QTextLayout(text.replace('\n', '\u2028'), font)
+    layout.setCacheEnabled(True)
+    option = QTextOption()
+    option.setAlignment(Qt.Alignment(flags & int(Qt.AlignHorizontal_Mask)))
+    if flags & int(Qt.TextWrapAnywhere):
+        option.setWrapMode(QTextOption.WrapAnywhere)
+    elif flags & int(Qt.TextWordWrap):
+        option.setWrapMode(QTextOption.WordWrap)
+    else:
+        option.setWrapMode(QTextOption.NoWrap)
+    layout.setTextOption(option)
+    hidden = QTextCharFormat()
+    hidden.setForeground(Qt.transparent)
+    spans = []
+    for match in numbers:
+        span = QTextLayout.FormatRange()
+        span.start = len(text[:match.start()].encode('utf-16-le')) // 2
+        span.length = len(match[0])
+        span.format = hidden
+        spans.append(span)
+    layout.setFormats(spans)
+    layout.beginLayout()
+    height = 0
+    while (row := layout.createLine()).isValid():
+        row.setLineWidth(width)
+        row.setPosition(P(0, height))
+        height += row.height()
+    layout.endLayout()
+    h = QFontMetricsF(font).capHeight() / 0.72
+    strokes, nodes = QPainterPath(), QPainterPath()
+    nodes.setFillRule(Qt.WindingFill)
+    for match, span in zip(numbers, spans):
+        for index, ch in enumerate(match[0], span.start):
+            row = layout.lineForTextPosition(index)
+            x = row.cursorToX(index)[0]
+            lines, stars = glyph(ch, h, row.cursorToX(index + 1)[0] - x)
+            pos = P(x, row.y() + row.ascent() - 0.86 * h)
+            strokes.addPath(lines.translated(pos))
+            nodes.addPath(stars.translated(pos))
+    return layout, height, strokes, nodes, max(0.9, h * 0.072)
+
+
+def draw_stat(p, rect, flags, text):
+    if not re.search('[0-9]', text):
+        p.drawText(rect, flags, text)
+        return
+    layout, height, lines, stars, weight = stat_layout(text, p.font(), rect.width(), int(flags))
+    p.save()
+    p.setClipRect(rect, Qt.IntersectClip)
+    p.translate(rect.left(), rect.center().y() - height / 2)
+    layout.draw(p, P())
+    ink = p.pen().color()
+    p.strokePath(lines, stroke(tint(ink, 220), weight))
+    p.fillPath(stars, ink)
+    p.restore()
 
 
 def draw_number(p, rect, text, ink, right=False):
@@ -349,11 +394,11 @@ def draw_number(p, rect, text, ink, right=False):
 
 
 def slopes(points):
-    """Monotone Hermite tangents for evenly spaced turns."""
+    """Monotone Hermite tangents using the actual distance between readings."""
     if len(points) < 2:
         return [0.0] * len(points)
     sec = [(b.y() - a.y()) / (b.x() - a.x()) for a, b in zip(points, points[1:])]
-    # Each turn has the same x spacing. The harmonic mean eases into plateaus
+    # The harmonic mean eases into plateaus
     # without overshooting or pulling the slow side of a corner towards a steep neighbour.
     m = [sec[0]] + [0.0 if a * b <= 0 else 2 * a * b / (a + b) for a, b in zip(sec, sec[1:])] + [sec[-1]]
     return m
@@ -455,7 +500,7 @@ def comet_tail(p, samples, ink):
     for i, pen in tail_strokes(ink, len(samples) - 1):
         p.setPen(pen)
         p.drawLine(samples[i][1], samples[i - 1][1])
-    # Shorten the straight ion ray on bends, and never reach into a missing turn.
+    # Shorten the straight ion ray on bends.
     _, head, tangent, _ = samples[0]
     straight = max(0, P.dotProduct(tangent, samples[round(0.4 * (len(samples) - 1))][2]))
     distance = min(96, head.x() - samples[-1][1].x()) * (0.24 + 0.36 * straight**4)
@@ -512,12 +557,12 @@ def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
     mid = box.center().y()
     p.setPen(QPen(tint(t['border'], 26), 0.75, Qt.DashLine))
     line(p, box.left(), mid, box.right(), mid)
-    peak = min((pt for run in runs for _, pt in run), key=lambda pt: pt.y(), default=None)
-    for run in runs:
+    # 缺测轮保留横坐标和悬停区，只连接实际测速点。
+    run = [point for section in runs for point in section]
+    if run:
         dots = [pt for _, pt in run]
+        peak = min(dots, key=lambda pt: pt.y())
         end = dots[-1]
-        # 中断轮次仍占横轴位置，彗星跟随最后一段有效曲线的末点。
-        newest = run is runs[-1]
         samples = []
         if len(dots) > 1:
             path, slope = spline(dots)
@@ -530,29 +575,29 @@ def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
                 veil.setColorAt(stop, tint(ink, alpha))
             p.fillPath(area, veil)
             trace = QLinearGradient(dots[0].x(), 0, end.x(), 0)
-            for stop, alpha in ((0, 95), (0.55, 175), (1, 235)):
+            for stop, alpha in ((0, 62), (0.55, 148), (1, 223)):
                 trace.setColorAt(stop, tint(ink, alpha))
-            p.strokePath(path, QPen(trace, 1.55, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            if newest:
-                length = 74 + 22 * max(-1, min(1, -slope * 1.4))
-                samples = sample_tail_arc(dots, length)
-                comet_tail(p, samples, ink)
-                if scene and scene.moving and not hovering:
-                    region = QRectF(samples[-1][1].x(), box.top(), end.x() - samples[-1][1].x(), box.height())
-                    scene.add(
-                        region.adjusted(-12, -11, 12, 11),
-                        lambda painter, now: stardust(painter, samples, now * 0.0875),
-                    )
-                else:
-                    stardust(p, samples, 0)
-        elif not newest:
-            disk(p, end, 1.7, ink)
-        if newest:
-            if peak and end.x() - peak.x() > 18:
-                point = P(peak.x(), max(box.top() - 4, peak.y() - 9))
-                glow(p, point, 6.5, '#e6f4ff', 70)
-                star(p, point, 3.8, '#f0f7ff')
-            comet_head(p, end, ink, samples[0][2] if samples else P())
+            # 使用同一条曲线分层加粗，尾端保持细而透明，弯折处不切角。
+            p.strokePath(path, QPen(trace, 0.85, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            trace.setColorAt(0, tint(ink, 0))
+            trace.setColorAt(0.55, tint(ink, 48))
+            p.strokePath(path, QPen(trace, 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            length = 74 + 22 * max(-1, min(1, -slope * 1.4))
+            samples = sample_tail_arc(dots, length)
+            comet_tail(p, samples, ink)
+            if scene and scene.moving and not hovering:
+                region = QRectF(samples[-1][1].x(), box.top(), end.x() - samples[-1][1].x(), box.height())
+                scene.add(
+                    region.adjusted(-12, -11, 12, 11),
+                    lambda painter, now: stardust(painter, samples, now * 0.0875),
+                )
+            else:
+                stardust(p, samples, 0)
+        if end.x() - peak.x() > 18:
+            point = P(peak.x(), max(box.top() - 4, peak.y() - 9))
+            glow(p, point, 6.5, '#e6f4ff', 70)
+            star(p, point, 3.8, '#f0f7ff')
+        comet_head(p, end, ink, samples[0][2] if samples else P())
         if hovering:
             for idx, pt in run:
                 if idx == selected:
@@ -633,9 +678,7 @@ def constellation_bar(p, box, percent, ticks, band, t):
     p.save()
     points = sky_points(box, ticks)
     color = t['quota_bar'][band]
-    p.setBrush(QColor(SKY))
-    p.setPen(stroke('#112654', 1))
-    p.drawRoundedRect(box, 6, 6)
+    tile(p, box, t)
     p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
     line(p, box.left() + 6, box.center().y(), box.right() - 6, box.center().y())
     p.setFont(font(9))
@@ -701,7 +744,7 @@ def compass_star(p, pt, radius, brass, fill='#eef5ff'):
     p.restore()
 
 
-def polar_dial(p, box, percent, ticks, text, t, rise=1):
+def polar_dial(p, box, percent, ticks, text, t, rise=1, *, digits=True):
     p.save()
     p.translate(box.center())
     p.scale(box.width() / 38, box.width() / 38)
@@ -743,7 +786,11 @@ def polar_dial(p, box, percent, ticks, text, t, rise=1):
     p.setFont(f)
     p.setPen(QColor(t['fg'] if percent is not None else t['muted']))
     p.scale(min(1, 24 / max(1, QFontMetricsF(f).horizontalAdvance(text))), 1)
-    p.drawText(QRectF(-21, -9, 42, 18), Qt.AlignCenter, text)
+    rect = QRectF(-21, -9, 42, 18)
+    if digits:
+        draw_stat(p, rect, Qt.AlignCenter, text)
+    else:
+        p.drawText(rect, Qt.AlignCenter, text)
     p.restore()
 
 
@@ -1070,7 +1117,7 @@ def lock_icon():
 
 class Scene(LayerScene):
     motion_key = 'cosmos_motion'
-    textures = (walnut, glyph, atlas_band)
+    textures = (glyph, stat_layout, atlas_band)
 
     def __init__(self):
         super().__init__()
@@ -1117,7 +1164,7 @@ class Scene(LayerScene):
         else:
             moon_ant(p, box)
 
-    def meter(self, p, box, chart, row, count, t):
+    def meter(self, p, box, chart, row, count, t, *, digits=True):
         start = self.reset_at.get(row['window_minutes'], -math.inf)
 
         def paint(painter, now):
@@ -1131,6 +1178,7 @@ class Scene(LayerScene):
                 row['clock_text'],
                 t,
                 min(1, (now - start) / 0.4),
+                digits=digits,
             )
             constellation_bar(
                 painter,
