@@ -1,13 +1,14 @@
-"""Opt-in Codex window decorations. The reading area stays transparent."""
+"""Click-through night sky for Codex, with a separate narrow animation strip."""
 import ctypes
 from ctypes import wintypes
+from functools import lru_cache
 import math
 import os
 from random import Random
 import time
 
 from PySide6.QtCore import QPointF as P, QRectF, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
@@ -104,45 +105,86 @@ def horizon(p, w, h):
     p.restore()
 
 
+@lru_cache(maxsize=1)
+def _nebula():
+    # 先在小画布上混合冷暖云气和尘带，合成时统一压低透明度，避免重叠处遮住文字。
+    cloud = QImage(640, 384, QImage.Format_ARGB32_Premultiplied)
+    cloud.fill(QColor('#020b62'))
+    rng = Random(914)
+    with QPainter(cloud) as q:
+        glow(q, P(78,65), 242, '#392998', 222)
+        glow(q, P(495,360), 246, '#0066b1', 167)
+        for radius, count in ((108, 42), (42, 108), (14, 280)):
+            for _ in range(count):
+                x = rng.uniform(-32, 672)
+                axis = 331 - .43*x + 20*math.sin(x*.023)
+                offset = rng.gauss(0, radius*.32 + 19)
+                color = '#239fff' if offset < 0 else '#963bff'
+                if abs(offset) < 10:
+                    color = '#071353'
+                glow(q, P(x,axis+offset), radius*rng.uniform(.4,1.2), color, 122)
+        # 把透明度直接烘进纹理。向下渐淡，给输入框的灰色提示字留出对比度。
+        fade = QLinearGradient(0,cloud.height()*.66,0,cloud.height()*.81)
+        fade.setColorAt(0, QColor(0,0,0,19))
+        fade.setColorAt(1, QColor(0,0,0,6))
+        q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+        q.fillRect(cloud.rect(), fade)
+    return cloud
+
+
+@lru_cache(maxsize=1)
+def _starlight():
+    # 原尺寸平铺，缩放窗口时保持星点大小和间距。静态纹理只在首次使用时生成。
+    stars = QImage(1152, 768, QImage.Format_ARGB32_Premultiplied)
+    stars.fill(Qt.transparent)
+    rng = Random(909)
+    # 每个 12px 网格最多一颗星，错开位置，限制星点叠加后的亮度。
+    groups = ((1060,.54,32), (450,.81,40), (120,1.10,45))
+    columns = stars.width()//12
+    cells = rng.sample(range(columns*(stars.height()//12)), sum(n for n, _, _ in groups) + 40)
+
+    def position():
+        row, col = divmod(cells.pop(), columns)
+        return P(col*12+rng.uniform(2,10), row*12+rng.uniform(2,10))
+
+    with QPainter(stars) as q:
+        q.setRenderHint(QPainter.Antialiasing)
+        for count, radius, alpha in groups:
+            q.setPen(stroke(tint('#b0d8ff', alpha), 2*radius))
+            q.drawPoints([position() for _ in range(count)])
+        while cells:
+            point = position()
+            glow(q, point, 7, '#69aeff', 10)
+            star(q, point, 3.2, tint('#c5eaff', 36))
+    return stars
+
+
 def paint_sky(p, w, h):
-    """Static celestial border. No screen capture or per-frame desktop compositing."""
+    """Paint the static layer only when Qt invalidates the window."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.setClipRect(QRectF(0,0,w,h), Qt.IntersectClip)
     side, cap = min(210, w*.17), min(108, h*.15)
-    for x, y, dx, dy in ((0,0,side,0), (w,0,-side,0), (0,0,0,cap), (0,h,0,-cap)):
+    full = QRectF(0,0,w,h)
+    p.save()
+    p.setRenderHint(QPainter.SmoothPixmapTransform)
+    p.drawImage(full, _nebula())
+    # 星点随窗口平铺，底部减弱亮度，不需要读取输入内容或跟踪每行文字。
+    stars = QBrush(_starlight())
+    split = round(h*.75)
+    p.fillRect(QRect(0,0,w,split), stars)
+    p.setOpacity(.60)
+    p.fillRect(QRect(0,split,w,h-split), stars)
+    p.restore()
+    for x, y, dx, dy in ((0,0,side,0), (w,0,-side,0), (0,0,0,cap)):
         wash = QLinearGradient(x,y,x+dx,y+dy)
-        for f, color, strength in ((0,'#06122c',105),(.15,'#102351',59),
-                                   (.54,'#203366',26),(1,'#182c5a',0)):
+        for f, color, strength in ((0,'#06122c',58),(.15,'#102351',22),
+                                   (.54,'#203366',9),(1,'#182c5a',0)):
             wash.setColorAt(f,tint(color,strength))
         p.fillRect(QRectF(min(x,x+dx),min(y,y+dy),abs(dx) or w,abs(dy) or h),wash)
-    # 斜向星尘带局限于上沿和侧边，避免覆盖正文。
-    rng = Random(909)
-    for right in (False, True):
-        p.save()
-        if right:
-            p.translate(w,h)
-            p.rotate(180)
-        for k in range(13):
-            x = side*(k/12)**1.8
-            y = h*(.12+.44*(1-k/12))
-            glow(p, P(x,y), side*.5, '#4794df' if k < 5 else '#7258cf', 11)
-        for _ in range(int(h*.44)):
-            y = rng.uniform(0,h)
-            x = side*rng.random()**1.55
-            r = rng.uniform(.32,1.12)
-            alpha = rng.uniform(60,193)*(1-.74*x/side)*r
-            disk(p,P(x,y),r,tint('#cae1ff', alpha))
-        p.restore()
-    for _ in range(int(w*.48)):
-        x = rng.uniform(0,w)
-        y = cap*rng.random()**1.6
-        top = rng.random() < .5
-        if .17*w < x < .83*w and (10 < y < 46 if top else y > 24):
-            continue
-        disk(p,P(x,y if top else h-y),rng.uniform(.35,1.05),
-             tint('#dcecff',rng.uniform(45,175)*(1-.68*y/cap)))
     # 两侧星座来自浮窗同一份星图，亮星与辅线有意分开绘制。
+    p.save()
+    p.setOpacity(.38)
     for points, ox, oy, length, slope in (
         (CASSIOPEIA_5, w-side*.62, h*.40, min(181,h*.21), 1),
         (BIG_DIPPER_7, side*.53, h*.81, min(155,h*.22), -1),
@@ -165,12 +207,13 @@ def paint_sky(p, w, h):
         sparkle(p,P(side*.34,0),3.1,220)
         p.restore()
         p.save()
-        p.setOpacity(.72)
+        p.setOpacity(.32)
         moon(p,center,min(side*.15,29))
         p.restore()
     for x,y,r in ((.12,.035,3.5),(.24,.012,2.3),(.75,.048,3.4),(.823,.019,3.0),
                   (.024,.29,4),(.985,.85,4.2),(.055,.92,3.4),(.89,.965,3.8)):
         sparkle(p,P(w*x,h*y),r,183)
+    p.restore()
     horizon(p,w,h)
     rim = QLinearGradient(0,0,0,h)
     for pos,a in ((0,190),(.16,81),(.64,42),(1,140)):

@@ -20,16 +20,23 @@ class SkyTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
-    def test_sky_does_not_paint_the_reading_column(self):
+    def test_faint_stars_cover_sidebar_reading_column_and_composer(self):
         for width, height in ((480,340), (1100,740), (1920,1032)):
             image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
             image.fill(Qt.transparent)
             with QPainter(image) as p:
                 paint_sky(p,width,height)
-            area = QRect(width*3//10, height//5, width*4//10, height*3//5)
-            clear = QImage(area.size(),image.format())
-            clear.fill(Qt.transparent)
-            self.assertEqual(image.copy(area), clear)
+            # 三处都有星点和连续底色，密集文字区不能出现接近不透明的光斑。
+            for name, x, y, w, h in (('sidebar', .05, .34, .11, .22),
+                                      ('text', .30, .20, .40, .48),
+                                      ('input', .32, .78, .42, .12)):
+                with self.subTest(zone=name, size=(width,height)):
+                    crop = image.copy(int(width*x), int(height*y), int(width*w), int(height*h))
+                    alpha = bytes(crop.constBits())[3::4]
+                    floor = min(alpha)
+                    self.assertGreater(floor, 0)
+                    self.assertLessEqual(max(alpha), 85 if name == 'sidebar' else 64)
+                    self.assertGreater(sum(a > floor+9 for a in alpha), len(alpha)//1500)
             self.assertGreater(image.pixelColor(width//2,height-2).alpha(),0)
 
     @unittest.skipUnless(os.name == 'nt','Windows client area')
@@ -70,7 +77,9 @@ class SkyTests(unittest.TestCase):
                         flags = user.GetWindowLongPtrW(handle,-20)
                         self.assertEqual(flags & 0x08080020, 0x08080020)
                         self.assertFalse(flags & 8)
-                    for x,y in ((4,25), (native['width']//2,9),(12,native['height']-4)):
+                    for x,y in ((4,25), (native['width']//2,9),(12,native['height']-4),
+                                (native['width']//2,native['height']//2),
+                                (native['width']//2,native['height']*4//5)):
                         self.assertEqual(user.WindowFromPoint(wintypes.POINT(native['x']+x,native['y']+y)),hwnd)
                 sky.sync(area, hwnd, {}, False)
                 self.assertFalse(sky.flight.isVisible())
@@ -94,7 +103,7 @@ class SkyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
             try:
-                w.set_skin('industrial')
+                w.set_skin('ocean')
                 before=w.preferences_path.read_bytes()
                 for opening in (True,False):
                     menu=w._build_context_menu()
@@ -102,9 +111,10 @@ class SkyTests(unittest.TestCase):
                     act=next(a for a in submenu.actions() if 'Codex' in a.text() or 'CODEX' in a.text())
                     self.assertEqual(act.isChecked(),not opening)
                     act.trigger()
-                    self.assertEqual(w.skin,'cosmos' if opening else 'industrial')
+                    self.assertEqual(w.skin,'cosmos' if opening else 'ocean')
                     self.assertEqual(w.preferences_path.read_bytes(),before)
                     menu.deleteLater()
+                w.set_skin('industrial')
                 w.set_global_sky(True)
                 w.set_scale(1.25)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'industrial')
