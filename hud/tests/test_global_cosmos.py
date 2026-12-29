@@ -127,6 +127,21 @@ class SkyTests(unittest.TestCase):
         self.assertGreater(sum(576 < x < 1344 and 206 < y < 702 for x,y,_,_ in winter),2000)
         self.assertNotIn('Ori', project(WINTER+43200, BEIJING, 1920, 1032)[1])
 
+    def test_hidden_lines_keep_exact_star_field_and_independent_labels(self):
+        def render(lines,labels):
+            image = QImage(960,600,QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            with QPainter(image) as painter:
+                counts = paint_sky(painter,960,600,timestamp=WINTER,lines=lines,labels=labels)
+            return image,counts
+        dots,figures = project(WINTER,BEIJING,960,600)
+        stars,counts = render(False,False)
+        self.assertEqual(counts,(len(dots),len(figures)))
+        self.assertNotEqual(stars,render(True,False)[0])
+        self.assertNotEqual(stars,render(False,True)[0])
+        with patch('global_cosmos.project',return_value=(dots,{})):
+            self.assertEqual(stars,render(False,False)[0])
+
     def test_chart_refresh_and_location_changes(self):
         sky = SkyFrame()
         sky.resize(880,560)
@@ -137,6 +152,12 @@ class SkyTests(unittest.TestCase):
                 sky._sync_chart(BEIJING, False, False, True)
                 base = sky.chart
                 self.assertIsNotNone(base)
+                self.assertIsNone(sky.pending)
+                sky._sync_chart(BEIJING, False, False, False, lines=False)
+                sky.pending.result(timeout=5)
+                sky._sync_chart(BEIJING, False, False, False, lines=False)
+                self.assertNotEqual(sky.chart,base)
+                self.assertEqual(sky.chart_key[2],WINTER)
                 self.assertIsNone(sky.pending)
                 sky._sync_chart(BEIJING, True, False, True)
                 sky.pending.result(timeout=5)
@@ -273,6 +294,10 @@ class SkyTests(unittest.TestCase):
                 menu=w._build_context_menu()
                 submenu=global_menu(menu)
                 labels=next(a for a in submenu.actions() if a.text()==w.ui('显示星座名称'))
+                lines=next(a for a in submenu.actions() if a.text()==w.ui('显示星座连线'))
+                self.assertTrue(lines.isChecked())
+                lines.trigger()
+                self.assertFalse(lines.isChecked())
                 self.assertFalse(labels.isChecked())
                 labels.trigger()
                 place=next(a for a in submenu.actions() if a.text()==w.ui('星图观测地…'))
@@ -292,6 +317,8 @@ class SkyTests(unittest.TestCase):
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'industrial')
                 options=read_preferences(w.preferences_path)['display']
                 self.assertTrue(options['sky_labels'])
+                self.assertFalse(options['sky_lines'])
+                self.assertTrue(options.get('global_motion',True))
                 self.assertEqual(options['sky_location'],[-33.87,151.21])
                 w.set_skin('forest')
                 self.assertIsInstance(w.global_view,SkyFrame)

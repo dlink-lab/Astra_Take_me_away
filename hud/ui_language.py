@@ -272,6 +272,7 @@ EN = {
     "星空需要深色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。": "Deep Cosmos needs a dark background. Apply colors and restart from Codex global theme → Global colors.",
     "海洋需要浅色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。": "Ocean needs a light background. Apply colors and restart from Codex global theme → Global colors.",
     "打开 Codex 设置…": "Open Codex settings…",
+    "显示星座连线": "Show constellation lines",
     "显示星座名称": "Show constellation names",
     "星图观测地…": "Observing location…",
     "星图观测地": "Observing location",

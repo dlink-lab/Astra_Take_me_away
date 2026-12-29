@@ -59,7 +59,7 @@ def _labels(p, w, h, figures, english, light):
             break
 
 
-def _draw_atlas(p, w, h, timestamp, location, labels, english, style):
+def _draw_atlas(p, w, h, timestamp, location, labels, english, style, lines):
     dots, figures = project(timestamp, location, w, h)
     # 先在独立透明层按星等和 B-V 色指数分批画点，星座连线共用同一组投影坐标。
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
@@ -73,8 +73,9 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english, style):
     boost = {'black': 0, 'gray': 9, 'mid': 15, 'light': 10}[style]
     with QPainter(image) as q:
         q.setRenderHint(QPainter.Antialiasing)
-        q.setPen(stroke(tint('#385aaa' if light else '#b6d5ff', 198), .98*density))
-        q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
+        if lines:
+            q.setPen(stroke(tint('#385aaa' if light else '#b6d5ff', 198), .98*density))
+            q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
         for x,y,mag,ci in dots:
             color = colors[0 if ci < .25 else 1 if ci < .9 else 2]
             level = min(7, max(0, int(mag)))
@@ -109,14 +110,14 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english, style):
     return len(dots), len(figures)
 
 
-def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, english=False, style='black'):
+def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, english=False, style='black', lines=True):
     """Paint the current sky, or a specific UTC instant for a reproducible preview."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     p.setClipRect(QRectF(0,0,w,h), Qt.IntersectClip)
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.drawImage(QRectF(0,0,w,h), _nebula())
-    counts = _draw_atlas(p,w,h,time.time() if timestamp is None else timestamp,location,labels,english,style)
+    counts = _draw_atlas(p,w,h,time.time() if timestamp is None else timestamp,location,labels,english,style,lines)
 
     rim = QLinearGradient(0,0,0,h)
     for pos,a in ((0,190),(.16,81),(.64,42),(.94,0)):
@@ -128,13 +129,13 @@ def paint_sky(p, w, h, *, timestamp=None, location=BEIJING, labels=False, englis
     return counts
 
 
-def _render_chart(w, h, timestamp, location, labels, english, style):
+def _render_chart(w, h, timestamp, location, labels, english, style, lines=True):
     # 工作线程只画 QImage，不访问 QWidget 或窗口句柄。
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     with QPainter(image) as p:
         counts = paint_sky(p, w, h, timestamp=timestamp, location=location,
-                           labels=labels, english=english, style=style)
+                           labels=labels, english=english, style=style, lines=lines)
     return image, counts
 
 
@@ -231,12 +232,12 @@ class SkyFrame(Decoration):
         self.meteor.deleteLater()
         self.deleteLater()
 
-    def _sync_chart(self, location, labels, english, moving):
+    def _sync_chart(self, location, labels, english, moving, lines=True):
         # 复用窗口跟随节拍。每 15 秒按当前时刻校正，切回窗口时不补算错过的帧。
         instant = int(time.time()//15)*15
         if not moving and self.chart_key:
             instant = self.chart_key[2]
-        key = (self.width(), self.height(), instant, tuple(location), labels, english, self.style_key)
+        key = (self.width(), self.height(), instant, tuple(location), labels, english, self.style_key, lines)
         if self.pending is not None:
             if not self.pending.done():
                 return
@@ -250,14 +251,14 @@ class SkyFrame(Decoration):
             self.pending_key = key
             self.pending = self.renderer.submit(_render_chart, *key)
 
-    def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False, style='black'):
+    def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False, style='black', lines=True):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
         self.style_key = style
         self.follow(bounds, host)
         moving = motion and motion_allowed()
-        self._sync_chart(location, labels, english, moving)
+        self._sync_chart(location, labels, english, moving, lines)
         if moving:
             self.meteor.sync(self)
         else:

@@ -1035,7 +1035,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             return
         self.global_view.sync(area, self.host['hwnd'], motion,
                              options.get('sky_location', global_cosmos.BEIJING),
-                             options.get('sky_labels', False), self.ui.en, self._scene_style)
+                             options.get('sky_labels', False), self.ui.en, self._scene_style,
+                             lines=options.get('sky_lines', True))
 
     def _create_global_view(self):
         if self.global_theme == 'ocean':

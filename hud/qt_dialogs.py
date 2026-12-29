@@ -1446,14 +1446,8 @@ class DialogActions:
         if accepted and not self.closed:
             self.close(manual=True)
 
-    def _sky_names(self, checked):
-        self.display_options['sky_labels'] = checked
-        self.save_preferences()
-        if self.global_view:
-            self._sync_global_view()
-
-    def _global_motion(self, checked):
-        self.display_options['global_motion'] = checked
+    def _set_scene_option(self, key, checked):
+        self.display_options[key] = checked
         self.save_preferences()
         if self.global_view:
             self._sync_global_view()
@@ -1586,12 +1580,13 @@ class DialogActions:
                 motion = scenes.addAction('全局动效')
                 motion.setCheckable(True)
                 motion.setChecked(self.display_options.get('global_motion', True))
-                motion.triggered.connect(self._global_motion)
+                motion.triggered.connect(lambda checked: self._set_scene_option('global_motion', checked))
             if self.global_view and self.global_theme == 'cosmos':
-                names = scenes.addAction('显示星座名称')
-                names.setCheckable(True)
-                names.setChecked(self.display_options.get('sky_labels', False))
-                names.triggered.connect(self._sky_names)
+                for key, label, default in (('sky_lines','显示星座连线',True), ('sky_labels','显示星座名称',False)):
+                    toggle = scenes.addAction(label)
+                    toggle.setCheckable(True)
+                    toggle.setChecked(self.display_options.get(key, default))
+                    toggle.triggered.connect(lambda checked, name=key: self._set_scene_option(name, checked))
                 scenes.addAction('星图观测地…').triggered.connect(self._sky_location)
         view_sub = menu.addMenu(self._menu_icon('view', theme), '视图')
         vg = QActionGroup(view_sub)
