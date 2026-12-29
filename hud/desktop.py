@@ -158,7 +158,14 @@ def main():
     receipt = dict(version=release.VERSION, pid=os.getpid(), theme=hud.skin, data=str(data),
                    exe=sys.executable, mode=hud.auto_probe.mode)
     write_json_atomic(ROOT/'instance.json', receipt)
+    # 回滚重启时保留尚未装上的新版，重试时由下载器重新验签、校验文件。
+    from packaging.version import Version
     for file in (ROOT/'updates').glob(f'{release.APP_ID}-*-windows-x64.exe'):
+        target = file.name.removeprefix(release.APP_ID+'-').removesuffix('-windows-x64.exe').split('-to-')[-1]
+        if not (release.STABLE_VERSION.fullmatch(target) or release.BETA_VERSION.fullmatch(target)):
+            continue
+        if Version(target) > Version(release.VERSION):
+            continue
         try:
             file.unlink()
         except OSError:

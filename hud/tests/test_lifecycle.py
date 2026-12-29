@@ -172,6 +172,8 @@ class StandaloneDesktopTests(unittest.TestCase):
             stale_pkg = updates_dir / f'{release.APP_ID}-1.2.8-windows-x64.exe'
             keep_note = updates_dir / 'keep.txt'
             stale_pkg.write_bytes(b'old')
+            future_pkg = updates_dir / release.filename('9999.0.0-beta.1')
+            future_pkg.write_bytes(b'retry')
             keep_note.write_bytes(b'keep')
 
             created = []
@@ -211,6 +213,7 @@ class StandaloneDesktopTests(unittest.TestCase):
                 self.assertEqual(receipt['version'], release.VERSION)
                 self.assertEqual(Path(receipt['data']), data)
                 self.assertFalse(stale_pkg.exists())
+                self.assertEqual(future_pkg.read_bytes(), b'retry')
                 self.assertTrue(keep_note.exists())
 
                 stop_cb = hud.open_requests.actions[desktop.STOP]

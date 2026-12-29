@@ -144,6 +144,31 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '签名'):
             updates.verify(json.dumps(changed))
 
+    def test_multi_source_selects_only_own_signed_delta_across_channels(self):
+        target = NEXT_PATCH + '-beta.2'
+        first, second = release.VERSION, NEXT_PATCH + '-beta.1'
+        def delta(source, size):
+            return {'from': source, 'file': release.delta_filename(source, target),
+                    'size': size, 'sha256': 'a'*64}
+        legacy, extra = delta(first, 700), delta(second, 400)
+        def manifest(other):
+            return self.manifest(target, size=1000, channel='Beta', delta=legacy, deltas=[legacy, other])
+        raw = manifest(extra)
+        for source, expected in ((first, legacy), (second, extra), ('1.0.0', None)):
+            with self.subTest(source=source), patch.object(release, 'VERSION', source):
+                item = updates.verify(raw, beta_version=target)
+                self.assertEqual(item.get('delta'), expected)
+                self.assertNotIn('deltas', item)
+        with patch.object(release, 'VERSION', second):
+            for bad in (dict(extra, file='../bad.exe'), dict(extra, size=1000), dict(extra, sha256='!')):
+                self.assertNotIn('delta', updates.verify(manifest(bad), beta_version=target))
+            changed = json.loads(raw)
+            changed['release']['deltas'][1]['size'] += 1
+            with self.assertRaisesRegex(ValueError, '签名'):
+                updates.verify(json.dumps(changed), beta_version=target)
+            stable = dict(extra, file=release.delta_filename(second, NEXT_PATCH))
+            self.assertEqual(updates.verify(self.manifest(NEXT_PATCH, size=900, deltas=[stable]))['delta'], stable)
+
     def test_display_size_follows_selected_package(self):
         from update_panel import download_label
         asset = {'from':release.VERSION, 'file':release.delta_filename(release.VERSION, NEXT_PATCH),
@@ -187,6 +212,17 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(), self.item['sha256'])
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
+    def test_retry_reuses_only_verified_cache(self):
+        self.path.write_bytes(self.payload)
+        progress = []
+        with patch('updates.urlopen', side_effect=AssertionError('network on valid cache')):
+            self.assertEqual(updates.download(self.item, progress.append), self.path)
+        self.assertEqual(progress, [100])
+        self.path.write_bytes(b'!' + self.payload[1:])
+        with patch('updates.urlopen', return_value=BytesIO(self.payload)) as fetch:
+            self.assertEqual(updates.download(self.item, progress.append).read_bytes(), self.payload)
+            fetch.assert_called_once()
+
     def test_truncated_oversized_corrupt_and_interrupted_downloads_leave_no_residue(self):
         class Interrupted(BytesIO):
             def read(self, n):
@@ -212,7 +248,7 @@ class TestDriverLoopbackTests(unittest.TestCase):
         from unittest.mock import Mock
         from update_panel import Settings, REQUIRE_FULL
         item = updates.verify(SignedChannel(self).manifest(size=71_000_000))
-        for code in (REQUIRE_FULL, 8, 2):
+        for code in (REQUIRE_FULL, 8, 2, 3, 20, 21, 22, 23, 24, 25, 26):
             with self.subTest(code=code):
                 dialog = Mock()
                 dialog.hud = SimpleNamespace(closed=False, auto_probe=SimpleNamespace(running=False, queue=[]),
@@ -229,6 +265,12 @@ class TestDriverLoopbackTests(unittest.TestCase):
                     dialog.run.assert_not_called()
                 self.assertIsNone(dialog.full_fallback)
                 dialog.finish.assert_called_once()
+                from ui_language import english
+                message = dialog.finish.call_args.args[1]
+                self.assertIn(f'· {code}\n', message)
+                self.assertTrue(english(message).replace('·', '').isascii())
+                if code == 3:
+                    self.assertIn('登记', message)
 
     def test_loopback_driver_switches_language_theme_and_advertises_verified_update(self):
         import importlib.util

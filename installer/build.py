@@ -217,8 +217,9 @@ def inventory(work, version):
     return {name: (digest, size) for digest, size, name in (line.split('\t') for line in lines[2:])}
 
 
-def build_delta(target, app, test, version, old):
-    before = inventory(target.parent/old/'work', old)
+def build_delta(target, app, test, version, baseline):
+    old = baseline.name
+    before = inventory(baseline/'work', old)
     after = inventory(target/'work', version)
     output = target/release.delta_filename(old, version)
     with tempfile.TemporaryDirectory(dir=target/'work') as tmp:
@@ -239,7 +240,7 @@ def main():
     channel = parser.add_mutually_exclusive_group()
     channel.add_argument('--test-version', help='Isolated loopback test installer only')
     channel.add_argument('--beta-version', help='Signed Beta prerelease, e.g. 1.3.1-beta.1')
-    parser.add_argument('--delta-from', help='Use this previous version instead of the latest local inventory')
+    parser.add_argument('--delta-from', action='append', help='Repeat for each source version. First is the legacy delta.')
     args = parser.parse_args()
     test = args.test_version is not None
     version = args.test_version if test else args.beta_version if args.beta_version is not None else release.VERSION
@@ -274,18 +275,37 @@ def main():
     item = dict(version=version, repo=release.REPOSITORY, **asset(output))
     if beta:
         item['channel'] = release.BETA_BRANCH
-    pattern = release.BETA_VERSION if beta else release.STABLE_VERSION
-    older = [d.name for d in target.parent.iterdir() if pattern.fullmatch(d.name)
-             and Version(d.name) < Version(version) and (d/'work/files.tsv').is_file() and (d/release.MANIFEST).is_file()]
-    if args.delta_from and args.delta_from not in older:
-        parser.error('Expected an earlier build with manifest and work/files.tsv')
-    if older:
-        delta = build_delta(target, app, test, version, args.delta_from or max(older, key=Version))
+    # 测试包只读测试目录。正式与内测共享应用 ID，可分别从两个频道选取基线。
+    sources = {}
+    defaults = []
+    for channel_name, pattern in [('stable', release.STABLE_VERSION), ('beta', release.BETA_VERSION)]:
+        folder = target.parent if test else HERE/'dist'/channel_name
+        if not folder.is_dir():
+            continue
+        for d in folder.iterdir():
+            if (pattern.fullmatch(d.name) and Version(d.name) < Version(version)
+                    and (d/'work/files.tsv').is_file() and (d/release.MANIFEST).is_file()):
+                sources[d.name] = d
+        matches = [v for v in sources if pattern.fullmatch(v)]
+        if matches:
+            defaults.append(max(matches, key=Version))
+    selected = list(dict.fromkeys(args.delta_from or defaults))
+    if any(old not in sources for old in selected):
+        parser.error('Expected earlier builds with manifests and work/files.tsv')
+    deltas = []
+    for old in selected:
+        delta = build_delta(target, app, test, version, sources[old])
         if delta['size'] < item['size']:
-            item['delta'] = delta
+            deltas.append(delta)
             print(delta)
+    if deltas:
+        item['delta'] = deltas[0]
+        item['deltas'] = deltas
     signature = base64.b64encode(signer.sign(canonical(item))).decode('ascii')
-    (target/release.MANIFEST).write_text(json.dumps(dict(release=item, signature=signature), indent=2))
+    manifest = json.dumps(dict(release=item, signature=signature), indent=2).encode('ascii')
+    if len(manifest) > 16384:
+        parser.error('Too many sources for the 16 KiB update manifest')
+    (target/release.MANIFEST).write_bytes(manifest)
     print(output, item['sha256'])
 
 

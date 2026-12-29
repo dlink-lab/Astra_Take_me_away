@@ -41,13 +41,18 @@ def verify(raw, *, beta_version=None):
                 and type(item['size']) is int and 0 < item['size'] <= 512 * 1024**2
                 and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
             raise ValueError
-        # 完整包始终保留。增量字段也在签名内，必须精确匹配本机版本才能使用。
-        delta = item.get('delta')
-        if not (isinstance(delta, dict) and delta.get('from') == release.VERSION
-                and delta.get('file') == release.delta_filename(release.VERSION, version)
-                and type(delta.get('size')) is int and 0 < delta['size'] < item['size']
-                and isinstance(delta.get('sha256'), str) and re.fullmatch('[a-f0-9]{64}', delta['sha256'])):
-            item.pop('delta', None)
+        # 验签后再选择本机可用的包。旧清单只有 delta，另一频道的来源也必须精确匹配。
+        sources = item.pop('deltas', None)
+        candidates = [item.pop('delta', None)]
+        if isinstance(sources, list):
+            candidates.extend(sources)
+        for delta in candidates:
+            if (isinstance(delta, dict) and delta.get('from') == release.VERSION
+                    and delta.get('file') == release.delta_filename(release.VERSION, version)
+                    and type(delta.get('size')) is int and 0 < delta['size'] < item['size']
+                    and isinstance(delta.get('sha256'), str) and re.fullmatch('[a-f0-9]{64}', delta['sha256'])):
+                item['delta'] = delta
+                break
     except InvalidSignature as exc:
         raise ValueError('发布签名无效，已阻止更新') from exc
     except (KeyError, TypeError, ValueError, RecursionError) as exc:
@@ -125,6 +130,12 @@ def download(item, progress):
     directory = Path(os.environ['LOCALAPPDATA']) / release.APP_ID / 'updates'
     directory.mkdir(parents=True, exist_ok=True)
     destination = directory / item['file']
+    # 安装失败后重试仍以当前签名清单为准。仅复用大小和摘要均匹配的普通文件。
+    if not destination.is_symlink() and destination.is_file() and destination.stat().st_size == item['size']:
+        with destination.open('rb') as cached:
+            if hashlib.file_digest(cached, 'sha256').hexdigest() == item['sha256']:
+                progress(100)
+                return destination
     digest = hashlib.sha256()
     total = 0
     with tempfile.NamedTemporaryFile(dir=directory, suffix='.part', delete=False) as temp:
