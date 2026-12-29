@@ -1836,7 +1836,11 @@ class HUDPainting:
                 sky = theme['shell']=='cosmos'
                 row_height = cosmos.ROW_HEIGHT if sky else QUOTA_ROW_HEIGHT
                 y = layout.quotas.top + row_height * i
-                box = QRectF(pad+3, y+((row_height-38)/2 if sky else 3), 38, 38)
+                # 星空额度行较高，围绕原中心放大表盘、读数和悬停区域，保留星图位置。
+                if sky:
+                    box = QRectF(pad-4, y+(row_height-52)/2, 52, 52)
+                else:
+                    box = QRectF(pad+3, y+3, 38, 38)
                 segments = 5 if q.get('window_minutes') == 300 else 7
                 sea = theme['shell']=='ocean'
                 if not sea and not sky and theme['shell'] not in ('forest','industrial'):

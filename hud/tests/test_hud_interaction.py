@@ -132,7 +132,7 @@ class HUDInteractionTests(unittest.TestCase):
                         for key in ('clock-0','quota-0'):
                             expected[key]=reference[key].translated(0,22)
                     if skin=='cosmos':
-                        expected['clock-0'] = reference['clock-0'].translated(0,19)
+                        expected['clock-0'] = reference['clock-0'].translated(0,19).adjusted(-7,-7,7,7)
                         expected['quota-0'] = reference['quota-0'].adjusted(0,0,0,44)
                     self.assertEqual(targets, expected)
                 if mode != 'auto' and skin != 'transparent':
@@ -482,6 +482,11 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertEqual(bars,{k:rect.width() for rect,k,_ in w._hit_regions if k.startswith('context-bar-')})
             rects = {key:rect for rect,key,_ in w._hit_regions}
             self.assertEqual(rects['clock-1'].y()-rects['clock-0'].y(),82)
+            for i in (0,1):
+                clock = rects[f'clock-{i}']
+                self.assertEqual((clock.width(), clock.height()), (52, 52))
+                self.assertLess(clock.right(), rects[f'quota-{i}'].left())
+                self.assertEqual(w._hit_test(clock.center()+QPointF(23,0))[0], f'clock-{i}')
             self.assertLess(rects['quota-0'].bottom(),rects['quota-1'].top())
             self.assertEqual(rects['cost-turn'].top(),rects['anttrail'].top()+19)
             self.assertEqual(rects['cost-turn'].top(),rects['cost-session'].top())
