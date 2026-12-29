@@ -711,7 +711,7 @@ EN = {
     "安装文件校验失败，请重新下载完整包。": "Installation files failed verification. Download the full installer again.",
     "安装盘可用空间不足，请清理后重试。": "Free up space on the installation drive and retry.",
     "暂存或备份目录无法使用。请确认没有其他安装任务。": "Cannot use the staging or backup folder. Check for other setup jobs.",
-    "增量包与本机版本不匹配，请用完整包。": "This delta does not match the installed version. Use the full installer.",
+    "增量包与本机版本不匹配或旧文件缺失。请核对版本或修复原安装。": "Wrong delta version or missing files. Check your version or repair the installed app.",
     "安装程序意外退出，请检查系统提示。": "Setup exited unexpectedly. Check Windows notifications.",
     "右键切换视图、主题和演示状态": "Right-click for views, themes and demo states",
     "主题：": "Theme: ",

@@ -20,7 +20,7 @@ def canonical(payload):
     return json.dumps(payload, sort_keys=True, separators=(',', ':')).encode('ascii')
 
 
-def verify(raw, *, beta_version=None):
+def verify(raw, *, beta_version=None, assets=None):
     from packaging.version import Version
     try:
         manifest = json.loads(raw)
@@ -36,10 +36,14 @@ def verify(raw, *, beta_version=None):
         else:
             valid = (release.BETA_VERSION.fullmatch(version) and version == beta_version
                      and item.get('channel') == release.BETA_BRANCH)
-        if not (valid
-                and item['repo'] == release.REPOSITORY and item['file'] == release.filename(version)
-                and type(item['size']) is int and 0 < item['size'] <= 512 * 1024**2
-                and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
+        # 先验签，再交叉检查 GitHub 实际附件。beta.2 的完整包仅在清单中保留了元数据。
+        standard = release.filename(version)
+        delta_only = beta_version is not None and (item.get('delta_only') is True or
+                     'file' not in item or (assets is not None and standard not in assets))
+        if not valid or item['repo'] != release.REPOSITORY:
+            raise ValueError
+        if not delta_only and not (item['file'] == standard and type(item['size']) is int
+                and 0 < item['size'] <= 512 * 1024**2 and re.fullmatch('[a-f0-9]{64}', item['sha256'])):
             raise ValueError
         # 验签后再选择本机可用的包。旧清单只有 delta，另一频道的来源也必须精确匹配。
         sources = item.pop('deltas', None)
@@ -49,10 +53,16 @@ def verify(raw, *, beta_version=None):
         for delta in candidates:
             if (isinstance(delta, dict) and delta.get('from') == release.VERSION
                     and delta.get('file') == release.delta_filename(release.VERSION, version)
-                    and type(delta.get('size')) is int and 0 < delta['size'] < item['size']
+                    and (assets is None or delta['file'] in assets)
+                    and type(delta.get('size')) is int and 0 < delta['size'] <= 512 * 1024**2
+                    and (delta_only or delta['size'] < item['size'])
                     and isinstance(delta.get('sha256'), str) and re.fullmatch('[a-f0-9]{64}', delta['sha256'])):
                 item['delta'] = delta
                 break
+        if delta_only:
+            if 'delta' not in item:
+                return None
+            item['delta_only'] = True
     except InvalidSignature as exc:
         raise ValueError('发布签名无效，已阻止更新') from exc
     except (KeyError, TypeError, ValueError, RecursionError) as exc:
@@ -82,8 +92,8 @@ def _beta(current):
     rows = json.loads(_read(release.RELEASES_API + '?per_page=30', 2 * 1024**2))
     if not isinstance(rows, list):
         raise ValueError('发布清单或平台不匹配')
-    best = Version(current)
-    candidate = None
+    minimum = Version(current)
+    candidates = []
     for row in rows:
         if not (isinstance(row, dict) and row.get('draft') is False and row.get('prerelease') is True
                 and row.get('target_commitish') == release.BETA_BRANCH):
@@ -92,17 +102,21 @@ def _beta(current):
         if not isinstance(tag, str) or not tag.startswith('v') or not release.BETA_VERSION.fullmatch(tag[1:]):
             continue
         version = tag[1:]
-        if Version(version) <= best:
+        if Version(version) <= minimum:
             continue
         assets = row.get('assets')
         if not isinstance(assets, list):
             continue
         names = {a['name'] for a in assets if isinstance(a, dict) and isinstance(a.get('name'), str)}
-        if {release.MANIFEST, release.filename(version)} <= names:
-            candidate, best = version, Version(version)
-    if candidate:
+        if release.MANIFEST in names and (release.filename(version) in names or
+                                         release.delta_filename(release.VERSION, version) in names):
+            candidates.append((version, names))
+    # 最新内测可能只覆盖部分来源，继续寻找本机可安装的最高版本。
+    for candidate, names in sorted(candidates, key=lambda row: Version(row[0]), reverse=True):
         raw = _read(f'{release.BASE}/download/v{candidate}/{release.MANIFEST}', 16384)
-        return verify(raw, beta_version=candidate)
+        item = verify(raw, beta_version=candidate, assets=names)
+        if item:
+            return item
     return None
 
 

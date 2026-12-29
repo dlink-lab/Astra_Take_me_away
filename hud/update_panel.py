@@ -37,7 +37,7 @@ INSTALL_ERRORS = {
     24: '安装文件校验失败，请重新下载完整包。',
     25: '安装盘可用空间不足，请清理后重试。',
     26: '暂存或备份目录无法使用。请确认没有其他安装任务。',
-    REQUIRE_FULL: '增量包与本机版本不匹配，请用完整包。',
+    REQUIRE_FULL: '增量包与本机版本不匹配或旧文件缺失。请核对版本或修复原安装。',
 }
 PROXY_MODES = {'codex': '跟随 Codex 设置', 'system': 'Windows 系统代理', 'custom': '自定义 HTTP 代理'}
 
@@ -461,7 +461,8 @@ class Settings(QDialog):
             message = '增量不可用，改为下载' if fallback else '正在下载'
             self.ui.set(self.status, f"{message} · {download_label(item)}")
             if 'delta' in item:
-                self.full_fallback = {k:v for k,v in item.items() if k != 'delta'}
+                if not item.get('delta_only'):
+                    self.full_fallback = {k:v for k,v in item.items() if k != 'delta'}
                 item = dict(item['delta'], version=item['version'])
         else:
             self.ui.set(self.status, '正在检查稳定版和内测版…' if beta else '正在检查稳定版…')
@@ -526,7 +527,7 @@ class Settings(QDialog):
                     summary = '暂无更高版本的稳定版'
                 else:
                     summary = '已是最新稳定版'
-            if value and 'size' in value:
+            if value and ('size' in value or 'delta' in value):
                 summary += '\n' + download_label(value)
             self.ui.set(self.status, summary)
         elif busy(self.hud):

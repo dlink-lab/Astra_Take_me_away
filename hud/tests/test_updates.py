@@ -72,6 +72,39 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '签名'):
             updates.verify(json.dumps(altered), beta_version=version)
 
+    def test_delta_only_beta_uses_installed_version_and_skips_unusable_releases(self):
+        from update_panel import download_label
+        old = NEXT_PATCH+'-beta.2'
+        version = NEXT_PATCH+'-beta.3'
+        newer = NEXT_PATCH+'-beta.10'
+        def delta(source, target):
+            return {'from':source, 'file':release.delta_filename(source,target),
+                    'size':4_300_000, 'sha256':'a'*64}
+        def row(v, *files):
+            return dict(tag_name='v'+v, prerelease=True, draft=False, target_commitish='Beta',
+                        assets=[dict(name=name) for name in (release.MANIFEST, *files)])
+        wanted = delta(old, version)
+        other = delta(release.VERSION, version)
+        # beta.2 的签名清单包含完整包元数据，线上只有增量附件。
+        signed = self.manifest(version, channel='Beta', size=40_000_000, deltas=[other, wanted])
+        rows = [row(newer, delta('1.0.0', newer)['file']), row(version, wanted['file'], other['file'])]
+        with patch.object(release, 'VERSION', old):
+            with patch('updates._read', side_effect=[json.dumps(rows), signed]) as read:
+                result = updates._beta(old)
+                self.assertEqual(read.call_count, 2)
+                self.assertEqual(result['delta'], wanted)
+                self.assertTrue(result['delta_only'])
+                self.assertEqual(download_label(result), '增量更新 4.30 MB')
+            with patch('updates._read', return_value=json.dumps([row(version, other['file'])])):
+                self.assertIsNone(updates._beta(old))
+            wrong = self.manifest(newer, channel='Beta', delta_only=True, deltas=[delta('1.0.0', newer)])
+            rows[0] = row(newer, delta(old,newer)['file'])
+            with patch('updates._read', side_effect=[json.dumps(rows), wrong, signed]):
+                self.assertEqual(updates._beta(old)['delta'], wanted)
+            with patch('updates._read', side_effect=[json.dumps(rows[1:]), signed.replace(b'4300000', b'4300001')]):
+                with self.assertRaisesRegex(ValueError, '签名'):
+                    updates._beta(old)
+
     def test_beta_users_keep_stable_updates_without_downgrading(self):
         version = NEXT_PATCH+'-beta.3'
         row = dict(tag_name='v'+version, prerelease=True, draft=False, target_commitish='Beta',
@@ -242,6 +275,27 @@ class DownloadTests(unittest.TestCase):
 
 class TestDriverLoopbackTests(unittest.TestCase):
     """在日常单测中覆盖安装器回环测试驱动，防止设置窗控件变更到打包后才暴露。"""
+
+    def test_delta_only_no_full_fallback_on_http_or_install_failure(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from update_panel import Settings, REQUIRE_FULL
+        version = NEXT_PATCH+'-beta.3'
+        delta = {'from':release.VERSION, 'file':release.delta_filename(release.VERSION,version),
+                 'size':123, 'sha256':'a'*64}
+        manifest = SignedChannel(self).manifest(version, channel='Beta', delta_only=True, deltas=[delta])
+        item = updates.verify(manifest, beta_version=version, assets={delta['file'],release.MANIFEST})
+        dialog = Mock(working=False, hud=SimpleNamespace(closed=False,beta_updates=True))
+        with patch('update_panel.Thread') as start, patch('updates.download',side_effect=TimeoutError) as download:
+            Settings.run(dialog, item)
+            self.assertIsNone(dialog.full_fallback)
+            start.call_args.kwargs['target']()
+            self.assertEqual(download.call_args.args[0],dict(delta,version=version))
+            self.assertIn('下载失败', dialog.result.emit.call_args.args[1])
+            dialog.installer.poll.return_value = REQUIRE_FULL
+            Settings.monitor_install(dialog)
+            dialog.use_full.assert_not_called()
+            dialog.finish.assert_called_once()
 
     def test_only_pre_switch_delta_failure_retries_with_verified_full_package(self):
         from types import SimpleNamespace
