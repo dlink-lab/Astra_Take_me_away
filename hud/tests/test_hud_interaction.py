@@ -3494,7 +3494,7 @@ class HUDInteractionTests(unittest.TestCase):
                 x = box.left() if isinstance(box, QRectF) else box.x()
                 texts[args[-1]] = x + QFontMetricsF(self.font()).horizontalAdvance(args[-1])
                 return super().drawText(*args)
-        with patch('hud_qt.QPainter', Capture), patch.object(w, '_small_probe_badge', return_value=('模型一致','#99edb7',False)):
+        with patch('hud_qt.QPainter', Capture), patch.object(w, '_small_probe_badge', return_value=('模型一致','likely_match')):
             for mode, width in [('auto',400),('auto',155),('floating',0)]:
                 w.host['composer_slot'] = (-3280, w.host['y']+880, -3280+width, w.host['y']+908)
                 w.set_view_mode(mode)

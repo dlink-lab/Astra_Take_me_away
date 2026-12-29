@@ -176,7 +176,7 @@ class ComposerWindowTests(unittest.TestCase):
                     def drawText(self, *args):
                         texts[args[-1]] = (args[0], self.font())
                         return super().drawText(*args)
-                with patch.object(w, '_small_probe_badge', return_value=('模型不一致','#db1427',True)):
+                with patch.object(w, '_small_probe_badge', return_value=('模型不一致','mismatch')):
                     for remaining, hint in [(95,'速蹬！'),(70,'可以猛用'),(50,'正常用'),
                                             (30,'慢点用'),(15,'最好有重置卡！')]:
                         snap = build_hud_snapshot(windows=[
@@ -238,6 +238,43 @@ class ComposerWindowTests(unittest.TestCase):
                 self.close_qt_window(app,w)
 
     @unittest.skipUnless(importlib.util.find_spec('PySide6'), 'Qt HUD requires PySide6')
+    def test_small_probe_uses_only_contrasting_text_on_strip_and_pill(self):
+        from types import SimpleNamespace
+        from PySide6.QtGui import QImage, QPainter
+        from PySide6.QtWidgets import QApplication
+        from hud_qt import QtHUDWindow
+        from transparent import contrast
+
+        class Capture(QPainter):
+            def drawText(self, rect, flags, text):
+                # 只拦截文字，剩下的画布应完全透明。
+                self.ink = self.pen().color().name()
+
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as folder:
+            w = QtHUDWindow(home=Path(folder)/'home', data=Path(folder)/'data', start_services=False)
+            try:
+                blank = QImage(120, 28, QImage.Format_ARGB32_Premultiplied)
+                blank.fill(0)
+                for inline, bg in ((True, '#363636'), (True, '#fafafa'), (True, '#808080'),
+                                   (False, '#010108'), (False, '#e3f2f9')):
+                    w.composer_background = bg
+                    colors = set()
+                    for state in ('match', 'likely_match', 'mismatch', 'likely_mismatch', 'uncertain', 'retry'):
+                        probe = SimpleNamespace(lamp=state)
+                        with patch.object(w, '_latest_probe', return_value=probe):
+                            badge = w._small_probe_badge()
+                        image = blank.copy()
+                        with patch.object(w, '_active_theme', return_value=dict(surface=bg, shell='glass', chip_style='pill')), Capture(image) as p:
+                            w._paint_small_probe(p, badge, 1, 14, inline=inline)
+                        self.assertEqual(image, blank)
+                        self.assertGreaterEqual(contrast(p.ink, bg), 4.5)
+                        colors.add(p.ink)
+                    self.assertEqual(len(colors), 5)
+            finally:
+                self.close_qt_window(app, w)
+
+    @unittest.skipUnless(importlib.util.find_spec('PySide6'), 'Qt HUD requires PySide6')
     def test_small_fingerprint_labels_fit_and_repaint_when_only_grade_changes(self):
         from auto_probe import Probe, Turn
         from astra_watch import TARGET
@@ -271,10 +308,10 @@ class ComposerWindowTests(unittest.TestCase):
                             x = rect.left() if isinstance(rect, QRectF) else rect.x()
                             texts[args[-1]] = (x, x+fm.horizontalAdvance(args[-1]))
                             return super().drawText(*args)
-                    for winner, confidence, label, tint in (
-                            (TARGET, .99, '模型一致', '#067341'), (TARGET, .80, '模型一致', '#99edb7'),
-                            ('other', .99, '模型不一致', '#db1427'), ('other', .80, '疑似不一致', '#ffa6af'),
-                            ('other', .54, '模型存疑', '#ffdb53')):
+                    for winner, confidence, label, state in (
+                            (TARGET, .99, '模型一致', 'match'), (TARGET, .80, '模型一致', 'likely_match'),
+                            ('other', .99, '模型不一致', 'mismatch'), ('other', .80, '疑似不一致', 'likely_mismatch'),
+                            ('other', .54, '模型存疑', 'uncertain')):
                         probe.ranked(dict(used=3, ranked=[(winner,confidence), ('next',1-confidence)]))
                         probe.reason, probe.bank_score = '每日首轮', None
                         if winner == 'other' and confidence == .99:
@@ -289,7 +326,7 @@ class ComposerWindowTests(unittest.TestCase):
                             self.assertTrue(repaint.called)
                         if w.ui.en:
                             label = {'模型一致': 'Match', '模型不一致': 'Mismatch', '疑似不一致': 'Possible diff', '模型存疑': 'Uncertain'}[label]
-                        self.assertEqual(w._small_probe_badge()[:2], (label, tint))
+                        self.assertEqual(w._small_probe_badge(), (label, state))
                         texts.clear()
                         sample = QImage(*strip.size, QImage.Format_RGB32)
                         sample.fill(0)

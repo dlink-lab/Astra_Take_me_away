@@ -1,9 +1,33 @@
 """Place the usage strip in unoccupied space on the native composer's button row."""
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 
 from hud_model import quota_color
 from transparent import contrast, luminance, mix
+
+
+# 深色背景用亮色字，浅色背景用深色字。强判定比同方向的弱判定更鲜明。
+PROBE_INKS = {
+    'match': ('#40df91', '#006b3b'),
+    'likely_match': ('#a0edbb', '#397a50'),
+    'mismatch': ('#ff6676', '#c5132b'),
+    'likely_mismatch': ('#ffadb7', '#ac485b'),
+    'uncertain': ('#ffdb53', '#886000'),
+}
+
+
+@lru_cache(maxsize=64)
+def probe_ink(background, state):
+    dark = luminance(background) < .18
+    bright, deep = PROBE_INKS['uncertain' if state == 'retry' else state]
+    color, target = (bright, '#ffffff') if dark else (deep, '#000000')
+    # 中灰色输入栏需要进一步拉开前景与背景的明度差。
+    for amount in (0, .2, .4, .6, .8, .9, .95):
+        ink = mix(target, color, amount)
+        if contrast(ink, background) >= 4.5:
+            return ink
+    return target
 
 
 def composer_inks(background):

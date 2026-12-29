@@ -99,7 +99,6 @@ def shell(p, w, h, radius, t):
 
 
 def chip(p, box, t, color, *, badge=False, radius=9):
-    # Fingerprint badges retain the original five solid semantic colours.
     style = t['chip_style']
     if t['shell']=='industrial':
         return steam.chip(p,box,t,color,badge)

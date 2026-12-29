@@ -21,7 +21,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-from composer import composer_inks, pace_ink
+from composer import composer_inks, pace_ink, probe_ink
 from astra_watch import fingerprint_card
 from auto_probe import REVIEW, INSTALL_REASONS, PROBE_COUNT, probe_time
 from hud_model import COMPACTION_LIMITS, QUOTA_ROW_HEIGHT, compact_tokens, compaction_status, quota_color
@@ -367,18 +367,14 @@ class HUDPainting:
 
     def _small_probe_badge(self):
         probe = self._latest_probe()
-        if not probe or probe.signal == 'idle':
+        state = probe.lamp if probe else 'idle'
+        if state == 'idle':
             if self._demo_mode:
-                return self.ui('示例判定'), '#99edb7', False
+                return self.ui('示例判定'), 'likely_match'
             return None
-        strong = probe.confidence_grade == '相当可信'
-        if probe.signal == 'match':
-            return self.ui('模型一致'), '#067341' if strong else '#99edb7', strong
-        if probe.signal == 'mismatch':
-            return self.ui('模型不一致' if strong else '疑似不一致'), '#db1427' if strong else '#ffa6af', strong
-        if probe.signal == 'retry':
-            return self.ui('可重试'), '#ffdb53', False
-        return self.ui('模型存疑'), '#ffdb53', False
+        label = {'match': '模型一致', 'likely_match': '模型一致', 'mismatch': '模型不一致',
+                 'likely_mismatch': '疑似不一致', 'retry': '可重试', 'uncertain': '模型存疑'}[state]
+        return self.ui(label), state
 
     def _badge_width(self, narrow):
         # 两种宽度都按最长判定留位。
@@ -387,16 +383,13 @@ class HUDPainting:
         return math.ceil(widest) + (4 if narrow else 5)
 
     def _paint_small_probe(self, p, badge, left, cy, narrow=False, *, inline=False):
-        text, color, dark = badge
+        text, state = badge
         p.save()
         p.setFont(self._font(9 if narrow else 11, bold=True))
         width = self._badge_width(narrow)
         rect = QRectF(left, cy-8.5, width, 17)
-        theme = self._active_theme()
-        if inline and theme['shell'] in ('ocean','cosmos','forest','industrial'):
-            theme = hud_theme('obsidian')
-        skin_art.chip(p, rect, theme, color, badge=True, radius=5)
-        p.setPen(QColor('#ffffff' if dark else '#15191e'))
+        background = self.composer_background if inline else self._active_theme()['surface']
+        p.setPen(QColor(probe_ink(background, state)))
         p.drawText(rect, Qt.AlignCenter, text)
         p.restore()
         return rect.right()
