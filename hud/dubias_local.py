@@ -350,8 +350,7 @@ def _provider_url(section, url):
     return url
 
 
-def _provider_env(home, provider, env):
-    """只传当前服务商的白名单字段，返回是否由原生 CLI 补全自定义线路地址。"""
+def _probe_config(home):
     config = home/'config.toml'
     try:
         settings = tomllib.loads(config.read_text(encoding='utf-8-sig'))
@@ -359,11 +358,32 @@ def _provider_env(home, provider, env):
         settings = {}
     except (OSError, ValueError):
         raise ProbeError('配置异常', '无法核对 Codex 服务商配置，未发起请求。') from None
+    features = settings.get('features')
+    respect_proxy = isinstance(features, dict) and features.get('respect_system_proxy') is True
+    return settings, respect_proxy
+
+
+def codex_proxy_hint(home):
+    """只显示代理来源，不展示可能含凭据的环境变量，也不发送网络探测。"""
+    if os.getenv('HTTPS_PROXY') or os.getenv('HTTP_PROXY'):
+        return '检测到进程代理变量，抽检将优先沿用。'
+    try:
+        _, enabled = _probe_config(home)
+    except ProbeError as exc:
+        return str(exc)
+    if enabled:
+        return '已检测到 Codex 的系统代理开关，抽检将沿用此设置。'
+    return '未检测到进程代理变量或 Codex 系统代理开关。需要代理时可在上方选择。'
+
+
+def _provider_env(home, provider, env):
+    """只传当前服务商的白名单字段，另返回是否使用原生地址和系统代理。"""
+    settings, respect_proxy = _probe_config(home)
     active = settings.get('model_provider', 'openai')
     if active == 'openai' and provider in ('', 'openai'):
         if settings.get('openai_base_url'):
             raise ProbeError('线路待核对', '检测到自定义 OpenAI 地址，无法确认原对话线路，未发起请求。')
-        return False
+        return False, respect_proxy
     if not provider or provider != active or not re.fullmatch('[a-zA-Z0-9_-]{1,64}', provider):
         raise ProbeError('线路待核对', '原对话与当前服务商配置不一致。请在当前线路发送一条新消息后再测。')
     providers = settings.get('model_providers')
@@ -394,7 +414,50 @@ def _provider_env(home, provider, env):
         options['env_key'] = 'ASTRA_PROVIDER_API_KEY'
         env['ASTRA_PROVIDER_API_KEY'] = os.environ[key]
     env['ASTRA_PROVIDER'] = json.dumps(options, ensure_ascii=False)
-    return 'base_url' not in options
+    return 'base_url' not in options, respect_proxy
+
+
+def valid_proxy(proxy):
+    # 代理地址会保存到本机并用于浏览器启动，拒绝凭据、请求路径和额外参数。
+    if not isinstance(proxy, str):
+        return False
+    if proxy in ('codex', 'system'):
+        return True
+    if not re.fullmatch(r'http://(?:[a-zA-Z0-9][a-zA-Z0-9.-]*|\[[0-9a-fA-F:]+\]):[0-9]{1,5}', proxy):
+        return False
+    try:
+        return bool(urlsplit(proxy).port)
+    except ValueError:
+        return False
+
+
+@lru_cache(maxsize=8)
+def _supports_system_proxy(executable, version):
+    # 不根据版本号猜测实验开关是否可用。只读取功能列表，不发起模型请求。
+    try:
+        result = subprocess.run([str(executable), 'features', 'list'], capture_output=True, timeout=4,
+                                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0 and bool(re.search(rb'(?m)^\s*respect_system_proxy\s+', result.stdout))
+
+
+def _probe_network(env, proxy, respect_proxy, executable, version):
+    if not valid_proxy(proxy):
+        raise ProbeError('配置异常', '抽检代理无效，请在设置与更新中重新选择。')
+    # 跟随模式保留用户显式指定的代理。手动选择 Windows 时只使用 CLI 的系统代理开关。
+    if proxy == 'codex' and (not respect_proxy or env.get('HTTPS_PROXY') or env.get('HTTP_PROXY')):
+        return
+    if proxy in ('codex', 'system'):
+        if not _supports_system_proxy(executable, version):
+            raise ProbeError('参数不兼容', '当前 CLI 不支持系统代理，请更新 Codex 或选择自定义 HTTP 代理。')
+        env.pop('HTTP_PROXY', None)
+        env.pop('HTTPS_PROXY', None)
+        env['ASTRA_SYSTEM_PROXY'] = '1'
+    else:
+        env['HTTP_PROXY'] = env['HTTPS_PROXY'] = proxy
+    # 不把本机回环服务转发给代理，保留用户原来的内网豁免。
+    env['NO_PROXY'] = ','.join(filter(None, (env.get('NO_PROXY'), 'localhost,127.0.0.1,::1')))
 
 
 def guard_subscription(home):
@@ -428,6 +491,8 @@ def _hello_command(executable, effort, provider_env, target, native):
            '-c', 'project_doc_max_bytes=0']
     cmd.extend(['--web-search','disabled','--effort',effort] if native else
                ['-c','web_search="disabled"','-c',f'model_reasoning_effort="{effort}"'])
+    if provider_env.get('ASTRA_SYSTEM_PROXY') == '1':
+        cmd.extend(['--enable', 'respect_system_proxy'])
     if provider_env.get('ASTRA_PROVIDER'):
         provider = json.loads(provider_env['ASTRA_PROVIDER'])
         name = provider['name']
@@ -437,7 +502,8 @@ def _hello_command(executable, effort, provider_env, target, native):
 
 
 class Detection:
-    def __init__(self, samples=None, *, effort='', home=None, provider='', guard_action='', bank_task=None, target=''):
+    def __init__(self, samples=None, *, effort='', home=None, provider='', guard_action='', bank_task=None,
+                 target='', proxy='codex'):
         self.manual = samples is not None
         self.target = model_id(target)
         if not self.manual and not self.target:
@@ -478,7 +544,7 @@ class Detection:
             else:
                 # 先校验线路，再启动任何 CLI 子进程。
                 provider_env = {}
-                self.native_url = _provider_env(home, provider, provider_env)
+                self.native_url, respect_proxy = _provider_env(home, provider, provider_env)
                 if guard_action and provider_env and not self.native_url:
                     raise ProbeError('线路待核对', '额度守护仅使用本机订阅，不向自定义 API 地址发消息。')
                 # Dubias 走拒绝换题，ModelBank 只允许同一题号原题重试。两者互斥。
@@ -492,7 +558,6 @@ class Detection:
                     provider_env['ASTRA_PROVIDER'] = json.dumps(route, ensure_ascii=False)
                 if self.hello:
                     self.output = tempfile.TemporaryFile('w+b')
-                    command = _hello_command(executable, self.effort, provider_env, self.target, native)
                 else:
                     command.extend(['--codex-cli-path', str(executable), '--model', self.target,
                                     '--effort', self.effort, '--count', str(PROBE_COUNT), '--repeat', '1',
@@ -508,11 +573,14 @@ class Detection:
                        'PROGRAMFILES', 'HOMEDRIVE', 'HOMEPATH', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY'}
             env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
             if not self.manual:
-                if not self.hello:
+                _probe_network(env, proxy, respect_proxy, executable, self.cli_version)
+                env.update(provider_env)
+                if self.hello:
+                    command = _hello_command(executable, self.effort, env, self.target, native)
+                else:
                     env['ASTRA_BANK_NUMBERS_ONLY'] = '1'
                     if native:
                         env['ASTRA_NATIVE_OPTIONS'] = '1'
-                env.update(provider_env)
                 profile, self.used_compat = _probe_home(home, Path(self.temp.name))
                 if guard_action and profile != home:
                     self.private_profile = profile
@@ -613,7 +681,7 @@ class ModelBankRun:
     """网页与 Codex 分进程，浏览器只收到题组编号与经过校验的数字回复。"""
     manual = False
 
-    def __init__(self, *, home, provider, effort, target):
+    def __init__(self, *, home, provider, effort, target, proxy='codex'):
         self.target = model_id(target)
         if not self.target:
             raise ProbeError('已跳过', '模型 ID 不可用，未发起请求。')
@@ -622,6 +690,9 @@ class ModelBankRun:
         if not self.login:
             raise ProbeError('登录异常', '未确认本机登录，未发起抽测。')
         _provider_env(home, provider, {})
+        if not valid_proxy(proxy):
+            raise ProbeError('配置异常', '抽检代理无效，请在设置与更新中重新选择。')
+        self.proxy = proxy
         self.start = self.since = time.monotonic()
         self.phase = '正在从 ModelBank 获取三道原题'
         self.used_compat = self.native_url = self.started = False
@@ -636,6 +707,8 @@ class ModelBankRun:
         env = {k:v for k,v in os.environ.items() if k.upper() in allowed}
         env['TMP'] = env['TEMP'] = self.temp.name
         env['ASTRA_BANK_WAIT_MS'] = str((BATCH_TIMEOUT + 10) * 1000)
+        if proxy not in ('codex', 'system'):
+            env['ASTRA_BROWSER_PROXY'] = proxy
         try:
             self.proc = subprocess.Popen(runner('--run-bank'), cwd=self.root, env=env,
                                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -682,7 +755,8 @@ class ModelBankRun:
             _, questions = modelbank_task(text)
             if len({q['expected_count'] for q in questions}) != PROBE_COUNT:
                 raise ProbeError('题组异常', BANK_ERRORS['task'])
-            self.task = Detection(effort=self.effort, home=self.home, provider=self.provider, bank_task=text, target=self.target)
+            self.task = Detection(effort=self.effort, home=self.home, provider=self.provider, bank_task=text,
+                                  target=self.target, proxy=self.proxy)
             self.started = True
             self.since = time.monotonic()
             self.phase = '正在并发抽测 3 组'

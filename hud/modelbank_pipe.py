@@ -92,6 +92,9 @@ class Browser:
             "--remote-debugging-pipe",
             "--remote-debugging-io-pipes=" + ",".join(map(str, handles)),
         ]
+        # 默认浏览器沿用 Windows 设置，仅在用户指定 HTTP 代理时覆盖这个隔离实例。
+        if os.environ.get("ASTRA_BROWSER_PROXY"):
+            args.insert(1, "--proxy-server=" + os.environ["ASTRA_BROWSER_PROXY"])
         if self.browser == "msedge.exe":
             args.insert(1, "--edge-skip-compat-layer-relaunch")
         try:

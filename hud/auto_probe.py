@@ -19,7 +19,8 @@ from accounts import QuotaGuard, auth_signature, recent_limit_events, timestamp
 from catalog import local_rollout
 from astra_watch import TARGET, model_id, probe_effort, provider_id, turn_model
 from costs import price_identity
-from dubias_local import BANK_ERRORS, BATCH_TIMEOUT, PROBE_COUNT, Detection, ModelBankRun, ProbeError, guard_subscription, valid_bank_reply, valid_bank_score, valid_stats
+from dubias_local import (BANK_ERRORS, BATCH_TIMEOUT, PROBE_COUNT, Detection, ModelBankRun, ProbeError,
+                          guard_subscription, valid_bank_reply, valid_bank_score, valid_proxy, valid_stats)
 from routing import UUID
 
 DEFAULT_PERCENT = 20
@@ -421,6 +422,7 @@ class AutoProbe:
         self.percent = DEFAULT_PERCENT
         self.override = ''
         self.effort_mode = DEFAULT_EFFORT
+        self.proxy = 'codex'
         self.review_enabled = True
         self.error = ''
         self.queue = deque()
@@ -451,6 +453,8 @@ class AutoProbe:
                     self.override = model_id(saved.get('model'))
                     if saved.get('effort') in PROBE_LEVELS:
                         self.effort_mode = saved['effort']
+                    if valid_proxy(saved.get('proxy')):
+                        self.proxy = saved['proxy']
                     self.review_enabled = saved.get('review', self.enabled) is True
                     rate = saved.get('percent')
                     if type(rate) is int and 1 <= rate <= 100:
@@ -636,7 +640,15 @@ class AutoProbe:
     def _save_settings(self, new, random, percent, daily, day):
         write_json_atomic(self.path, dict(new=new, random=random, login=self.login, percent=percent,
                                           daily=daily, last_daily=day, model=self.override,
-                                          review=self.review_enabled, effort=self.effort_mode))
+                                          review=self.review_enabled, effort=self.effort_mode, proxy=self.proxy))
+
+    @property
+    def connection(self):
+        # 手动、自动和守护共用当前登录的连接选项，离线复算无需代理。
+        options = dict(home=self.home)
+        if self.proxy != 'codex':
+            options['proxy'] = self.proxy
+        return options
 
     def target(self, watch):
         return self.override or model_id(watch.get('probe_model'))
@@ -646,7 +658,7 @@ class AutoProbe:
         observed = probe_effort(logged)
         return observed if not observed or self.effort_mode == 'follow' else self.effort_mode
 
-    def set_options(self, override, review, *, effort=None):
+    def set_options(self, override, review, *, effort=None, proxy=None):
         if self.demo or not self.login or self.login != auth_signature(self.home):
             self.error = '登录状态不可确认，请先检查 Codex 登录。'
             return False
@@ -655,14 +667,19 @@ class AutoProbe:
             return False
         if effort is not None and effort not in PROBE_LEVELS:
             raise ValueError('不支持的抽检推理强度')
-        previous = self.override, self.review_enabled, self.effort_mode
+        previous = self.override, self.review_enabled, self.effort_mode, self.proxy
+        if proxy is not None:
+            if not valid_proxy(proxy):
+                self.error = '请输入 HTTP 代理地址和端口，不含账号、密码或路径。'
+                return False
+            self.proxy = proxy
         if effort is not None:
             self.effort_mode = effort
         self.override, self.review_enabled = override, review
         try:
             self._save_settings(self.new, self.random, self.percent, self.daily, self.last_daily)
         except OSError:
-            self.override, self.review_enabled, self.effort_mode = previous
+            self.override, self.review_enabled, self.effort_mode, self.proxy = previous
             self.error = '保存失败，设置未更改'
             return False
         self.error = ''
@@ -808,7 +825,7 @@ class AutoProbe:
                 raise ProbeError('已跳过', '模型 ID 不可用，未发起请求。')
             if (provider or 'openai', target.casefold()) in self.paused_providers:
                 raise ProbeError('已跳过', '该线路的模型不可用，未发请求。')
-            self.task = Detection(effort=effort, home=self.home, provider=provider, guard_action=mode, target=target)
+            self.task = Detection(effort=effort, provider=provider, guard_action=mode, target=target, **self.connection)
             self.running.attempts = 1
             self.running.status = '发送 HELLO' if self.sending_hello else '抽测中'
         except ProbeError as exc:
@@ -849,12 +866,12 @@ class AutoProbe:
                     self.running = None
                     return
                 if self.running.reason == REVIEW:
-                    self.task = ModelBankRun(effort=source.effort, home=self.home, provider=source.provider,
-                                             target=self.running.target)
+                    self.task = ModelBankRun(effort=source.effort, provider=source.provider,
+                                             target=self.running.target, **self.connection)
                     self.running.status = self.task.phase
                     return
-                self.task = Detection(effort=source.effort, home=self.home, provider=source.provider,
-                                      target=self.running.target)
+                self.task = Detection(effort=source.effort, provider=source.provider,
+                                      target=self.running.target, **self.connection)
                 self.running.attempts = 1
                 self.running.status = '抽测中'
             except ProbeError as exc:
@@ -947,6 +964,7 @@ class AutoProbe:
         self.last_daily = ''
         self.override, self.review_enabled = '', first_login
         self.effort_mode = DEFAULT_EFFORT
+        self.proxy = 'codex'
         self.install_turn = None
         self.configure(first_login, first_login, DEFAULT_PERCENT, daily=first_login)
         self.queue.clear()

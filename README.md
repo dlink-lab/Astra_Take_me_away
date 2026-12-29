@@ -18,7 +18,7 @@
 ### 快速开始
 
 > [!IMPORTANT]
-> **用梯子时，请开启 TUN 模式（虚拟网卡）。** 在代理软件里选好节点，打开 TUN 开关并保持连接。只开「系统代理」可能导致抽检超时；能直连可跳过。
+> **需要代理时**，v1.4.1-beta.1 起可在「设置与更新 → 抽检代理」选择 Windows 系统代理或自定义 HTTP 代理，无需开启 TUN。v1.4.0 稳定版可沿用进程代理环境变量或 TUN。能直连可跳过。
 
 1. **[下载已发布的 Windows 安装包 · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**：在 **Assets** 里选不带 `delta` 的 Windows x64 安装包。
 2. **安装**：在浏览器按 `Ctrl + J` 找到 `.exe`，双击运行，按默认选项点「安装」→「完成」。
@@ -34,10 +34,9 @@
 </details>
 
 <details>
-<summary>找不到 TUN 开关，或者看不到浮窗？</summary>
+<summary>抽检连接超时，或者看不到浮窗？</summary>
 
-- **找 TUN**：到代理软件的首页或设置里打开「TUN 模式」或「虚拟网卡」。[Clash Verge Rev 图解](https://www.clashverge.dev/guide/quickstart.html)
-- **检查连接**：先确认 Codex 桌面版能正常回复；若浏览器能上网但抽检超时，请检查 TUN 是否已开启且节点可用。
+- **使用内网 VPN** 时可保留原有路由。加入内测并升级后，先试「Windows 系统代理」。如果 CLI 不支持或仍然超时，选择「自定义 HTTP 代理」并填写代理客户端实际的 HTTP 或混合端口。[抽检代理说明](使用说明.md#抽检代理)
 - **只看到设置窗口？**：双击桌面快捷方式，按「设置与更新」中的连接提示操作，遇到采集故障可点「重试采集」。浮窗收起时，单击 Codex 输入栏统计条即可展开。
 
 </details>
@@ -128,7 +127,7 @@ Monitor live generation speed, context window usage, remaining quota, and model 
 ### Quick Start
 
 > [!IMPORTANT]
-> **Using a proxy? Enable TUN mode (virtual network adapter).** Select a working node, turn on the TUN switch in your proxy client, and keep it connected. System proxy mode alone may cause probe requests to time out. Skip this if you connect directly.
+> **Using a proxy?** Starting in v1.4.1-beta.1, open **Settings & updates → Probe proxy** to use the Windows system proxy or a custom HTTP proxy without TUN. On stable v1.4.0, use process proxy environment variables or TUN. Skip this if you connect directly.
 
 1. **[Download the published Windows installer · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**: Under **Assets**, choose the Windows x64 installer without `delta` in its name.
 2. **Install**: Press `Ctrl + J` in your browser to locate the `.exe`, double-click it, and keep the default options (**安装 / Install** → **完成 / Finish**).
@@ -144,10 +143,9 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 </details>
 
 <details>
-<summary>Can't find the TUN switch, or the HUD isn't showing?</summary>
+<summary>Probes timing out or the HUD missing?</summary>
 
-- **Enable TUN**: Look for **TUN Mode** or **Virtual Network Adapter** on the home screen or settings page of your proxy app. [Clash Verge Rev Quickstart](https://www.clashverge.dev/guide/quickstart.html)
-- **Check connectivity**: Make sure Codex Desktop itself can reply normally. If your browser works fine but probes time out, verify that TUN is turned on and your node is reachable.
+- **Using an intranet VPN?** Keep your current routing rules. After opting into the beta and updating, try **Windows system proxy**. If the CLI lacks support or probes still time out, choose **Custom HTTP proxy** and enter your proxy client's HTTP or mixed port.
 - **Only the Settings window opened?**: Double-click the desktop shortcut and check the capture status message under Settings & Updates; click **Retry capture** (`重试采集`) if needed. When the HUD is collapsed, click the compact strip on the Codex input bar to expand it.
 
 </details>

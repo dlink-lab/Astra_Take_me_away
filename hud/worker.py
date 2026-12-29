@@ -61,6 +61,8 @@ def collect(o, q):
             else ["-c", "model_reasoning_effort=" + json.dumps(o["effort"])]
         )
         cmd += ["--no-subagents", "-c", "features.shell_tool=false", "-c", "features.plugins=false"]
+        if os.getenv("ASTRA_SYSTEM_PROXY") == "1":
+            cmd += ["--enable", "respect_system_proxy"]
         route = os.getenv("ASTRA_PROVIDER")
         if route:
             p = json.loads(route)

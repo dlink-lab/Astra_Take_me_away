@@ -75,6 +75,25 @@ class AutoProbeTests(unittest.TestCase):
             self.auto.guard_check.result(timeout=2)
             self.auto.tick(thread='chat', watch=dict(turn='turn',probe_effort='high',provider='openai', probe_model=TARGET))
 
+    def test_proxy_follows_current_login_and_does_not_change_other_options(self):
+        auto = self.auto
+        auto.configure(False, True, 100)
+        proxy = 'http://127.0.0.1:7897'
+        self.assertTrue(auto.set_options('', True, effort='high', proxy=proxy))
+        saved = self.make_probe()
+        self.assertEqual((saved.proxy, saved.effort_mode, saved.percent), (proxy, 'high', 100))
+        saved.consider([Turn('chat', 'turn', time.time()+1, False, 'high', 'openai', TARGET)])
+        saved.tick()
+        self.assertEqual(self.detect.call_args.kwargs['proxy'], proxy)
+        saved.cancel()
+        with patch('auto_probe.write_json_atomic', side_effect=PermissionError):
+            self.assertFalse(saved.set_options('', True, proxy='system'))
+        self.assertEqual(saved.proxy, proxy)
+        (self.home/'auth.json').write_text('other')
+        saved.reset_login()
+        self.assertEqual(saved.proxy, 'codex')
+        self.assertNotIn('proxy', saved.connection)
+
     def test_model_follows_each_turn_before_queueing_and_updates_are_account_bound(self):
         auto = self.auto
         auto.configure(True, True, 100)

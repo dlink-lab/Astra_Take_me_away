@@ -813,14 +813,15 @@ class ModelPanel(QDialog):
                 if bank:
                     self.pending_probe.reason = 'ModelBank 原题'
                     if self.bank_text:
-                        self.task = Detection(effort=effort, home=auto.home, provider=provider, bank_task=self.bank_text, target=target)
+                        self.task = Detection(effort=effort, provider=provider, bank_task=self.bank_text,
+                                              target=target, **auto.connection)
                         self.bank_confirm.setChecked(False)
                     else:
                         self.bank_one_click = True
-                        self.task = ModelBankRun(effort=effort, home=auto.home, provider=provider, target=target)
+                        self.task = ModelBankRun(effort=effort, provider=provider, target=target, **auto.connection)
                         self.bank_summary.clear()
                 else:
-                    self.task = Detection(effort=effort, home=auto.home, provider=provider, target=target)
+                    self.task = Detection(effort=effort, provider=provider, target=target, **auto.connection)
                     self.pending_probe.reason = '手动三次'
                 self.pending_probe.attempts = 0 if self.bank_one_click else 1
         except ValueError as exc:

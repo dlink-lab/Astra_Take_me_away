@@ -1072,6 +1072,46 @@ class PanelTests(unittest.TestCase):
             advance(30000, 7)
             self.assertIsNone(win.update_available)
 
+    def test_probe_proxy_dialog_validates_and_persists_without_starting_probes(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
+        from auto_probe import AutoProbe
+        from update_panel import Settings
+        w = self.win
+        w.meter.home.mkdir(exist_ok=True, parents=True)
+        (w.meter.home/'auth.json').touch()
+        auto = w.auto_probe
+        auto.reset_login()
+        dialog = w.settings_dialog = Settings(w)
+        dialog.present()
+        self.assertEqual(dialog.proxy.text(), '跟随 Codex 设置')
+        before = auto.path.read_bytes()
+        checked = []
+
+        def edit():
+            prompt = self.app.activeModalWidget()
+            mode = prompt.findChild(QComboBox)
+            value = prompt.findChild(QLineEdit)
+            save = next(b for b in prompt.findChildren(QPushButton) if b.text()=='保存设置')
+            mode.setCurrentIndex(mode.findData('custom'))
+            value.setText('http://user:secret@localhost:7897')
+            QTest.mouseClick(save, Qt.LeftButton)
+            checked.append(prompt.isVisible() and auto.path.read_bytes() == before)
+            value.setText('http://127.0.0.1:7897')
+            QTest.mouseClick(save, Qt.LeftButton)
+
+        with patch('auto_probe.Detection') as run:
+            QTimer.singleShot(10, edit)
+            QTest.mouseClick(dialog.proxy, Qt.LeftButton)
+            self.assertEqual(checked, [True])
+            self.assertEqual(dialog.proxy.text(), '自定义 HTTP 代理')
+            w.set_language('en')
+            self.assertEqual(dialog.proxy.text(), 'Custom HTTP proxy')
+            restored = AutoProbe(auto.home, auto.path.parent)
+            self.addCleanup(restored.close)
+            self.assertEqual(restored.proxy, 'http://127.0.0.1:7897')
+            run.assert_not_called()
+
     def test_beta_consent_persistence_and_late_results(self):
         from PySide6.QtCore import QTimer
         from PySide6.QtWidgets import QPushButton

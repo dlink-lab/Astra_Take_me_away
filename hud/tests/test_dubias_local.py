@@ -53,6 +53,73 @@ class DetectionTests(unittest.TestCase):
             self.assertEqual(invoke.call_count, 3)
             self.assertEqual(report['scored_rounds'], 1)
 
+    def test_isolated_probe_inherits_only_the_enabled_system_proxy_flag(self):
+        import worker
+        from dubias_local import _supports_system_proxy
+        self.addCleanup(_supports_system_proxy.cache_clear)
+        with tempfile.TemporaryDirectory() as folder, patch('dubias_local.native_codex', return_value='mock'), \
+                patch('dubias_local.KillJob'), patch('worker.KillJob'), \
+                patch('dubias_local.subprocess.Popen') as spawn, patch.dict(os.environ, clear=True):
+            home = Path(folder)
+            (home/'auth.json').touch()
+            (home/'config.toml').write_text('[features]\nrespect_system_proxy = true\nplugins = true\n')
+            with patch('dubias_local.subprocess.run', return_value=subprocess.CompletedProcess(
+                    [], 0, stdout=b'respect_system_proxy  experimental  false\n')):
+                task = Detection(home=home, target=TARGET, effort='medium')
+            self.addCleanup(task.close)
+            env = spawn.call_args.kwargs['env']
+            with patch.dict(os.environ, env, clear=True), patch('worker.subprocess.Popen') as cli:
+                cli.return_value.communicate.return_value = (b'', b'')
+                worker.collect({'codex-cli-path':'mock', 'model':TARGET, 'timeout':3, 'effort':'medium'}, {'prompt':'test'})
+                args = cli.call_args.args[0]
+                self.assertIn('respect_system_proxy', args)
+                self.assertIn('--ignore-user-config', args)
+                self.assertIn('features.plugins=false', args)
+
+    def test_proxy_selection_preserves_bypass_and_only_changes_child_process(self):
+        from dubias_local import _probe_network, valid_proxy
+        original = dict(HTTP_PROXY='http://old:1', HTTPS_PROXY='http://old:2', NO_PROXY='.intranet')
+        for invalid in ('http://host', 'https://host:1234', 'http://user:pass@host:1234',
+                        'http://host:0', 'http://host:65536', 'http://host:123/a', 'http://host:123?key=value'):
+            self.assertFalse(valid_proxy(invalid), invalid)
+        for addr in ('http://localhost:7897', 'http://[::1]:8000'):
+            self.assertTrue(valid_proxy(addr))
+        with patch('dubias_local._supports_system_proxy', return_value=False) as feature:
+            env = original.copy()
+            _probe_network(env, 'codex', True, 'cli', 'old')
+            self.assertEqual(env, original)
+            _probe_network(env, 'http://127.0.0.1:7897', True, 'cli', 'old')
+            self.assertEqual(env['HTTP_PROXY'], 'http://127.0.0.1:7897')
+            self.assertEqual(env['HTTPS_PROXY'], env['HTTP_PROXY'])
+            self.assertEqual(env['NO_PROXY'], '.intranet,localhost,127.0.0.1,::1')
+            feature.assert_not_called()
+            with self.assertRaisesRegex(ProbeError, '系统代理'):
+                _probe_network(env, 'system', False, 'cli', 'old')
+            feature.return_value = True
+            env = original.copy()
+            _probe_network(env, 'system', False, 'cli', 'new')
+            self.assertNotIn('HTTP_PROXY', env)
+            self.assertNotIn('HTTPS_PROXY', env)
+            self.assertEqual(env['ASTRA_SYSTEM_PROXY'], '1')
+            env = {}
+            _probe_network(env, 'codex', False, 'cli', 'new')
+            self.assertEqual(env, {})
+
+    def test_system_proxy_for_guard_hello_keeps_subscription_check_separate(self):
+        with tempfile.TemporaryDirectory() as folder, patch('dubias_local.native_codex', return_value='fake'), \
+                patch('dubias_local.KillJob'), patch('dubias_local.subprocess.Popen') as spawn, \
+                patch('dubias_local._supports_system_proxy', return_value=True):
+            home = Path(folder)
+            (home/'auth.json').touch()
+            task = Detection(effort='low', home=home, guard_action='hello', target=TARGET, proxy='system')
+            try:
+                args = spawn.call_args.args[0]
+                self.assertIn('--ignore-user-config', args)
+                self.assertIn('respect_system_proxy', args)
+                self.assertEqual(args[-1], 'HELLO')
+            finally:
+                task.close()
+
     def test_bank_reply_filters_only_verified_numeric_outliers_without_truncation(self):
         from dubias_local import _bank_answers
         digits = list(range(1,295))
@@ -320,7 +387,8 @@ class DetectionTests(unittest.TestCase):
                 patch('dubias_local.KillJob'),patch('dubias_local.Detection') as collect:
             h = Path(d)
             (h/'auth.json').touch()
-            job = ModelBankRun(home=h,provider='',effort='high',target='Vendor/Test-2')
+            proxy = 'http://127.0.0.1:8021'
+            job = ModelBankRun(home=h,provider='',effort='high',target='Vendor/Test-2',proxy=proxy)
             ident='a23bc12-12345678-abcd1234'
             items=[f'Generate {n} integers between 1 and 355. Keep each choice independent and write only numbers separated with spaces.' for n in (300,310,320)]
             text=json.dumps(dict(set=ident,answers=['']*3))+json.dumps(dict(prompts=items))
@@ -333,6 +401,8 @@ class DetectionTests(unittest.TestCase):
                 (job.root/'questions.txt').write_text(text)
                 self.assertFalse(job.step())
                 self.assertGreater(int(spawn.call_args.kwargs['env']['ASTRA_BANK_WAIT_MS']),360000)
+                self.assertEqual(spawn.call_args.kwargs['env']['ASTRA_BROWSER_PROXY'], proxy)
+                self.assertEqual(collect.call_args.kwargs['proxy'], proxy)
                 job.since -= 250
                 task.proc.poll.return_value=None
                 self.assertFalse(job.step())

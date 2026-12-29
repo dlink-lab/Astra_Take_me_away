@@ -1420,6 +1420,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.guard_dialog.reject()
         self.guard_poller.close()
         self.auto_probe.reset_login()
+        if self.settings_dialog:
+            self.settings_dialog.sync_proxy()
         self._turn_rank.close()
         self._turn_rank.results.clear()
         if self._watch_dialog:
