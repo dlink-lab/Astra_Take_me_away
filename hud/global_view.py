@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
-from transparent import background_color, rgb
+from transparent import background_color, hex_color, rgb
 
 
 # 手动导入与用户确认的本机切换共用同一套色值。
@@ -36,6 +36,28 @@ def sample_surface(desktop, hwnd, bounds):
     points = [(x+int(w*u), y+int(h*v)) for u,v in
               ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
     return background_color(desktop.sample(points, {hwnd}, require_foreground=False))
+
+
+def sample_regions(desktop, hwnd, bounds, layer):
+    """Check edges during restart only. Keep the ordinary seven-point sample unchanged."""
+    x,y,w,h = (bounds[k] for k in ('x','y','width','height'))
+    regions = {'正文': sample_surface(desktop,hwnd,bounds)}
+    left = [(x+int(w*u),y+int(h*v)) for u in (.035,.085,.135) for v in (.19,.34,.52,.72,.81)]
+    top = [(x+int(w*u),y+min(26,int(h*v))) for u in (.32,.39,.47,.54,.62,.79,.84)
+           for v in (.014,.032)]
+    for name, points in (('左侧',left), ('顶部',top)):
+        colors = []
+        for px,py,color in desktop.sample(points,{hwnd},require_foreground=False,with_positions=True):
+            if layer is not None and not layer.isNull():
+                # 由当前缓存图层反推底色，避免把顶部月光、海浪和云朵识别成原生色差。
+                ink = layer.pixelColor((px-x)*layer.width()//w,(py-y)*layer.height()//h)
+                alpha = ink.alphaF()
+                if alpha > .5:
+                    continue
+                color = hex_color([(c-a*alpha)/(1-alpha) for c,a in zip(rgb(color),ink.getRgb())])
+            colors.append(color)
+        regions[name] = background_color(colors)
+    return regions
 
 
 def surface_matches(scene, color):

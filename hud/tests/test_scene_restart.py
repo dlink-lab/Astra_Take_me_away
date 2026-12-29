@@ -237,10 +237,11 @@ class RestartTests(unittest.TestCase):
         self.w.deleteLater()
         self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
-    def sample(self, color):
-        self.w._scene_host = 1
+    def sample(self, color, **edges):
+        self.w._scene_host = self.w.host['hwnd']
         self.w._surface_task = Future()
-        self.w._surface_task.set_result(color)
+        sample = {'正文':color,'左侧':color,'顶部':color,**edges} if self.job.checking else color
+        self.w._surface_task.set_result(sample)
         self.w._theme_check_at = float('inf')
         self.w._check_scene_background(self.w.host)
 
@@ -324,6 +325,131 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(self.config.read_bytes(),SOURCE)
         self.assertFalse(self.backup.exists())
         self.launch.assert_not_called()
+
+    def restart_for_verification(self, scene):
+        self.w.set_global_view(scene)
+        self.assertIsNone(self.job.start(scene))
+        self.proc.exited.return_value = True
+        self.job.poll()
+        self.assertTrue(self.job.checking)
+        self.w.host = dict(pid=2,hwnd=2)
+        self.w.visible = self.w.app_active = True
+        self.job.poll()
+        self.job.connected_at -= 12
+
+    def test_restart_requires_fresh_process_and_stable_samples(self):
+        for scene,color in [('cosmos','#010105'),('ocean','#c7f2f9')]:
+            self.w.host = dict(pid=1,hwnd=1)
+            self.restart_for_verification(scene)
+            self.sample('#181819')
+            self.sample(color)
+            self.assertTrue(self.job.checking)
+            self.sample(color)
+            self.assertFalse(self.job.checking)
+            self.assertFalse(self.job.problem)
+            self.assertFalse(self.job.timer.isActive())
+            self.assertIn('验证通过',self.hint.call_args.args[0])
+        self.assertEqual(self.launch.call_count,2)
+
+    def test_report_actual_gray_or_white_then_retry_only_on_explicit_click(self):
+        for scene,color,target in [('cosmos','#181819','#000003'),('ocean','#ECF9FC','#D5F7FC')]:
+            self.w.host = dict(pid=1,hwnd=1)
+            self.restart_for_verification(scene)
+            self.proc.request_exit.reset_mock()
+            for _ in range(3):
+                self.sample(color)
+            self.assertFalse(self.job.checking)
+            self.assertIn(color,self.job.problem)
+            self.assertIn(target,self.job.problem)
+            self.assertTrue(self.w.palette_dialog.isVisible())
+            self.proc.request_exit.assert_not_called()
+            self.click('稍后')
+            self.w._show_scene_palette()
+            self.click('重新应用并重启 Codex')
+            self.proc.request_exit.assert_called_once()
+            self.job.stop()
+
+    def test_rewritten_settings_win_over_matching_pixels(self):
+        self.restart_for_verification('cosmos')
+        self.config.write_bytes(self.config.read_bytes().replace(b'contrast = 60',b'contrast = 31')
+                                .replace(b'opaqueWindows = true',b'opaqueWindows = false'))
+        self.sample('#000003')
+        self.sample('#000003')
+        self.assertIn('对比度',self.job.problem)
+        self.assertIn('窗口透明',self.job.problem)
+        self.assertNotIn('private',self.job.problem)
+        self.assertTrue(self.backup.exists())
+
+    def test_matching_chat_does_not_hide_gray_edges(self):
+        self.restart_for_verification('cosmos')
+        for _ in range(3):
+            self.sample('#000105',左侧='#1C1C1E',顶部='#1B1C1F')
+        self.assertIn('正文已匹配',self.job.problem)
+        self.assertIn('左侧 #1C1C1E',self.job.problem)
+        self.assertIn('顶部 #1B1C1F',self.job.problem)
+        self.assertEqual(self.launch.call_count,1)
+
+    def test_occluded_area_cannot_pass_and_failure_is_deferred_when_hidden(self):
+        self.restart_for_verification('ocean')
+        for _ in range(3):
+            self.sample('#D5F7FC',左侧=None)
+        self.assertTrue(self.job.checking)
+        self.w.visible = False
+        self.job.deadline = 0
+        self.job.poll()
+        self.assertTrue(self.job.deferred)
+        self.assertIn('样本',self.job.problem)
+        self.w.visible = True
+        self.sample('#D5F7FC')
+        self.click('稍后')
+        self.sample('#D5F7FC')
+        self.assertFalse(self.w.palette_dialog.isVisible())
+
+    def test_changed_profile_blocks_exit_and_wrong_readback_is_not_success(self):
+        self.w.desktop_profile = lambda: (self.w.meter.home.parent,self.w.meter.data)
+        self.assertIn('配置目录',self.job.start('ocean'))
+        self.proc.request_exit.assert_not_called()
+        self.w.desktop_profile = lambda: (self.w.meter.home,self.w.meter.data)
+        self.assertIsNone(self.job.start('ocean'))
+        self.proc.exited.return_value = True
+        with patch.object(self.job.change,'commit'):
+            self.job.poll()
+        self.assertIn('保存后回读不一致',self.job.problem)
+        self.assertIn('明暗模式',self.job.problem)
+        self.launch.assert_called_once()
+        self.assertFalse(self.job.checking)
+
+    def test_wrong_window_stale_samples_and_startup_paint_cannot_pass(self):
+        self.restart_for_verification('ocean')
+        self.job.connected_at += 12
+        for _ in range(3):
+            self.sample('#000003')
+        self.job.connected_at -= 12
+        self.w.host = dict(pid=3,hwnd=2)
+        for _ in range(3):
+            self.sample('#D5F7FC')
+        self.assertTrue(self.job.checking)
+        self.hint.assert_not_called()
+        self.w.set_global_view('off')
+        self.assertFalse(self.job.checking)
+
+    def test_old_pid_timeout_and_switch_cancel(self):
+        self.w.set_global_view('cosmos')
+        self.assertIsNone(self.job.start('cosmos'))
+        self.proc.exited.return_value = True
+        self.job.poll()
+        self.job.poll()
+        self.sample('#000003')
+        self.assertTrue(self.job.checking)
+        self.job.deadline = 0
+        self.job.poll()
+        self.assertIn('新窗口',self.job.problem)
+        self.w.set_global_view('ocean')
+        self.assertFalse(self.job.problem)
+        self.restart_for_verification('ocean')
+        self.w.set_global_view('off')
+        self.assertFalse(self.job.timer.isActive())
+        self.assertFalse(self.job.checking)
 
     def test_focus_error_keeps_confirmation_open_and_config_unchanged(self):
         self.w._show_scene_palette()

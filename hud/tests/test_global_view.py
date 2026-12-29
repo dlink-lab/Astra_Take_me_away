@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QPushButton
 
 from global_cosmos import paint_sky
 from global_ocean import render_ocean
-from global_view import PALETTES, sample_surface, surface_matches, surface_style, theme_code
+from global_view import PALETTES, sample_regions, sample_surface, surface_matches, surface_style, theme_code
 from hud_model import display_options
 from hud_qt import QtHUDWindow
 from skins import read_preferences
@@ -26,6 +26,35 @@ from skins import read_preferences
 class SceneAdaptationTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
+
+    def test_region_samples_account_for_sky_glow_and_ocean_highlights(self):
+        width,height = 960,610
+        bounds = dict(x=-1000,y=10,width=width,height=height)
+        def pixels(points,allowed,*,require_foreground,with_positions=False):
+            result = []
+            for x,y in points:
+                color = image.pixelColor(x-bounds['x'],y-bounds['y']).name()
+                result.append((x,y,color) if with_positions else color)
+            return result
+        for scene,wrong in [('cosmos','#181818'),('ocean','#FFFFFF')]:
+            if scene == 'ocean':
+                layer = render_ocean(width,height)
+            else:
+                layer = QImage(width,height,QImage.Format_ARGB32_Premultiplied)
+                layer.fill(Qt.transparent)
+                with QPainter(layer) as p:
+                    paint_sky(p,width,height,timestamp=1798563975)
+            for bad_edges in (False,True):
+                image = QImage(width,height,QImage.Format_RGB32)
+                image.fill(QColor(PALETTES[scene]['surface']))
+                with QPainter(image) as p:
+                    if bad_edges:
+                        p.fillRect(0,0,width,40,QColor(wrong))
+                        p.fillRect(0,0,160,height,QColor(wrong))
+                    p.drawImage(0,0,layer)
+                colors = sample_regions(SimpleNamespace(sample=pixels),1,bounds,layer)
+                self.assertEqual({k for k,v in colors.items() if not surface_matches(scene,v)},
+                                 {'左侧','顶部'} if bad_edges else set())
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
     def test_default_independence_restart_and_explicit_off(self):

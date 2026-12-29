@@ -139,6 +139,7 @@ def main():
     from hud_qt import QtHUDWindow
     from update_panel import Settings, busy
     hud = QtHUDWindow(home=home, data=data)
+    hud.desktop_profile = profile
     if not hud.mutex:
         return 0
     hud.resident = True

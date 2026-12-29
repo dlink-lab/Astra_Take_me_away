@@ -51,7 +51,7 @@ from skin_scene import motion_allowed
 import skin_cosmos
 import global_cosmos
 from global_ocean import OceanFrame
-from global_view import client_frame, sample_surface, surface_matches, surface_style
+from global_view import client_frame, sample_regions, sample_surface, surface_matches, surface_style
 from scene_restart import SceneRestart
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
@@ -951,15 +951,23 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self._surface_task is not None:
             if not self._surface_task.done():
                 return
-            color = self._surface_task.result()
+            sample = self._surface_task.result()
             self._surface_task = None
+            color = sample.get('正文') if isinstance(sample,dict) else sample
             if color:
                 self._scene_color = color
                 self._scene_style = surface_style(color, self._scene_style)
+                if self.scene_restart.checking:
+                    if isinstance(sample,dict):
+                        self.scene_restart.observe(sample)
+                    return
+                if self.scene_restart.deferred:
+                    self._show_scene_palette()
+                    return
                 if self.palette_dialog and self.palette_dialog.isVisible():
                     self.palette_dialog.update_background(color)
                 offer, self._offer_palette = self._offer_palette, False
-                if self.scene_restart.process:
+                if self.scene_restart.process or self.scene_restart.problem:
                     return
                 if self._scene_matched():
                     self._theme_hint.hide()
@@ -972,8 +980,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                             self._theme_message(self._scene_guidance())
         now = time.monotonic()
         if now >= self._theme_check_at:
-            self._theme_check_at = now + (8 if self._scene_ready() else 2)
-            self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
+            self._theme_check_at = now + (1.5 if self.scene_restart.checking else 8 if self._scene_ready() else 2)
+            if self.scene_restart.checking:
+                layer = None
+                if self.global_view.isVisible():
+                    layer = self.global_view.water if self.global_theme == 'ocean' else self.global_view.chart
+                self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd, native, layer)
+            else:
+                self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
 
     def _scene_ready(self):
         if self.global_theme == 'cosmos':
@@ -984,6 +998,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return self._scene_ready() and surface_matches(self.global_theme, self._scene_color)
 
     def _scene_status(self):
+        if self.scene_restart.checking:
+            return '正在验证重启后的配色。'
+        if self.scene_restart.problem:
+            return '上次配色未通过验证'
         if not self._scene_color:
             return '正在检测底色'
         if self._scene_ready():
@@ -1033,10 +1051,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._theme_message('正在等待 Codex 退出。')
             return
         if scene == self.global_theme:
-            if interactive and self.global_view and not self._scene_matched():
+            if interactive and self.global_view and (self.scene_restart.problem or not self._scene_matched()):
                 self._show_scene_palette()
             return
         # 全局场景和浮窗各自保留选择，切换其中一个不重建另一个。
+        self.scene_restart.stop()
+        self.scene_restart.problem = ''
         self._reset_scene_check()
         if self.global_view:
             self.global_view.dispose()

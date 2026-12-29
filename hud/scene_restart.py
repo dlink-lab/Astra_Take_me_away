@@ -10,7 +10,7 @@ import tomllib
 
 from PySide6.QtCore import QIODevice, QSaveFile, QTimer
 
-from global_view import PALETTES
+from global_view import PALETTES, surface_matches
 from local_io import write_json_atomic
 from native_window import windows_dll
 
@@ -22,6 +22,8 @@ MODE = 'appearanceTheme'
 LEGACY_FIELDS = ('surface', 'ink', 'accent', 'accentSource', 'opaqueWindows')
 FIELDS = (*LEGACY_FIELDS, 'contrast')
 TABLES = ('appearanceDarkChromeTheme', 'appearanceLightChromeTheme')
+FIELD_NAMES = {MODE:'明暗模式', 'surface':'背景', 'ink':'文字', 'accent':'强调色',
+               'accentSource':'强调色来源', 'opaqueWindows':'窗口透明效果', 'contrast':'主题对比度'}
 
 
 def _check_fields(values):
@@ -115,13 +117,34 @@ class PaletteChange:
             raise ValueError
         self._prepare(self.path.read_bytes())
 
+    def differences(self):
+        """Read back only affected fields. Never include config values or parser errors in notices."""
+        if self.path.is_symlink():
+            raise ValueError
+        desktop = tomllib.loads(self.path.read_text('utf-8-sig')).get('desktop')
+        if not isinstance(desktop, dict):
+            raise ValueError
+        changed = []
+        for key, value in self.expected.items():
+            group, fields = (desktop,{key:value}) if key == MODE else (desktop.get(key,{}),value)
+            if not isinstance(group, dict):
+                raise ValueError
+            for field, expected in fields.items():
+                actual = group.get(field)
+                if field in ('surface','ink','accent') and isinstance(actual,str) and isinstance(expected,str):
+                    actual, expected = actual.lower(), expected.lower()
+                if type(actual) is not type(expected) or actual != expected:
+                    changed.append(FIELD_NAMES[field])
+        return list(dict.fromkeys(changed))
+
     def _prepare(self, raw):
         document = tomllib.loads(raw.decode('utf-8-sig'))
         desktop = document.get('desktop', {})
         if not isinstance(desktop, dict):
             raise ValueError
         if self.scene is None:
-            return _render(raw, document, self.saved)
+            self.expected = self.saved
+            return _render(raw, document, self.expected)
         colors = PALETTES[self.scene].copy()
         mode = colors.pop('variant')
         name = TABLES[0 if mode == 'dark' else 1]
@@ -135,7 +158,8 @@ class PaletteChange:
             saved.setdefault(key, before.get(key))
         _check_fields(self.saved)
         colors.update(accentSource='custom', opaqueWindows=True)
-        return _render(raw, document, {MODE: mode, name: colors})
+        self.expected = {MODE: mode, name: colors}
+        return _render(raw, document, self.expected)
 
     def commit(self):
         # Codex can flush other preferences on shutdown. Patch the fresh file, never replay it.
@@ -154,7 +178,7 @@ class PaletteChange:
                 raise OSError
             if not output.commit():
                 raise OSError
-        if self.scene is None:
+        if self.scene is None and not self.differences():
             self.backup.unlink()
 
 
@@ -282,15 +306,34 @@ class SceneRestart:
         self.timer = QTimer(hud)
         self.timer.timeout.connect(self.poll)
         self.process = None
+        self.checking = False
+        self.problem = ''
+        self.new_host = None
+        self.deferred = False
+
+    def profile_matches(self):
+        # The standalone launcher resolves CODEX_HOME or the migrated profile. Never guess
+        # a different config from a window title or search other users' directories.
+        profile = getattr(self.hud, 'desktop_profile', None)
+        if profile is None:
+            return True
+        try:
+            return profile() == (self.hud.meter.home, self.hud.meter.data)
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def start(self, scene, source=None):
         if self.process:
             return '正在等待 Codex 退出。'
+        if self.checking:
+            return '正在验证重启后的配色。'
         host = self.hud.host
         if not host or not host.get('pid') or not host.get('hwnd') or not getattr(self.hud, 'resident', False):
             return '请先打开 Codex 主窗口，再重试。'
         if (self.hud.capture_diagnostic.get('targets') or 0) > 1:
             return '请先保存工作并关闭其他 Codex 窗口。'
+        if not self.profile_matches():
+            return '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
         try:
             self.change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene)
         except (ValueError, OSError):
@@ -304,6 +347,9 @@ class SceneRestart:
         except OSError:
             self.stop()
             return '无法请求 Codex 正常退出。请在 Codex 设置 → 外观中手动切换。'
+        self.problem = ''
+        self.deferred = False
+        self.old_pid = host['pid']
         self.deadline = time.monotonic() + 20
         self.reminded = False
         self.timer.start(250)
@@ -311,11 +357,17 @@ class SceneRestart:
 
     def stop(self):
         self.timer.stop()
+        self.checking = False
+        self.new_host = None
+        self.deferred = False
         if self.process:
             self.process.close()
             self.process = None
 
     def poll(self):
+        if self.checking:
+            self._wait_for_window()
+            return
         if not self.process:
             return
         try:
@@ -329,14 +381,104 @@ class SceneRestart:
             exited = False
         self.stop()
         if not exited:
-            self.hud._theme_message('未确认 Codex 退出，配色未改。请检查退出快捷键后重试。')
+            self._fail('未确认 Codex 退出，配色未改。请检查退出快捷键后重试。')
+            return
+        error = ''
+        try:
+            if self.profile_matches():
+                self.change.commit()
+                error = self._config_error(reopened=False)
+            else:
+                error = '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
+        except (OSError, ValueError):
+            error = '配色写入或备份失败。请检查配置文件的写入权限和备份。'
+        try:
+            os.startfile(LAUNCH_TARGET)
+        except OSError:
+            self._fail((error + '\n' if error else '') + '无法重新打开 Codex，请从开始菜单启动。')
+            return
+        if error:
+            self._fail(error)
+        elif self.change.scene is not None:
+            self.checking = True
+            self.hud._reset_scene_check()
+            self.deadline = time.monotonic() + 45
+            self.timer.start(500)
+
+    def _config_error(self, *, reopened):
+        if not self.profile_matches():
+            return '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
+        try:
+            changed = self.change.differences()
+        except (OSError, ValueError):
+            return '无法回读 config.toml。请检查文件是否存在且格式正确。'
+        if not changed:
+            return ''
+        reason = '重启后以下配置与写入时不同' if reopened else '保存后回读不一致'
+        return reason + ' · ' + ' / '.join(changed)
+
+    def _fail(self, reason):
+        self.stop()
+        if self.change.scene is not None and self.change.scene == self.hud.global_theme:
+            self.problem = reason
+            if self.hud.host and self.hud.visible and self.hud.app_active:
+                self.hud._show_scene_palette()
+                return
+            self.deferred = True
+        self.hud._theme_message(reason)
+
+    def _wait_for_window(self):
+        now = time.monotonic()
+        host = self.hud.host or {}
+        key = (host.get('pid'),host.get('hwnd'))
+        if now >= self.deadline:
+            if not self.new_host:
+                self._fail('未连接到重启后的 Codex 新窗口。请打开主窗口后重试。')
+            else:
+                self._fail(self._config_error(reopened=True) or
+                           '没有取得稳定的背景样本。请让对话区保持可见，避免遮挡或滚动。')
+            return
+        if not all(key) or key[0] == self.old_pid or key == self.new_host:
             return
         try:
-            self.change.commit()
-        except (OSError, ValueError):
-            self.hud._theme_message('未能完成配色操作。请检查配置和备份。')
-        finally:
-            try:
-                os.startfile(LAUNCH_TARGET)
-            except OSError:
-                self.hud._theme_message('无法重新打开 Codex，请从开始菜单启动。')
+            # Same package and live HWND checks as before restart, without a quit request.
+            process = CodexProcess(host)
+        except OSError:
+            return
+        process.close()
+        self.new_host = key
+        self.connected_at = now
+        self.matches = self.misses = 0
+        self.previous_mismatch = ()
+        self.hud._surface_task = None
+        self.hud._theme_check_at = 0
+        self.hud._scene_style = self.hud._scene_color = None
+
+    def observe(self, samples):
+        """Consume the HUD's existing background samples only during the restart check."""
+        host = self.hud.host or {}
+        if not self.checking or self.new_host != (host.get('pid'),host.get('hwnd')):
+            return
+        age = time.monotonic() - self.connected_at
+        if age < 3:
+            return
+        scene = self.change.scene
+        wrong = tuple(name for name,color in samples.items() if color and not surface_matches(scene,color))
+        complete = all(samples.get(name) for name in ('正文','左侧','顶部'))
+        self.matches = self.matches+1 if complete and not wrong else 0
+        self.misses = self.misses+1 if wrong and wrong == self.previous_mismatch else int(bool(wrong))
+        self.previous_mismatch = wrong
+        if self.matches < 2 and (self.misses < 3 or age < 9):
+            return
+        error = self._config_error(reopened=True)
+        if error:
+            self._fail(error)
+        elif wrong:
+            detail = '  /  '.join(name+' '+samples[name].upper() for name in wrong)
+            reason = ('配置已保存，但正文底色仍有差异。请核对 Codex 外观和配置目录。' if '正文' in wrong else
+                      '正文已匹配，边缘仍有色差。请检查 Codex 的侧栏透明设置。')
+            self._fail(reason + '\n' + detail + '\n目标底色 ' + PALETTES[scene]['surface'])
+        else:
+            self.stop()
+            self.hud._theme_check_at = time.monotonic() + 8
+            self.hud._theme_message('Codex 已重启，配色验证通过。')

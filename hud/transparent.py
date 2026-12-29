@@ -102,7 +102,7 @@ class DesktopColors:
                 return True
         return False
 
-    def sample(self,points,allowed,*,require_foreground=True):
+    def sample(self,points,allowed,*,require_foreground=True,with_positions=False):
         if not self.available or (require_foreground and self.foreground() not in allowed):return []
         dc=self.u.GetDC(None)
         if not dc:return []
@@ -114,6 +114,7 @@ class DesktopColors:
                 if root not in allowed:continue
                 value=self.g.GetPixel(dc,x,y)
                 if value!=0xffffffff:
-                    result.append(hex_color((value&255,(value>>8)&255,(value>>16)&255)))
+                    color=hex_color((value&255,(value>>8)&255,(value>>16)&255))
+                    result.append((x,y,color) if with_positions else color)
         finally:self.u.ReleaseDC(None,dc)
         return result

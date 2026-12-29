@@ -505,6 +505,13 @@ class ScenePaletteDialog(_ScrollableSettings):
                        '星空典藏 · 推荐深色' if self.skin=='cosmos' else '海洋世界 · 推荐浅色')
         title.setObjectName('title')
         self.body.addWidget(title)
+        problem = None if restore else hud.scene_restart.problem
+        if problem:
+            reason = QLabel(problem)
+            reason.setObjectName('status')
+            reason.setWordWrap(True)
+            reason.setTextFormat(Qt.PlainText)
+            self.body.addWidget(reason)
         if not restore:
             self.add_colors()
         note = QLabel('将恢复备份中的明暗模式、配色和已记录的对比度，覆盖这些项目后来的修改。' if restore else
@@ -528,7 +535,8 @@ class ScenePaletteDialog(_ScrollableSettings):
         later.setDefault(True)
         self.footer.addWidget(later)
         self.footer.addStretch()
-        apply = QPushButton('恢复原配色并重启 Codex' if restore else '应用配色并重启 Codex')
+        apply = QPushButton('恢复原配色并重启 Codex' if restore else
+                            '重新应用并重启 Codex' if problem else '应用配色并重启 Codex')
         apply.setObjectName('done')
         apply.setAutoDefault(False)
         apply.clicked.connect(self.restart)
@@ -563,6 +571,10 @@ class ScenePaletteDialog(_ScrollableSettings):
             samples.addLayout(column, 1)
         self.body.addLayout(samples)
         self.body.addWidget(QLabel(self.ui('推荐主题对比度') + '   ' + str(PALETTES[self.skin]['contrast'])))
+        if self.hud.scene_restart.problem:
+            path = QLabel('悬停查看 Astra 使用的 config.toml 路径')
+            path.setToolTip(str(self.hud.meter.home/'config.toml'))
+            self.body.addWidget(path)
 
     def add_manual_options(self):
         self.mute = ThemeCheckBox('此场景不再提示')
@@ -1502,6 +1514,10 @@ class DialogActions:
     def _show_scene_palette(self, *, restore=False):
         if not self.global_view and not restore:
             return
+        if self.scene_restart.checking:
+            self._theme_message('正在验证重启后的配色。')
+            return
+        self.scene_restart.deferred = False
         self._offer_palette = False
         self._theme_hint.hide()
         self._scene_hints.add(self.global_theme)
