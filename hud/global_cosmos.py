@@ -2,17 +2,16 @@
 import ctypes
 from ctypes import wintypes
 from functools import lru_cache
-import math
 import os
 from random import Random
 import time
 
 from PySide6.QtCore import QEasingCurve, QPointF as P, QRectF, QRect, Qt, QTimeLine
-from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
-from skin_cosmos import BIG_DIPPER_7, CASSIOPEIA_5, disk, glow, star, stroke, moon_ant
+from skin_cosmos import BIG_DIPPER_7, CASSIOPEIA_5, disk, glow, star, stroke, night_glow
 from skin_scene import motion_allowed, tint
 
 
@@ -51,54 +50,13 @@ def sparkle(p, pos, r, bright):
     disk(p, pos, max(.7, .24*r), tint('#ffffff', bright))
 
 
-def horizon(p, w, h):
-    # 只在底边留出窄窄的月面，中央抬升幅度小于两侧。
-    p.save()
-    p.translate(0,h)
-    rng = Random(701)
-    for base, relief, ink in ((5,12,'#6685ba'), (2,9,'#304976'), (0,6,'#101d36')):
-        path = QPainterPath(P(-1,1))
-        for x in range(-2, w+7, 5):
-            outer = abs(2*x/w-1)**4
-            y = base + relief*(.36+.28*math.sin(x*.043)+rng.random()*.32)*(.32+outer)
-            path.lineTo(x,-y)
-        path.lineTo(w+4,1)
-        path.closeSubpath()
-        p.fillPath(path,tint(ink,208))
-        p.strokePath(path,stroke(tint('#c9eaff',114 if base==5 else 55),.8))
-    if w >= 960:
-        p.save()
-        p.translate(w*.795,-17)
-        p.scale(.62,.62)
-        moon_ant(p,QRectF(-21,-20,42,41))
-        p.restore()
-    p.restore()
-
-
 @lru_cache(maxsize=1)
 def _nebula():
-    # 先在小画布上混合冷暖云气和尘带，合成时统一压低透明度，避免重叠处遮住文字。
-    cloud = QImage(640, 384, QImage.Format_ARGB32_Premultiplied)
-    cloud.fill(QColor('#01030b'))
-    rng = Random(914)
+    # 在完整面板的纵向比例上复用同一组微光，避免宽窗口把蓝光扩散到整块正文。
+    cloud = QImage(380, 620, QImage.Format_ARGB32_Premultiplied)
+    cloud.fill(tint('#000003', 8))
     with QPainter(cloud) as q:
-        glow(q, P(78,65), 242, '#180e4d', 170)
-        glow(q, P(495,360), 246, '#002659', 140)
-        for radius, count in ((108, 42), (42, 108), (14, 280)):
-            for _ in range(count):
-                x = rng.uniform(-32, 672)
-                axis = 331 - .43*x + 20*math.sin(x*.023)
-                offset = rng.gauss(0, radius*.32 + 19)
-                color = '#0844a0' if offset < 0 else '#501787'
-                if abs(offset) < 10:
-                    color = '#01030b'
-                glow(q, P(x,axis+offset), radius*rng.uniform(.4,1.2), color, 122)
-        # 把透明度直接烘进纹理。向下渐淡，给输入框的灰色提示字留出对比度。
-        fade = QLinearGradient(0,cloud.height()*.66,0,cloud.height()*.81)
-        fade.setColorAt(0, QColor(0,0,0,25))
-        fade.setColorAt(1, QColor(0,0,0,6))
-        q.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        q.fillRect(cloud.rect(), fade)
+        night_glow(q, cloud.width())
     return cloud
 
 
@@ -204,9 +162,8 @@ def paint_sky(p, w, h):
                   (.024,.29,4),(.985,.85,4.2),(.055,.92,3.4),(.89,.965,3.8)):
         sparkle(p,P(w*x,h*y),r,183)
     p.restore()
-    horizon(p,w,h)
     rim = QLinearGradient(0,0,0,h)
-    for pos,a in ((0,190),(.16,81),(.64,42),(1,140)):
+    for pos,a in ((0,190),(.16,81),(.64,42),(.94,0)):
         rim.setColorAt(pos,tint('#c8e0ff',a))
     p.setPen(QPen(rim,1.1))
     p.setBrush(Qt.NoBrush)

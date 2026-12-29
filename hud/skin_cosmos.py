@@ -97,11 +97,15 @@ def tile(p, box, t, fill, edge):
         glow(p, P(), box.height() / 2, edge, 42)
 
 
-def night_sky(p, w, bottom):
-    # 按行固定星位。展开明细不会让上半屏的星星重新随机排列。
-    rng = Random(731)
+def night_glow(p, w):
     glow(p, P(w * 0.92, -24), w * 0.76, '#507fbb', 32)
     glow(p, P(w * 0.17, 276), w * 0.60, '#203d78', 12)
+
+
+def night_sky(p, w, bottom):
+    night_glow(p, w)
+    # 按行固定星位。展开明细不会让上半屏的星星重新随机排列。
+    rng = Random(731)
     for y in range(5, int(bottom), 24):
         for _ in range(14):
             pos = P(rng.uniform(5, w - 5), y + rng.uniform(0, 24))

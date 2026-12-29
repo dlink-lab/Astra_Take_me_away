@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes
 import os
 from pathlib import Path
+from statistics import median
 import sys
 import unittest
 from unittest.mock import patch
@@ -19,6 +20,30 @@ from native_window import foreground_window, windows_dll
 class SkyTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
+
+    def test_global_black_matches_the_cosmos_panel_on_dark_surface(self):
+        from skin_cosmos import shell
+        from skins import hud_theme
+
+        panel = QImage(379, 619, QImage.Format_RGB32)
+        panel.fill(0xff000003)
+        with QPainter(panel) as p:
+            shell(p, 379, 619, hud_theme('cosmos'), False, False, (578, 578))
+        window = QImage(1920, 1032, QImage.Format_RGB32)
+        window.fill(0xff000003)
+        with QPainter(window) as p:
+            paint_sky(p, 1920, 1032)
+
+        # 分区比较背景，避免星点和底部月面干扰，也能发现局部蓝紫色偏。
+        def tone(image, y):
+            w, h = image.width(), image.height()
+            crop = image.copy(w//4, int(y*h), w//2, h//6)
+            pixels = bytes(crop.constBits())
+            return [median(pixels[c::4]) for c in range(3)]
+
+        for y in (.20, .40, .60):
+            for actual, reference in zip(tone(window, y), tone(panel, y)):
+                self.assertLessEqual(abs(actual-reference), 2)
 
     def test_only_sparse_stars_stand_out_above_the_reading_column(self):
         image = QImage(1920, 1032, QImage.Format_RGB32)
@@ -49,7 +74,11 @@ class SkyTests(unittest.TestCase):
                     self.assertGreater(floor, 0)
                     self.assertLessEqual(max(alpha), 85 if name == 'sidebar' else 64)
                     self.assertGreater(sum(a > floor+9 for a in alpha), len(alpha)//1500)
-            self.assertGreater(image.pixelColor(width//2,height-2).alpha(),0)
+            # 底部仍有星空，不能出现连续的月面或亮边。
+            bottom = image.copy(width//4, height-8, width//2, 8)
+            alpha = bytes(bottom.constBits())[3::4]
+            self.assertGreater(min(alpha), 0)
+            self.assertLess(max(alpha), 50)
 
     def test_random_passes_are_spaced_and_stable_during_motion(self):
         sky = SkyFrame()
