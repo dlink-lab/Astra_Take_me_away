@@ -30,34 +30,42 @@ def theme_code(skin):
                                            separators=(',', ':'))
 
 
-def sample_surface(desktop, hwnd, bounds):
+def _body_points(bounds):
     # 多屏失焦时仍可采样。每个点都检查归属，跳过被其他窗口挡住的像素。
     x,y,w,h = (bounds[k] for k in ('x','y','width','height'))
-    points = [(x+int(w*u), y+int(h*v)) for u,v in
-              ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
-    return background_color(desktop.sample(points, {hwnd}, require_foreground=False))
+    return [(x+int(w*u), y+int(h*v)) for u,v in
+            ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
 
 
-def sample_regions(desktop, hwnd, bounds, layer):
-    """Check edges during restart only. Keep the ordinary seven-point sample unchanged."""
+def sample_surface(desktop, hwnd, bounds):
+    return background_color(desktop.sample(_body_points(bounds), {hwnd}, require_foreground=False))
+
+
+def native_color(desktop, hwnd, bounds, layer, points):
+    # 根据当前贴图反推原生底色，避免把星光、海浪或上次的颜色补偿计入下一轮。
     x,y,w,h = (bounds[k] for k in ('x','y','width','height'))
-    regions = {'正文': sample_surface(desktop,hwnd,bounds)}
+    colors = []
+    for px,py,color in desktop.sample(points,{hwnd},require_foreground=False,with_positions=True):
+        if layer is not None and not layer.isNull():
+            ink = layer.pixelColor((px-x)*layer.width()//w,(py-y)*layer.height()//h)
+            alpha = ink.alphaF()
+            if alpha > .5:
+                continue
+            color = hex_color([(c-a*alpha)/(1-alpha) for c,a in zip(rgb(color),ink.getRgb())])
+        colors.append(color)
+    return background_color(colors)
+
+
+def sample_regions(desktop, hwnd, bounds, layer, *, native_body=False):
+    """Reuse the same sparse positions for restart checks and sky balancing."""
+    x,y,w,h = (bounds[k] for k in ('x','y','width','height'))
+    body = (native_color(desktop,hwnd,bounds,layer,_body_points(bounds)) if native_body
+            else sample_surface(desktop,hwnd,bounds))
     left = [(x+int(w*u),y+int(h*v)) for u in (.035,.085,.135) for v in (.19,.34,.52,.72,.81)]
     top = [(x+int(w*u),y+min(26,int(h*v))) for u in (.32,.39,.47,.54,.62,.79,.84)
            for v in (.014,.032)]
-    for name, points in (('左侧',left), ('顶部',top)):
-        colors = []
-        for px,py,color in desktop.sample(points,{hwnd},require_foreground=False,with_positions=True):
-            if layer is not None and not layer.isNull():
-                # 由当前缓存图层反推底色，避免把顶部月光、海浪和云朵识别成原生色差。
-                ink = layer.pixelColor((px-x)*layer.width()//w,(py-y)*layer.height()//h)
-                alpha = ink.alphaF()
-                if alpha > .5:
-                    continue
-                color = hex_color([(c-a*alpha)/(1-alpha) for c,a in zip(rgb(color),ink.getRgb())])
-            colors.append(color)
-        regions[name] = background_color(colors)
-    return regions
+    return {'正文':body, '左侧':native_color(desktop,hwnd,bounds,layer,left),
+            '顶部':native_color(desktop,hwnd,bounds,layer,top)}
 
 
 def surface_matches(scene, color):

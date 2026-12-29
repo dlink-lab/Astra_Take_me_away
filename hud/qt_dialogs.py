@@ -1573,6 +1573,8 @@ class DialogActions:
             if self.global_view:
                 scenes.addSeparator()
                 scenes.addAction(self._scene_status()).setEnabled(False)
+                if self.global_theme == 'cosmos' and self.global_view.balance:
+                    scenes.addAction('已启用星空边缘校色').setEnabled(False)
                 scenes.addAction('全局主题配色…').triggered.connect(self._show_scene_palette)
             if (self.meter.data / BACKUP).is_file():
                 scenes.addAction('恢复原配色…').triggered.connect(lambda: self._show_scene_palette(restore=True))

@@ -942,17 +942,31 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _check_scene_background(self, native):
         # 仅在宿主可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
         hwnd = self.host['hwnd']
+        size = native.get('width'),native.get('height')
+        sky = self.global_view if self.global_theme == 'cosmos' else None
+        resized = sky and sky.sample_size not in (None,size)
+        if sky:
+            sky.sample_size = size
+        if self._scene_host != hwnd or resized:
+            if sky:
+                sky.balance = None
+            if self._surface_task is not None:
+                self._surface_task.cancel()
+            self._surface_task = None
+            self._theme_check_at = time.monotonic()+.25 if resized else 0
         if self._scene_host != hwnd:
             self._scene_host = hwnd
             self._scene_color = self._scene_style = None
             self._scene_hints.clear()
-            self._surface_task = None
-            self._theme_check_at = 0
         if self._surface_task is not None:
             if not self._surface_task.done():
                 return
             sample = self._surface_task.result()
             self._surface_task = None
+            if sky and isinstance(sample,tuple):
+                sample,balance = sample
+                if all(sample.values()):
+                    sky.set_balance(balance)
             color = sample.get('正文') if isinstance(sample,dict) else sample
             if color:
                 self._scene_color = color
@@ -981,10 +995,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         now = time.monotonic()
         if now >= self._theme_check_at:
             self._theme_check_at = now + (1.5 if self.scene_restart.checking else 8 if self._scene_ready() else 2)
-            if self.scene_restart.checking:
-                layer = None
-                if self.global_view.isVisible():
-                    layer = self.global_view.water if self.global_theme == 'ocean' else self.global_view.chart
+            if sky and all(size) and min(size) >= 100:
+                layer = sky.chart if sky.isVisible() else None
+                self._surface_task = sky.sampler.submit(global_cosmos.sample_sky, self.desktop_colors,
+                                                        hwnd, native, layer, sky.balance)
+            elif self.scene_restart.checking and not sky:
+                layer = self.global_view.water if self.global_view.isVisible() else None
                 self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd, native, layer)
             else:
                 self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
@@ -1638,6 +1654,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         elif self.global_view:
             sky = self.global_view
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
+                                       balanced_edges=bool(sky.balance),
                                        animating=sky.meteor.isVisible(), stars=sky.counts[0], style=sky.style_key,
                                        figures=sky.counts[1], chart_time=sky.chart_key[2] if sky.chart_key else None)
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。

@@ -15,7 +15,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from global_cosmos import paint_sky
+from global_cosmos import paint_sky, sample_sky
 from global_ocean import render_ocean
 from global_view import PALETTES, sample_regions, sample_surface, surface_matches, surface_style, theme_code
 from hud_model import display_options
@@ -26,6 +26,119 @@ from skins import read_preferences
 class SceneAdaptationTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
+
+    def test_sky_equalizes_native_edges_without_compounding_or_dimming_uniform_background(self):
+        # 内测机深灰底、透明材质实测值、纯黑底、收起侧栏与浅色模式。
+        for w,h,left,top,body,side,bar in (
+                (1914,1018,410,44,'#181818','#1C1C1E','#1B1C1F'),
+                (1280,720,246,34,'#000003','#11100F','#101012'),
+                (960,610,0,36,'#181818','#181818','#1C1C1E'),
+                (1120,800,0,0,'#000003','#000003','#000003'),
+                (960,610,216,36,'#FFFFFF','#EEEEEE','#EEEEEE')):
+            bounds = dict(x=-w,y=30,width=w,height=h)
+            def pixels(pts,allowed,*,require_foreground,with_positions=False):
+                colors = [(x,y,image.pixelColor(x+w,y-30).name()) for x,y in pts]
+                return colors if with_positions else [c for _,_,c in colors]
+            desktop = SimpleNamespace(sample=pixels)
+            def render(balance=None):
+                image = QImage(w,h,QImage.Format_RGB32)
+                image.fill(QColor(body))
+                with QPainter(image) as p:
+                    p.fillRect(0,0,left,h,QColor(side))
+                    p.fillRect(0,0,w,top,QColor(bar))
+                layer = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
+                layer.fill(Qt.transparent)
+                with QPainter(layer) as p:
+                    paint_sky(p,w,h,timestamp=1798563975,balance=balance)
+                with QPainter(image) as p:
+                    p.drawImage(0,0,layer)
+                return image,layer
+            with self.subTest(size=(w,h)):
+                image,layer = render()
+                native,balance = sample_sky(desktop,1,bounds,layer)
+                if body == '#FFFFFF':
+                    self.assertIsNone(balance)
+                    continue
+                if not left and not top:
+                    self.assertIsNone(balance)
+                else:
+                    self.assertIsNotNone(balance)
+                    self.assertAlmostEqual(balance[0]*w,left,delta=12)
+                    self.assertAlmostEqual(balance[1]*h,top,delta=6)
+                    # 白字在校色层下仍需保持足够亮度，左上角不能重复叠色。
+                    from global_cosmos import _balance_sky
+                    text = QImage(w,h,QImage.Format_RGB32)
+                    text.fill(Qt.white)
+                    with QPainter(text) as p:
+                        _balance_sky(p,w,h,balance)
+                    for px,py in ((2,2),(2,h//2),(w//2,2),(w//2,h//2)):
+                        self.assertGreaterEqual(min(text.pixelColor(px,py).getRgb()[:3]),219)
+                for _ in range(3):
+                    image,layer = render(balance)
+                    visible = sample_regions(desktop,1,bounds,None)
+                    for channel in ('red','green','blue'):
+                        values = [getattr(QColor(v),channel)() for v in visible.values()]
+                        self.assertLessEqual(max(values)-min(values),2,visible)
+                    _,balance = sample_sky(desktop,1,bounds,layer,balance)
+
+    def test_sky_reuses_verified_edges_and_does_not_lose_them_to_occlusion(self):
+        bounds = dict(x=0,y=0,width=1200,height=750)
+        calls = []
+        def pixels(points,allowed,*,require_foreground,with_positions):
+            calls.append(len(points))
+            if blocked and len(points)==5:
+                return []
+            return [(x,y,'#1C1C1E' if x<width or y<42 else '#181818') for x,y in points]
+        desktop = SimpleNamespace(sample=pixels)
+        width,blocked = 250,False
+        _,first = sample_sky(desktop,1,bounds,None)
+        self.assertIsNotNone(first)
+        initial = sum(calls)
+        calls.clear()
+        _,fixed = sample_sky(desktop,1,bounds,None,first)
+        self.assertEqual(fixed,first)
+        self.assertLess(sum(calls),initial)
+        blocked=True
+        self.assertEqual(sample_sky(desktop,1,bounds,None,fixed)[1],first)
+        width,blocked = 330,False
+        _,moved = sample_sky(desktop,1,bounds,None,fixed)
+        self.assertAlmostEqual(moved[0]*1200,width,delta=3)
+
+    def test_sky_ignores_occlusion_and_non_panel_colors(self):
+        bounds = dict(x=0,y=0,width=1100,height=700)
+        for edge in (None,'#FFFFFF','#AD2038','#101010'):
+            def pixels(points,allowed,*,require_foreground,with_positions):
+                return [(x,y,edge if x<240 else '#181818') for x,y in points if edge or x>=240]
+            _,balance=sample_sky(SimpleNamespace(sample=pixels),1,bounds,None)
+            self.assertIsNone(balance)
+
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_sky_balance_refreshes_static_chart_and_resets_on_resize(self):
+        with tempfile.TemporaryDirectory() as folder:
+            w = QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+            try:
+                w.set_global_view('cosmos')
+                w.host = dict(hwnd=1,x=0,y=0,width=1200,height=800)
+                sky=w.global_view
+                def pixels(points,allowed,*,require_foreground,with_positions):
+                    return [(x,y,'#1C1C1E' if x<260 or y<45 else '#181818') for x,y in points]
+                with patch.object(w.desktop_colors,'sample',side_effect=pixels),patch.object(w,'_theme_message'):
+                    w._check_scene_background(w.host)
+                    w._surface_task.result(timeout=5)
+                    w._check_scene_background(w.host)
+                    self.assertIsNotNone(sky.balance)
+                    sky.resize(1200,800)
+                    sky._sync_chart((39,116),False,False,False)
+                    sky.pending.result(timeout=5)
+                    sky._sync_chart((39,116),False,False,False)
+                    self.assertEqual(sky.chart_key[-1],sky.balance)
+                    w._check_scene_background(dict(w.host,width=880))
+                    self.assertIsNone(sky.balance)
+            finally:
+                w.close()
+                w.meter.db.close()
+                w.deleteLater()
+                self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     def test_region_samples_account_for_sky_glow_and_ocean_highlights(self):
         width,height = 960,610
@@ -252,7 +365,8 @@ class SceneAdaptationTests(unittest.TestCase):
                 w.set_global_view('cosmos')
                 w.host = dict(hwnd=1,x=0,y=0,width=1200,height=800)
                 first,second = Future(),Future()
-                with patch.object(w.log_pool,'submit',side_effect=[first,second]) as submit, \
+                first.set_running_or_notify_cancel()
+                with patch.object(w.global_view.sampler,'submit',side_effect=[first,second]) as submit, \
                         patch.object(w,'_theme_message') as hint:
                     w._check_scene_background(w.host)
                     w.host = dict(w.host,hwnd=2)

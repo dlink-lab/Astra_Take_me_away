@@ -210,6 +210,7 @@ EN = {
     "等待浅色背景": "Waiting for light background",
     "已匹配": "Matched",
     "已显示，配色有差异": "Visible, colors differ",
+    "已启用星空边缘校色": "Sky edge correction active",
     "正在检测底色": "Checking background",
     "推荐主题对比度": "Recommended theme contrast",
     "正在等 Codex 退出。请查看退出确认框，或在 Codex 中手动退出。": "Waiting for Codex to quit. Check for a confirmation or quit from Codex.",
