@@ -7,12 +7,12 @@ import os
 from random import Random
 import time
 
-from PySide6.QtCore import QEasingCurve, QPointF as P, QRectF, QRect, Qt, QTimeLine, QTimer
-from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtCore import QEasingCurve, QPointF as P, QRectF, QRect, Qt, QTimeLine
+from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
-from skin_cosmos import BIG_DIPPER_7, CASSIOPEIA_5, disk, glow, star, stroke, moon_ant, comet_head
+from skin_cosmos import BIG_DIPPER_7, CASSIOPEIA_5, disk, glow, star, stroke, moon_ant
 from skin_scene import motion_allowed, tint
 
 
@@ -49,36 +49,6 @@ def sparkle(p, pos, r, bright):
     glow(p, pos, 4.6*r, '#649ffe', bright*.24)
     star(p, pos, r, tint('#c5eaff', bright))
     disk(p, pos, max(.7, .24*r), tint('#ffffff', bright))
-
-
-def moon(p, center, r):
-    p.save()
-    p.translate(center)
-    p.rotate(-27)
-    glow(p, P(), r*2.9, '#6b9ee9', 58)
-    globe = QPainterPath()
-    globe.addEllipse(P(), r, r)
-    g = QRadialGradient(P(r*.63, -r*.6), 1.68*r)
-    for f, c, a in ((0,'#fffce0',243),(.44,'#cbdff3',232),(.8,'#658dc9',175),(1,'#264577',100)):
-        g.setColorAt(f, tint(c,a))
-    p.fillPath(globe, g)
-    p.setClipPath(globe, Qt.IntersectClip)
-    rng = Random(803)
-    for _ in range(105):
-        c = P(r*rng.uniform(-1,1), r*rng.uniform(-1,1))
-        size = r*(.014+.20*rng.random()**5)
-        p.setPen(Qt.NoPen)
-        p.setBrush(tint('#ffffff', 68))
-        p.drawEllipse(c+P(.45,.7), size, .88*size)
-        p.setBrush(tint('#364973',rng.randrange(30,84)))
-        p.drawEllipse(c, size, .9*size)
-    shade = QRadialGradient(P(-.51*r, -.15*r), 1.14*r)
-    shade.setColorAt(0, tint('#060e20',242))
-    shade.setColorAt(.86,tint('#0b1731',225))
-    shade.setColorAt(1, tint('#1f3461',0))
-    p.fillPath(globe, shade)
-    p.strokePath(globe, stroke(tint('#d4eaff',154),1.7))
-    p.restore()
 
 
 def horizon(p, w, h):
@@ -230,21 +200,6 @@ def paint_sky(p, w, h):
             p.drawLine(a,b)
         for i,dot in enumerate(dots):
             sparkle(p,dot,3.7 if i%2==0 else 2.15,180 if i%2==0 else 123)
-    if w>=880 and h>=480:
-        center = P(w-min(side*.54,99), min(h*.20,154))
-        p.save()
-        p.translate(center)
-        p.rotate(-26)
-        p.setBrush(Qt.NoBrush)
-        for r in (1.72,2.12):
-            p.setPen(stroke(tint('#b9d7ff',74 if r<2 else 39),.76))
-            p.drawEllipse(P(), r*side*.20, r*side*.12)
-        sparkle(p,P(side*.34,0),3.1,220)
-        p.restore()
-        p.save()
-        p.setOpacity(.32)
-        moon(p,center,min(side*.15,29))
-        p.restore()
     for x,y,r in ((.12,.035,3.5),(.24,.012,2.3),(.75,.048,3.4),(.823,.019,3.0),
                   (.024,.29,4),(.985,.85,4.2),(.055,.92,3.4),(.89,.965,3.8)):
         sparkle(p,P(w*x,h*y),r,183)
@@ -259,44 +214,26 @@ def paint_sky(p, w, h):
     p.restore()
 
 
-def paint_flight(p, width, phase, active):
-    p.save()
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setOpacity(min(1, phase*8, (1-phase)*8))
-    def point(u):
-        return P(u*width, 4+3*math.sin(u*math.pi))
-    head = point(phase)
-    tail = point(max(0,phase-min(.40, (180 if active else 108)/width)))
-    path = QPainterPath(tail)
-    path.quadTo((tail+head)*.5+P(0,1),head)
-    ink = '#66f4dd' if active else '#a0caff'
-    for size,alpha in ((10,28),(4,82),(1.4,240)):
-        beam = QLinearGradient(tail,head)
-        beam.setColorAt(0,tint(ink,0))
-        beam.setColorAt(.76,tint(ink,alpha*.55))
-        beam.setColorAt(1,tint('#f0ffff',alpha))
-        p.strokePath(path,QPen(beam,size,Qt.SolidLine,Qt.RoundCap))
-    comet_head(p,head,ink,P(1,0))
-    p.restore()
-
-
-def paint_meteor(p, w, h, phase):
+def paint_meteor(p, w, h, phase, size, brightness, rightward):
     # 流星逐渐拉长，末段收尾淡出。亮度集中在细芯，避免留下整条白线。
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
-    p.setOpacity(min(1., phase*6, (1-phase)*3.5))
-    start, end = P(w-12,12), P(12,h-12)
+    p.setOpacity(brightness * min(1., phase*6, (1-phase)*3.5))
+    if rightward:
+        p.translate(w, 0)
+        p.scale(-1, 1)
+    start, end = P(w-16,16), P(16,h-16)
     head = start + (end-start)*phase
     tail = start + (end-start)*max(0., phase-.55)
     beam = QLinearGradient(tail,head)
     beam.setColorAt(0,tint('#476df4',0))
     beam.setColorAt(.65,tint('#88bfff',60))
     beam.setColorAt(1,tint('#e3f8ff',162))
-    p.setPen(QPen(beam,1.1))
+    p.setPen(QPen(beam,1.1*size))
     p.drawLine(tail,head)
-    glow(p, head, 11, '#719fff', 56)
-    star(p, head, 3.6, tint('#d9f4ff',168))
-    disk(p, head, 1.2, tint('#ffffff',190))
+    glow(p, head, 11*size, '#719fff', 56)
+    star(p, head, 3.6*size, tint('#d9f4ff',168))
+    disk(p, head, 1.2*size, tint('#ffffff',190))
     p.restore()
 
 
@@ -318,55 +255,6 @@ class _Decoration(QWidget):
             above_host(int(self.winId()), host)
 
 
-class _Flight(_Decoration):
-    """Animate a narrow strip alone, without repainting the entire client area."""
-    def __init__(self):
-        super().__init__()
-        self.phase = 0.
-        self.active = False
-        self.speed = 0.
-        self.timer = QTimer(self)
-        self.timer.setInterval(40)
-        self.timer.timeout.connect(self.advance)
-        self.next_at = 0.
-        self.last = 0.
-
-    def stop(self):
-        self.timer.stop()
-        self.hide()
-
-    def advance(self):
-        now = time.monotonic()
-        velocity = min(460, 115 + self.speed*2.8) if self.active else 415
-        self.phase += min(.12, now-self.last) * velocity / max(1,self.width())
-        self.last = now
-        if self.phase >= 1:
-            self.stop()
-            self.next_at = now + (.4 if self.active else 23)
-        else:
-            self.update()
-
-    def sync(self, frame, active, speed):
-        now = time.monotonic()
-        self.speed = speed
-        if active and not self.active:
-            self.next_at = now
-        self.active = active
-        if not self.timer.isActive():
-            if now < self.next_at:
-                return
-            self.last = now
-            self.phase = 0.
-            self.timer.start()
-        rect = frame.geometry()
-        self.follow(QRect(rect.x()+rect.width()//5, rect.y()+2, rect.width()*3//5, 22),
-                    int(frame.winId()))
-
-    def paintEvent(self, event):
-        with QPainter(self) as p:
-            paint_flight(p,self.width(),self.phase,self.active)
-
-
 class _Meteor(_Decoration):
     """Short diagonal pass, scheduled by the existing host sync while idle."""
     def __init__(self):
@@ -375,64 +263,70 @@ class _Meteor(_Decoration):
         self.timeline.setEasingCurve(QEasingCurve.Linear)
         self.timeline.valueChanged.connect(lambda _: self.update())
         self.timeline.finished.connect(self.hide)
-        self.next_at = time.monotonic() + 1.5
-        self.lane = 0
+        self.rng = Random()
+        self.next_at = time.monotonic() + self.rng.uniform(4, 10)
 
     def stop(self):
         self.timeline.stop()
         self.hide()
 
+    def _start_pass(self, now):
+        # 只在生成时取样。窗口移动、缩放及生成状态变化均不重抽轨迹。
+        rng = self.rng
+        self.x, self.y = rng.random(), rng.random()
+        self.rightward = rng.choice((True, False))
+        self.span = rng.randint(174, 358)
+        self.slope = rng.uniform(.22, .69)
+        self.scale_factor = rng.uniform(.72, 1.35)
+        self.brightness = rng.uniform(.52, 1.)
+        if self.y > .75:
+            self.brightness *= .65
+        self.next_at = now + rng.uniform(22, 48)
+        self.timeline.setDuration(rng.randint(650, 1450))
+        self.timeline.start()
+
     def sync(self, frame):
-        # 从上方或两侧划过，避开输入区。两次划过之间没有流星动画计时器。
-        lanes = ((.74,.08), (.96,.32), (.26,.11), (.89,.05))
         now = time.monotonic()
         if not self.isVisible():
             if now < self.next_at:
                 return
-            self.next_at = now + 15
-            self.lane = (self.lane+1) % len(lanes)
-            self.timeline.start()
+            self._start_pass(now)
+        # 只更新轨迹覆盖的小矩形；在窗口内按比例定位，给标题和底边留白。
         rect = frame.geometry()
-        x, y = lanes[self.lane]
-        w = min(316, round(rect.width()*.28))
-        h = min(round(w*.47), rect.height()//4)
-        area = QRect(rect.x()+round((rect.width()-w)*x), rect.y()+round(rect.height()*y), w, h)
-        below = frame.flight if frame.flight.isVisible() else frame
-        self.follow(area, int(below.winId()))
+        w = min(self.span, rect.width()//2)
+        h = min(32 + round((w-32)*self.slope), rect.height()//3)
+        x = round((rect.width()-w)*self.x)
+        y = 36 + round((rect.height()-h-56)*self.y)
+        self.follow(QRect(rect.x()+x, rect.y()+y, w, h), int(frame.winId()))
 
     def paintEvent(self, event):
         with QPainter(self) as p:
-            paint_meteor(p,self.width(),self.height(),self.timeline.currentValue())
+            paint_meteor(p, self.width(), self.height(), self.timeline.currentValue(),
+                         self.scale_factor, self.brightness, self.rightward)
 
 
 class SkyFrame(_Decoration):
     def __init__(self):
         super().__init__()
-        self.flight = _Flight()
         self.meteor = _Meteor()
 
     def suspend(self):
-        self.flight.stop()
         self.meteor.stop()
         self.hide()
 
     def dispose(self):
         self.suspend()
-        self.flight.deleteLater()
         self.meteor.deleteLater()
         self.deleteLater()
 
-    def sync(self, bounds, host, turn, motion):
+    def sync(self, bounds, host, motion):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
         self.follow(bounds, host)
         if motion and motion_allowed():
-            generating = bool(turn.get('active') and not turn.get('first_wait') and not turn.get('tool_active'))
-            self.flight.sync(self, generating, max(0, turn.get('speed_numeric') or 0))
             self.meteor.sync(self)
         else:
-            self.flight.stop()
             self.meteor.stop()
 
     def paintEvent(self, event):

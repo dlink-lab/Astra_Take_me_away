@@ -25,7 +25,7 @@ class SkyTests(unittest.TestCase):
         image.fill(0xff181818)
         with QPainter(image) as p:
             paint_sky(p, image.width(), image.height())
-        # 在标题和正文之间检查合成后的亮星，避开月球、星座和顶部彗星。
+        # 在标题和正文之间检查合成后的亮星，避开边缘装饰。
         sky = image.copy(570, 65, 774, 110)
         green = bytes(sky.constBits())[1::4]
         bright = sum(value > 120 for value in green)
@@ -51,6 +51,26 @@ class SkyTests(unittest.TestCase):
                     self.assertGreater(sum(a > floor+9 for a in alpha), len(alpha)//1500)
             self.assertGreater(image.pixelColor(width//2,height-2).alpha(),0)
 
+    def test_random_passes_are_spaced_and_stable_during_motion(self):
+        sky = SkyFrame()
+        meteor = sky.meteor
+        meteor.rng.seed(79)
+        passes = []
+        try:
+            for now in range(0, 1800, 60):
+                meteor._start_pass(now)
+                delay = meteor.next_at-now
+                self.assertTrue(22 <= delay <= 48)
+                passes.append((meteor.x, meteor.y, meteor.rightward, meteor.span, meteor.slope,
+                               meteor.scale_factor, meteor.brightness, meteor.timeline.duration(), delay))
+                meteor.stop()
+            for values in zip(*passes):
+                self.assertGreater(len(set(values)), 1)
+            self.assertEqual({int(y*3) for _,y,*_ in passes}, {0,1,2})
+        finally:
+            sky.dispose()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     @unittest.skipUnless(os.name == 'nt','Windows client area')
     def test_native_input_visibility_reposition_and_restore(self):
         from hud_qt import _qt_host_frame
@@ -70,6 +90,9 @@ class SkyTests(unittest.TestCase):
             user.WindowFromPoint.argtypes = [wintypes.POINT]
             user.WindowFromPoint.restype = wintypes.HWND
             with patch('global_cosmos.motion_allowed',return_value=True):
+                meteor = sky.meteor
+                meteor.rng.seed(17)
+                meteor.next_at = 0
                 for width, height in ((740,476), (612,391)):
                     host.resize(width,height)
                     host.move(host.x()+10, host.y()+10)
@@ -77,14 +100,18 @@ class SkyTests(unittest.TestCase):
                     native = client_frame(owner)
                     local = _qt_host_frame(native, self.app.screens())
                     area = QRect(local['x'],local['y'],local['width'],local['height'])
-                    sky.sync(area, hwnd, dict(active=True,speed_numeric=37), True)
+                    sky.sync(area, hwnd, True)
+                    path = meteor.geometry()
+                    sky.sync(area, hwnd, True)
+                    self.assertEqual(path, meteor.geometry())
                     self.app.processEvents()
                     self.assertEqual(sky.geometry(), area)
-                    self.assertTrue(sky.flight.timer.isActive())
+                    self.assertTrue(meteor.isVisible())
+                    self.assertTrue(area.contains(meteor.geometry()))
                     self.assertEqual(previous, foreground_window())
                     self.assertEqual(user.GetWindow(hwnd, 3), int(sky.winId()))
-                    self.assertEqual(user.GetWindow(int(sky.winId()), 3), int(sky.flight.winId()))
-                    for window in (sky,sky.flight):
+                    self.assertEqual(user.GetWindow(int(sky.winId()), 3), int(meteor.winId()))
+                    for window in (sky,meteor):
                         handle = int(window.winId())
                         flags = user.GetWindowLongPtrW(handle,-20)
                         self.assertEqual(flags & 0x08080020, 0x08080020)
@@ -93,25 +120,14 @@ class SkyTests(unittest.TestCase):
                                 (native['width']//2,native['height']//2),
                                 (native['width']//2,native['height']*4//5)):
                         self.assertEqual(user.WindowFromPoint(wintypes.POINT(native['x']+x,native['y']+y)),hwnd)
-                sky.meteor.next_at = 0
-                sky.sync(area, hwnd, {}, True)
-                self.app.processEvents()
-                meteor = sky.meteor
-                self.assertTrue(meteor.isVisible())
-                self.assertTrue(area.contains(meteor.geometry()))
-                self.assertLess(meteor.geometry().bottom(), area.top()+area.height()*.70)
-                self.assertEqual(previous, foreground_window())
-                meteor.timeline.setCurrentTime(525)
+                meteor.timeline.setCurrentTime(meteor.timeline.duration()//2)
                 frame = meteor.grab().toImage().convertToFormat(QImage.Format_ARGB32)
-                self.assertGreater(max(bytes(frame.constBits())[3::4]), 100)
-                sky.sync(area, hwnd, {}, False)
+                self.assertGreater(max(bytes(frame.constBits())[3::4]), 50)
+                sky.sync(area, hwnd, False)
                 self.assertFalse(meteor.isVisible())
                 self.assertEqual(meteor.timeline.state(), meteor.timeline.State.NotRunning)
-                sky.sync(area, hwnd, {}, True)
+                sky.sync(area, hwnd, True)
                 self.assertFalse(meteor.isVisible())
-                sky.sync(area, hwnd, {}, False)
-                self.assertFalse(sky.flight.isVisible())
-                self.assertFalse(sky.flight.timer.isActive())
                 host.showMinimized()
                 self.app.processEvents()
                 self.assertIsNone(client_frame(owner))
