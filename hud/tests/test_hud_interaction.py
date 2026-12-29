@@ -3339,7 +3339,7 @@ class HUDInteractionTests(unittest.TestCase):
         run_menu('显示设置…')
         self.assertEqual(menus[0], menus[1])
         self.assertEqual(menus[0], [
-            '模型指纹…', 'Dot 对话指纹…', '额度守护…', '',
+            '模型指纹…', 'Dot 对话指纹…', 'Dot 自动核对', '额度守护…', '',
             '显示设置…', '外观主题', '视图', '',
             '切换或跟随对话…', '刷新对话与额度', '',
             '设置与更新 · v' + release.VERSION, '关于本插件', '加入内测', '', '退出 Astra'])
@@ -3354,6 +3354,11 @@ class HUDInteractionTests(unittest.TestCase):
             w.show_dot_panel()
             launch.assert_not_called()
             self.assertIn('Astra Dot', w._toast_text)
+        self.assertTrue(w.dot_monitor.enabled)
+        run_menu('Dot 自动核对')
+        self.assertFalse(w.dot_monitor.enabled)
+        run_menu('Dot 自动核对', gear=True)
+        self.assertTrue(w.dot_monitor.enabled)
         toggle = w.display_dialog.pin_toggle
         self.assertFalse(toggle.isChecked())
         QTest.mouseClick(toggle, Qt.LeftButton)
@@ -3574,7 +3579,7 @@ class HUDInteractionTests(unittest.TestCase):
                 menu = w._build_context_menu()
                 try:
                     actions = [a for a in menu.actions() if not a.isSeparator()]
-                    self.assertEqual(len(actions), 12)
+                    self.assertEqual(len(actions), 13)
                     self.assertEqual(actions[0].text(), w.ui('模型指纹…'))
                     self.assertEqual(actions[1].text(), w.ui('Dot 对话指纹…'))
                     theme = w._active_theme()

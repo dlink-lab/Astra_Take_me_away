@@ -130,23 +130,33 @@ namespace AstraDot
                 if (blocked) throw new System.Runtime.InteropServices.COMException("clipboard busy");
                 copied=s;
             });
+            test.Schedule="每日首轮 + 新对话 + 10%";
+            test.Check=Json.Parse("{\"enabled\":true,\"log\":\"设置相符\",\"actual\":\"gpt-6.3-astra\",\"provider\":\"openai\","+
+                "\"summary\":\"同型号 · 不同档\",\"prior\":\"gpt-6.3-astra\",\"prior_effort\":\"medium\",\"prior_at\":1798563746,\"prior_verdict\":\"一致\","+
+                "\"count\":3,\"direct\":{\"winner\":\"gpt-6.3-astra\",\"confidence\":0.972,\"status\":\"match\",\"at\":1798563902}}");
             p.Window.ShowActivated=false;
             p.Window.Show();
             test.Palette=Json.Parse("{\"bg\":\"#e3f2f9\",\"surface\":\"#f2fafd\",\"tile\":\"#d4ebf5\",\"fg\":\"#0d2a3f\","+
                 "\"muted\":\"#294e66\",\"accent\":\"#065c8c\",\"warn\":\"#754500\",\"track\":\"#cfe6f0\"}");
             p.Tick();
             Snapshot(p,"DotPanel");
+            Require(p.Element<TextBlock>("Summary").Text=="同型号 · 不同档" &&
+                    p.Element<TextBlock>("Direct").Text.Contains("3/3") &&
+                    p.Element<TextBlock>("Independent").Text.Contains("medium"),"separate direct and CLI results");
             Require(p.Element<Button>("Copy").Background.ToString()=="#FF065C8C","ocean button");
             Click(p,"Copy");
             Until(()=>p.Element<Button>("Copy").IsEnabled);
             var question=p.Element<TextBox>("Question");
             Require(question!=null && question.IsVisible && question.Text.Contains("355"),"clipboard fallback");
             var first=question.Text;
+            test.Check=Json.Parse("{\"enabled\":true,\"log\":\"设置相符\",\"actual\":\"gpt-6.3-astra\",\"provider\":\"openai\","+
+                "\"summary\":\"样本不足\",\"count\":1,\"direct\":{\"winner\":\"gpt-6.2-sol\",\"status\":\"partial\",\"at\":1798563902}}");
             test.Palette=Json.Parse("{\"bg\":\"#000001\",\"surface\":\"#010108\",\"tile\":\"#0b1326\",\"fg\":\"#d1e1f9\","+
                 "\"muted\":\"#a2bce1\",\"accent\":\"#85a7dc\",\"warn\":\"#cca76d\",\"track\":\"#151f32\"}");
             p.Tick();
-            Until(()=>p.Element<Button>("Reset").IsEnabled);
+            Until(()=>p.Element<Button>("Reset").IsEnabled && p.Element<TextBlock>("Direct").Text.Contains("1/3"));
             Snapshot(p,"DotCosmos");
+            Require(!p.Element<TextBlock>("Direct").Text.Contains("%"),"no partial probability");
             Require(p.Element<Button>("Copy").Background.ToString()=="#FF85A7DC" && question.Text==first,"theme change kept question");
             blocked=false;
             for (int i=1;i<=3;i++)

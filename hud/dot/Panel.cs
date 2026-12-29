@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Astra Dot 对话指纹")]
 [assembly: AssemblyProduct("Astra Dot")]
-[assembly: AssemblyVersion("0.1.2.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
 
 namespace AstraDot
 {
@@ -106,6 +106,43 @@ namespace AstraDot
             return live!=null && (locked==null || (locked.Id==live.Id && locked.Pid==live.Pid));
         }
 
+        static string When(object timestamp)
+        {
+            if (timestamp==null) return "";
+            return DateTimeOffset.FromUnixTimeSeconds((long)Convert.ToDouble(timestamp)).ToLocalTime().ToString("MM-dd HH:mm");
+        }
+
+        void DrawComparison(Target target)
+        {
+            var check=target==null ? null : target.Check;
+            bool enabled=true.Equals(check.Field("enabled"));
+            string summary=check.Text("summary") ?? (check==null ? "等待自动核对" : enabled ? "等待日志" : "自动核对已关");
+            Text("Summary",summary);
+            Element<TextBlock>("Summary").SetResourceReference(TextBlock.ForegroundProperty,
+                summary.Contains("差异") || summary.Contains("变化") || summary.Contains("待核对") ? "warn" : "accent");
+            Text("Log",String.IsNullOrEmpty(check.Text("actual")) ? "等待本轮请求记录" :
+                check.Text("actual")+"  ·  "+check.Text("log")+"  ·  "+check.Text("provider"));
+            string previous=target==null ? "—" : target.Independent;
+            if (!String.IsNullOrEmpty(check.Text("prior")))
+                previous=check.Text("prior")+"  ·  "+check.Text("prior_effort")+"  ·  "+When(check.Field("prior_at"))+
+                         (String.IsNullOrEmpty(check.Text("prior_verdict")) ? "" : "  ·  "+check.Text("prior_verdict"));
+            Text("Independent",previous);
+            var direct=check.Child("direct");
+            string result=enabled ? "暂无可核对的专用取样回复" : "—";
+            if (direct!=null && direct.Text("status")!=null)
+            {
+                string status=direct.Text("status");
+                result=direct.Text("winner") ?? (status=="pending" ? "本地计分中" : status=="error" ? "计分失败" : "无法判定");
+                if (3.Equals(check.Field("count")) && direct.Field("confidence")!=null &&
+                    (status=="match" || status=="mismatch"))
+                    result+="  "+(100*Convert.ToDouble(direct.Field("confidence"))).ToString("0.00")+"%";
+                result+="  ·  "+check.Field("count")+"/3 组  ·  "+When(direct.Field("at"));
+                if (!String.IsNullOrEmpty(direct.Text("reason"))) result+="\n"+direct.Text("reason");
+            }
+            Text("Direct",result);
+            Text("Mode",target==null ? "" : "独立抽检："+(target.Schedule ?? "未知")+"    ·    浮窗右键可切换自动核对");
+        }
+
         void Draw(string issue=null)
         {
             var shown=locked ?? live;
@@ -113,15 +150,15 @@ namespace AstraDot
             Text("Connection",shown==null ? "等待连接" : locked==null ? "跟随 Astra" : "已锁定会话");
             Text("Location",shown==null ? "等待本地会话" : title+"  ·  "+shown.ShortId+"   /   浮窗记录");
             Text("Model",shown==null ? "—" : (shown.Model ?? "等待模型记录")+"    "+shown.Effort);
-            Text("Independent",shown==null ? "—" : shown.Independent);
+            DrawComparison(SameTarget() ? shown : null);
             Text("Count",count+" / 3 组");
             for (int i=1;i<=3;i++)
                 Element<Border>("Step"+i).SetResourceReference(Border.BackgroundProperty,i<=count ? "accent" : "track");
             Text("Details",count==0 ? "仅收集复制题目后、同一对话中的纯数字回复" :
                 batch.Samples[0].Model+"  ·  "+batch.Samples[0].Effort+"  ·  "+batch.Samples[0].Provider+
                 "    已用数字 "+String.Join(" / ",batch.Samples.Select(s=>s.Count.ToString())));
-            Text("Results",results ?? "还没有本批排名");
-            string note=feedback ?? "先切到要测的 Dot 对话，核对上方模型，复制第一题后锁定会话。";
+            Text("Results",results ?? "尚未开始手动取样");
+            string note=feedback ?? "如需新样本，确认会话后复制题目，单独发到这段聊天。";
             var question=Element<TextBox>("Question");
             question.Visibility=pending==null ? Visibility.Collapsed : Visibility.Visible;
             if (question.Text!=(pending==null ? "" : pending.Question))
@@ -217,6 +254,8 @@ namespace AstraDot
             }
             if (SameTarget() && locked!=null) locked=live;
             if (pending==null || !SameTarget()) { Draw(); return; }
+            // 刷新实时核对行无需等待本批手动取样的异步读盘。
+            DrawComparison(live);
             polling=true;
             try
             {

@@ -1356,6 +1356,15 @@ class DialogActions:
         except OSError:
             self._show_toast('Dot 面板启动失败，请检查安装路径和权限。', seconds=4)
 
+    def toggle_dot_monitor(self, enabled):
+        try:
+            self.dot_monitor.configure(enabled)
+        except OSError:
+            self._show_toast('无法保存自动核对设置', seconds=4)
+            return
+        self._idle_frame = None
+        self.draw()
+
     def show_quota_guard(self):
         self._tooltip.hide()
         if self.guard_dialog is None:
@@ -1585,6 +1594,10 @@ class DialogActions:
 
         add('probe', '模型指纹…', lambda: self.show_model_watch(probe=True))
         add('dot', 'Dot 对话指纹…', self.show_dot_panel)
+        check = add('dot', 'Dot 自动核对', self.toggle_dot_monitor)
+        check.setCheckable(True)
+        check.setChecked(self.dot_monitor.enabled)
+        check.setEnabled(not self._demo_mode)
         add('guard', '额度守护…', self.show_quota_guard)
         menu.addSeparator()
         add('settings', '显示设置…', self.show_display_options)

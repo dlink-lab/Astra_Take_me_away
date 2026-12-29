@@ -40,7 +40,7 @@ Section
   WriteUninstaller "$INSTDIR\UninstallDot.exe"
   WriteRegStr HKCU "${REG}" "DisplayName" "Astra Dot 对话指纹（本地预览）"
   WriteRegStr HKCU "${REG}" "DisplayIcon" "$INSTDIR\AstraDot.exe"
-  WriteRegStr HKCU "${REG}" "DisplayVersion" "0.1.2"
+  WriteRegStr HKCU "${REG}" "DisplayVersion" "0.2.0"
   WriteRegStr HKCU "${REG}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REG}" "UninstallString" '"$INSTDIR\UninstallDot.exe"'
   CreateShortcut "$SMPROGRAMS\Astra Dot 对话指纹.lnk" "$INSTDIR\AstraDot.exe"

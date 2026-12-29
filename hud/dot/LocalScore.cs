@@ -13,7 +13,8 @@ namespace AstraDot
     sealed class Target
     {
         public string Id, Exe, Data, Model, Effort, Independent;
-        public Row Palette;
+        public Row Palette, Check;
+        public string Schedule;
         public int Pid;
         public string ShortId { get { return Id.Substring(Id.Length-8); } }
 
@@ -59,6 +60,7 @@ namespace AstraDot
                 independent=at.ToString("MM-dd HH:mm")+"  ·  "+fp.Text("target")+"  ·  "+fp.Text("verdict");
             }
             return new Target { Id=id, Pid=pid, Exe=exe, Data=data, Palette=status.Child("dot_palette"),
+                                Check=status.Child("dot_check"), Schedule=status.Child("auto_probe").Text("mode"),
                                 Model=watch.Text("models") ?? watch.Text("settings"),
                                 Effort=watch.Text("effort"), Independent=independent };
         }

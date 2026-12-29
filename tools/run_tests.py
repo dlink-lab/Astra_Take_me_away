@@ -11,7 +11,7 @@ TESTS = ROOT/'hud'/'tests'
 # Some Qt modules exercise multiple features. A union still loads each file once.
 GROUPS = {
     'ui': 'astra_panel composer global_cosmos global_ocean global_view scene_restart hud_interaction hud_model placement sizing skins transparent window_controls',
-    'fingerprint': 'astra_panel astra_watch auto_probe dubias_local',
+    'fingerprint': 'astra_panel astra_watch auto_probe dubias_local dot_monitor',
     'telemetry': 'accounts algorithm catalog context_mix costs live meter round_history telemetry turn_stats',
     'runtime': 'capture_recovery lifecycle read_recovery routing widget_state',
     'update': 'updates astra_panel',
