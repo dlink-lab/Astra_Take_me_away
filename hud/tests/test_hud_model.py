@@ -376,10 +376,10 @@ class HUDModelTests(unittest.TestCase):
             self.assertEqual((layout.speed, layout.trend), (double.speed, double.trend))
             self.assertGreaterEqual(layout.cost_title.top, layout.quotas.bottom)
         self.assertLess(hidden.height, empty.height)
-        self.assertEqual(hud_dimensions('compact', 0, False), hud_dimensions('compact', 2, False))
 
     def test_view_mode_cycle_and_dimensions(self):
-        self.assertEqual(cycle_view_mode('auto'), 'compact')
+        self.assertEqual(cycle_view_mode('auto'), 'floating')
+        self.assertEqual(cycle_view_mode('floating'), 'expanded')
         self.assertEqual(cycle_view_mode('compact'), 'expanded')
         self.assertEqual(cycle_view_mode('expanded'), 'auto')
         self.assertEqual(hud_dimensions('pill', 2, False), (264, 42))
@@ -522,7 +522,7 @@ class QtHUDSmokeTests(unittest.TestCase):
 
                 for skin in ('obsidian', 'frosted', 'transparent', 'cream', 'forest'):
                     w.set_skin(skin)
-                    for mode in ('auto', 'compact', 'expanded'):
+                    for mode in ('auto', 'floating', 'expanded'):
                         w.set_view_mode(mode)
                         w._morph_anim.stop()
                         w._sync_size_immediate()

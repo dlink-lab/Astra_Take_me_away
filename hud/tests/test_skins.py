@@ -33,7 +33,7 @@ class SkinTests(unittest.TestCase):
             write_preferences(p, 'forest', True, False, pin=True, view_mode='compact', hover_opens_panel=True)
             self.assertEqual(
                 read_preferences(p),
-                dict(skin='forest', minimal=True, compact=False, pin=True, position=None, scale=1.0, view_mode='compact', hover_opens_panel=True),
+                dict(skin='forest', minimal=False, compact=False, pin=True, position=None, scale=1.0, view_mode='expanded', hover_opens_panel=True),
             )
             p.write_text(json.dumps(dict(skin='execute', minimal='false', compact=1, view_mode='bogus', token='ignored')))
             self.assertEqual(
@@ -74,8 +74,8 @@ class SkinTests(unittest.TestCase):
             prefs = read_preferences(path)
             self.assertEqual((prefs['view_mode'], prefs['skin']), ('expanded','ocean'))
             self.assertFalse(prefs['minimal'] or prefs['compact'] or prefs['pin'])
-            for mode in ('auto','compact','expanded','floating'):
-                write_preferences(path, 'transparent', mode in ('auto','floating'), mode=='compact', view_mode=mode)
+            for mode in ('auto','expanded','floating'):
+                write_preferences(path, 'transparent', mode in ('auto','floating'), False, view_mode=mode)
                 saved = read_preferences(path)
                 self.assertEqual((saved['view_mode'], saved['skin']), (mode, 'transparent'))
             path.write_text('{"minimal":true}')
@@ -406,7 +406,14 @@ class SkinTests(unittest.TestCase):
             self.assertFalse(read_preferences(p)['pin'])
             self.assertEqual(read_preferences(p)['view_mode'], 'expanded')
             p.write_text('{"skin":"cream","minimal":false,"compact":true}')
-            self.assertEqual(read_preferences(p)['view_mode'], 'compact')
+            self.assertEqual(read_preferences(p)['view_mode'], 'expanded')
+            p.write_text(json.dumps(dict(view_mode='compact', minimal=True, compact=True,
+                                         display=dict(full=['trend'], limit=3))))
+            old = read_preferences(p)
+            self.assertEqual(old['view_mode'], 'expanded')
+            self.assertFalse(old['minimal'] or old['compact'])
+            self.assertEqual(old['display']['full'], ['trend'])
+            self.assertEqual(old['display']['limit'], 3)
             p.write_text('{"scale":true}')
             self.assertEqual(read_preferences(p)['scale'], 1.0)
 
@@ -550,7 +557,7 @@ class QtViewModeStateTests(unittest.TestCase):
                 w.rate = 42.2
                 w.display_options['wait_style'] = 'timer'
                 w.display_options['rate_mode'] = 'total'
-                for mode in ('compact', 'floating', 'auto', 'expanded'):
+                for mode in ('floating', 'auto', 'expanded'):
                     w.set_view_mode(mode)
                     self.assertEqual(w.view_mode, mode)
                     self.assertEqual(w.thread, 'retained-chat')

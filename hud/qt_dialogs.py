@@ -674,23 +674,21 @@ class DisplayDialog(_ScrollableSettings):
                 row.addWidget(button, 1)
             body.addLayout(row)
 
-        self.hover_toggle = Switch(hud, '悬停打开详情面板', hud.set_hover_opens_panel)
+        hover_title = '悬停展开面板和显示提示'
+        self.hover_toggle = Switch(hud, hover_title, hud.set_hover_opens_panel)
         self.hover_toggle.setEnabled(not hud._demo_mode)
-        body.addLayout(setting_row('悬停打开详情面板', self.hover_toggle))
+        body.addLayout(setting_row(hover_title, self.hover_toggle))
         self.limit = QPushButton()
         self.limit.setObjectName('limit')
         self.limit.setAutoDefault(False)
         self.limit.clicked.connect(self.unlimit)
-        heading('完整面板', '拖动上下边缘，按上面的顺序优先保留已选模块。').addWidget(self.limit)
+        heading('大 UI', '拖动上下边缘可收放模块。勾选项超过上限时自动取消限制。').addWidget(self.limit)
         keys = list(DISPLAY_GROUPS['full'])
         choices('full', keys[:3])
         choices('full', keys[3:])
         body.addSpacing(4)
-        heading('输入栏与胶囊', '输入栏统计条和独立悬浮胶囊共用。')
+        heading('小 UI 与悬浮胶囊', '小 UI 显示在输入栏，与悬浮胶囊共用这些选项。')
         choices('mini', DISPLAY_GROUPS['mini'])
-        body.addSpacing(4)
-        heading('精简速率卡')
-        choices('card', DISPLAY_GROUPS['card'])
         body.addSpacing(6)
         body = sections[2]
         heading('上下文压缩提醒', '按本机记录计数，仅提醒')
@@ -1018,6 +1016,9 @@ class DisplayDialog(_ScrollableSettings):
         hidden = self.hud.display_options[group]
         if checked:
             hidden.remove(key)
+            limit = self.hud.display_options['limit']
+            if group == 'full' and 0 < limit < len(DISPLAY_GROUPS['full']) - len(hidden):
+                self.hud.display_options['limit'] = 0
         else:
             hidden.append(key)
         self.apply()
@@ -1167,6 +1168,7 @@ class DialogActions:
         self.guard_dialog.present()
 
     def show_display_options(self):
+        self._tooltip.hide()
         if self.display_dialog is None:
             self.display_dialog = DisplayDialog(self)
         self.display_dialog.present()

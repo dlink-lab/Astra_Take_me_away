@@ -16,10 +16,9 @@ from round_history import RoundCell, effort_name, request_layout, round_layout, 
 
 
 VIEW_MODES = {
-    'auto': '输入栏统计条',
-    'floating': '独立悬浮胶囊',
-    'compact': '常驻精简速率卡',
-    'expanded': '常驻完整面板',
+    'auto': '小 UI',
+    'floating': '悬浮胶囊',
+    'expanded': '大 UI',
 }
 
 HUD_NAME = 'Astra-Take-me-away'
@@ -1007,8 +1006,6 @@ def hud_dimensions(display_state, quota_count, has_feedback, has_sparkline=False
     """Logical (unscaled) width and height for each HUD presentation state."""
     if display_state == 'pill':
         return (264, 42)
-    if display_state == 'compact':
-        return (298, 118 + (38 if has_feedback else 0))
     return (DETAIL_WIDTH, detail_layout(quota_count, has_feedback, has_sparkline).height)
 
 
@@ -1038,19 +1035,20 @@ def anchored_morph_position(x, y, old_w, old_h, new_w, new_h, bounds=None):
 
 
 def normalize_view_mode(value, minimal=False, compact=False):
-    if value in VIEW_MODES:
+    if isinstance(value, str) and value in VIEW_MODES:
         return value
+    # 旧精简卡改用大 UI，保留已有的完整面板模块选择。
+    if value == 'compact' or compact:
+        return 'expanded'
     if minimal:
         return 'auto'
-    if compact:
-        return 'compact'
     return 'expanded'
 
 
 def cycle_view_mode(current):
-    order = ('auto', 'compact', 'expanded')
-    if current == 'floating':
-        return 'compact'
+    order = tuple(VIEW_MODES)
+    if current == 'compact':
+        return 'expanded'
     try:
         return order[(order.index(current) + 1) % len(order)]
     except ValueError:

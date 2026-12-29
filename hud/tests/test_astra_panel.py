@@ -1207,7 +1207,7 @@ class PanelTests(unittest.TestCase):
         w.host = dict(hwnd=1, x=0, y=0, width=1100, height=850, work=[0,0,1100,850],
                       composer_slot=(200,740,640,768))
         w.show_overlay()
-        for mode in ('expanded', 'auto', 'floating', 'compact'):
+        for mode in ('expanded', 'auto', 'floating'):
             w.set_view_mode(mode)
             w._morph_anim.setCurrentTime(w._morph_anim.duration())
             self.app.processEvents()
@@ -1226,7 +1226,8 @@ class PanelTests(unittest.TestCase):
         manifest = SignedChannel(self).manifest()
         with patch.object(w.desktop_colors, 'foreground', return_value=1), \
                 patch('updates.download') as download, patch('updates.urlopen', side_effect=lambda *a, **kw: BytesIO(manifest)) as check:
-            for mode, gap in [('expanded',0), ('compact',0), ('floating',0), ('auto',440), ('auto',155)]:
+            cases = [('expanded', 0), ('floating', 0), ('auto', 440), ('auto', 155)]
+            for mode, gap in cases:
                 with self.subTest(mode=mode, gap=gap):
                     w.host = dict(hwnd=1, x=0,y=0,width=1100,height=850,work=[0,0,1100,850],
                                   composer_slot=(200,740,200+gap,768) if gap else None)
@@ -1261,7 +1262,7 @@ class PanelTests(unittest.TestCase):
                     QTest.qWait(30)
                     self.assertNotIn('update-notice', [k for _,k,_ in w._hit_regions])
             download.assert_not_called()
-            self.assertEqual(check.call_count, 5)
+            self.assertEqual(check.call_count, len(cases))
 
     def test_version_opens_settings_and_checks_again_after_minimize(self):
         with patch('updates.check', return_value=None) as check:

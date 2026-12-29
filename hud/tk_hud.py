@@ -200,7 +200,6 @@ class Widget(RuntimeEngine):
             'theme': self.cycle_skin,
             'mode': lambda: self.set_minimal(not self.minimal),
             'pin': self.toggle_pin,
-            'fold': self.toggle,
             'chat': self.choose,
             'retry': self.retry_read,
         }
@@ -349,7 +348,7 @@ class Widget(RuntimeEngine):
                 minimal = self.minimal and not self.panel_open
                 hero_end = (96 if minimal else 114) + self.feedback_height
                 bands = {'header': (0, 25), 'speed': (26, hero_end - 3)}
-                if not self.compact and not minimal:
+                if not minimal:
                     bands.update(
                         usage=(hero_end + 2, 199 + self.feedback_height),
                         quota=(202 + self.feedback_height, self.logical_height - 4),
@@ -490,8 +489,7 @@ class Widget(RuntimeEngine):
             return
         self.update_composer_dots(False)
         minimal = self.minimal and not strip and not self.panel_open
-        compact_view = self.compact and not strip
-        full = not minimal and not compact_view
+        full = not minimal
         feedback = self.feedback_line()
         status = self.speed_status(feedback)
         speed = self.speed_readout()
@@ -540,7 +538,6 @@ class Widget(RuntimeEngine):
             self.render_scale,
             self.skin,
             minimal,
-            compact_view,
             bool(strip),
             self.hover,
             self.hover_button,
@@ -619,8 +616,6 @@ class Widget(RuntimeEngine):
         ink = self.themes['header']
         if self.hover:
             buttons = [('theme', '◐'), ('mode', '▫' if minimal else '▪'), ('pin', '锁' if self.pin else '移')]
-            if not minimal:
-                buttons.append(('fold', '+' if self.compact else '−'))
             buttons.append(('collapse', '×'))
             for i, (action, label) in enumerate(buttons):
                 self.button(w - 12 - (len(buttons) - i) * 23, action, label)
@@ -896,16 +891,10 @@ class Widget(RuntimeEngine):
             )
 
     def toggle(self):
-        if self.minimal:
-            self.set_minimal(False)
-            return
-        self.compact = not self.compact
-        self.view_mode = 'compact' if self.compact else 'expanded'
-        self.save_preferences()
-        self.draw()
+        self.set_panel_open(False)
 
     def set_panel_open(self, opened):
-        if not opened and self.view_mode in ('expanded', 'compact'):
+        if not opened and self.view_mode == 'expanded':
             self.set_view_mode('auto')
             return
         self.composer_clicked = opened
@@ -958,7 +947,7 @@ class Widget(RuntimeEngine):
         self.panel_open = self.composer_clicked = False
         self.minimal_var.set(self.minimal)
         if hasattr(self, 'view_mode'):
-            self.view_mode = 'auto' if self.minimal else ('compact' if getattr(self, 'compact', False) else 'expanded')
+            self.view_mode = 'auto' if self.minimal else 'expanded'
             self.refresh_composer_strip()
         self.save_preferences()
         self.color_sample_at = 0

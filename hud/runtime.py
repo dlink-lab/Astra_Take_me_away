@@ -20,7 +20,6 @@ from costs import estimate
 from hud_model import (
     HUD_NAME, VIEW_MODES,
     build_hud_snapshot, display_options,
-    normalize_view_mode,
 )
 from live import visible_reply
 from meter import Meter, ROOT
@@ -90,7 +89,7 @@ class RuntimeEngine:
         self.skin = prefs['skin']
         self.minimal = prefs['minimal']
         self.compact = prefs['compact']
-        self.view_mode = normalize_view_mode(prefs.get('view_mode'), self.minimal, self.compact)
+        self.view_mode = prefs['view_mode']
         self.hover_opens_panel = prefs['hover_opens_panel']
         # panel_open 包括悬停预览，只有用户明确选择的展开状态跨窗口和重启保留。
         self.panel_open = self.composer_clicked = prefs.get('panel_open', False)
@@ -1539,7 +1538,6 @@ class RuntimeEngine:
         self.view_mode = mode
         self.composer_clicked = False
         self.minimal = mode in ('auto', 'floating')
-        self.compact = mode == 'compact'
         self._hold_pill = False
         self.refresh_composer_strip()
         self._ui_view_changed()

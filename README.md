@@ -13,7 +13,7 @@
 
 在 Codex 桌面版对话旁实时查看生成速度、上下文占用、剩余额度和模型指纹。
 
-**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [四种视图](#四种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [三种视图](#三种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### 快速开始
 
@@ -72,17 +72,17 @@
 
 </details>
 
-#### 四种视图
+#### 三种视图
 
 以下四组动图依次展示 **海洋世界、星空典藏、森林像素、蒸汽时代**。顶部横线标出当前主题，金框标出操作位置。所有读数和抽检结果均为演示数据。
 
-右键浮窗，选择 **视图**，即可切换完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条。输入栏统计条跟随输入栏底色。
+右键浮窗，选择 **视图**，即可切换 **小 UI**（输入栏统计条）、**悬浮胶囊** 和 **大 UI**（常驻完整面板）。下方动图录自旧版，其中的精简速率卡已并入大 UI。
 
 ![四个主题依次展示完整面板、精简速率卡、独立悬浮胶囊和输入栏统计条](docs/images/astra-views-zh.webp)
 
 #### 额度守护
 
-在 **显示设置 → 显示 → 完整面板** 勾选 **账户额度**，点击面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
+在 **显示设置 → 显示 → 大 UI** 勾选 **账户额度**，点击面板的 **额度守护**，分别设置 5 小时和 7 天额度重置后的动作。选择轮询间隔，再点 **保存设置**。默认关闭，启用后自动发送会消耗额度。[了解额度与重置规则](使用说明.md#额度与重置)
 
 ![四个主题中的额度守护设置，分别选择 HELLO、独立抽检和轮询间隔](docs/images/astra-quota-guard-zh.webp)
 
@@ -122,7 +122,7 @@
 
 Monitor live generation speed, context window usage, remaining quota, and model fingerprints right beside Codex Desktop on Windows x64.
 
-**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Four views](#four-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Three views](#three-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### Quick Start
 
@@ -181,11 +181,11 @@ Themes marked **WIP** are also available to try. Adaptive contrast is listed sep
 
 </details>
 
-#### Four views
+#### Three views
 
 Each animation cycles through **Ocean, Deep Cosmos, Forest Pixel and Steam Age**. The underline marks the current theme. Gold outlines highlight controls. All readings and probe results use demo data.
 
-Right-click the HUD and choose **View** to switch between the full panel, compact card, floating pill and input strip. The strip matches the background of the input bar.
+Right-click the HUD and choose **View** to switch between the **Input strip**, **Floating pill** and **Full panel**. The animation below shows an earlier release. The compact card has since been retired, and existing users of that view switch to the full panel.
 
 ![Full panel, compact card, floating pill and input strip in all four themes](docs/images/astra-views-en.webp)
 

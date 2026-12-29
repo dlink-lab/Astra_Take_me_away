@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 
 from local_io import write_json_atomic
-from hud_model import display_options
+from hud_model import display_options, normalize_view_mode
 from sizing import normalize_scale
 from transparent import mix
 
@@ -21,7 +21,6 @@ DEFAULT_SKIN = 'ocean'
 LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}
 DEFAULT_VIEW_MODE = 'expanded'
 
-VIEW_MODE_KEYS = ('auto', 'floating', 'compact', 'expanded')
 
 # Rich theme definitions consumed by both PySide6 Acrylic HUD and Tk fallback.
 HUD_THEMES = {
@@ -280,13 +279,8 @@ def read_preferences(path):
         for key in ('minimal', 'compact', 'hover_opens_panel'):
             if type(value.get(key)) is bool:
                 result[key] = value[key]
-        mode = value.get('view_mode')
-        if mode in VIEW_MODE_KEYS:
-            result['view_mode'] = mode
-        elif result['minimal']:
-            result['view_mode'] = 'auto'
-        elif result['compact']:
-            result['view_mode'] = 'compact'
+        mode = normalize_view_mode(value.get('view_mode'), result['minimal'], result['compact'])
+        result.update(view_mode=mode, minimal=mode in ('auto', 'floating'), compact=False)
         if result['view_mode'] in ('auto', 'floating'):
             # 旧版只存视图类型，未区分手动展开与收起。首次迁移默认展开。
             result['panel_open'] = value.get('panel_open') is not False
@@ -304,15 +298,14 @@ def read_preferences(path):
 def write_preferences(path, skin, minimal, compact, pin=False, position=None, scale=1.0, view_mode=None, position_size=None, hover_opens_panel=False, panel_open=False, display=None, language=None, beta_updates=None):
     if skin not in SKINS:
         raise ValueError('Unknown skin')
-    if view_mode not in VIEW_MODE_KEYS:
-        view_mode = 'auto' if minimal else 'compact' if compact else DEFAULT_VIEW_MODE
+    view_mode = normalize_view_mode(view_mode, minimal, compact)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(
         skin=skin,
         ocean_default_applied=True,
-        minimal=bool(minimal),
-        compact=bool(compact),
+        minimal=view_mode in ('auto', 'floating'),
+        compact=False,
         pin=bool(pin),
         position_locked=bool(pin),
         position=position,

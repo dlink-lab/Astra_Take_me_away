@@ -538,8 +538,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _target_display_state(self):
         if self.view_mode == 'expanded':
             return 'expanded'
-        if self.view_mode == 'compact':
-            return 'compact'
         return 'expanded' if self.panel_open else 'pill'
 
     def _needs_context_mix(self):
@@ -553,8 +551,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _corner_radius(self):
         if self._display_state == 'pill':
             return self.logical_height / 2.0
-        if self._display_state == 'compact':
-            return 14.0
         return 16.0
 
     def _placement_frame(self):
@@ -609,12 +605,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             # 精简后的胶囊收回空白，保留最右侧的更新和展开入口。
             hidden = self.display_options['mini']
             width -= sum(size for key, size in (('fingerprint', 58), ('speed', 72), ('pace', 54)) if key in hidden)
-        if state == 'compact':
-            hidden = self.display_options['card']
-            if 'speed' in hidden and 'status' in hidden:
-                height -= 42
-            if 'rounds' in hidden and 'quota' in hidden:
-                height -= 32
         return width, height
 
     def _expanded_parts(self, snap):
@@ -745,6 +735,18 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.setGeometry(self._morph_end_geom)
         self._refresh_acrylic()
         self.update()
+
+    def set_hover_opens_panel(self, enabled):
+        super().set_hover_opens_panel(enabled)
+        if not enabled:
+            self._expand_timer.stop()
+            self._collapse_timer.stop()
+            self._tooltip.hide()
+            self._hover_tooltip = ''
+            # 只收起悬停产生的预览，保留用户点击展开的面板。
+            if self.view_mode in ('auto', 'floating') and self.panel_open and not self.composer_clicked:
+                self.panel_open = False
+                self._morph_to_state('pill')
 
     def _commit_hover_expand(self):
         if self._hover_target == 'update-notice':
@@ -1171,6 +1173,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _update_pointer_target(self, lpos):
         action, tip, rect = self._hit_test(lpos)
+        if not self.hover_opens_panel:
+            tip = ''
         if action != self._hover_target or tip != self._hover_tooltip:
             self._hover_target = action
             self._hover_tooltip = tip
@@ -1401,7 +1405,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.save_preferences()
             self._morph_to_state('expanded')
         elif action == 'collapse':
-            if self.view_mode in ('expanded', 'compact'):
+            if self.view_mode == 'expanded':
                 self.set_view_mode('auto')
                 return
             self.composer_clicked = False
@@ -1522,8 +1526,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 layer.setRenderHint(QPainter.Antialiasing, False)
             if self._display_state == 'pill' or h < 72:
                 self._paint_pill(layer, w, h, snap, theme)
-            elif self._display_state == 'compact':
-                self._paint_compact(layer, w, h, snap, theme)
             else:
                 self._paint_expanded(layer, w, h, snap, theme)
         scene.paint(p)
@@ -1560,8 +1562,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if (self._hit_regions and not self._toast_text and not (self.composer_strip and self._display_state == 'pill')
                 and self._morph_anim.state() == QVariantAnimation.Stopped
                 and event.region().subtracted(self._pulse_region()).isEmpty()):
-            x, y, radius = {'expanded': (20, 23, 16), 'compact': (18, 22, 14),
-                            'pill': (19, h/2, h/2)}[self._display_state]
+            x, y, radius = (19, h/2, h/2) if self._display_state == 'pill' else (20, 23, 16)
             self._draw_card_shell(p, w, h, radius, theme)
             if self._margin_motion:
                 skin_art.margin_effect(p, w, h, theme, time.monotonic())
@@ -1592,8 +1593,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._paint_composer_strip(p, w, h, snap)
         elif self._display_state == 'pill' or h < 72.0:
             self._paint_pill(p, w, h, snap, theme)
-        elif self._display_state == 'compact':
-            self._paint_compact(p, w, h, snap, theme)
         else:
             self._paint_expanded(p, w, h, snap, theme)
 
@@ -1609,11 +1608,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._activity_timer.start()
         else:
             self._activity_timer.stop()
-        probe = self._latest_probe() if self._display_state == 'compact' else None
-        if probe and probe.signal in ('mismatch', 'retry', 'uncertain'):
-            signal = probe.lamp
-            p.setPen(QPen(QColor(self._lamp_color(signal, theme)), 2.5, Qt.SolidLine, Qt.RoundCap))
-            p.drawLine(QPointF(w/2-13, h-3), QPointF(w/2+13, h-3))
 
     def bind(self, ident, manual=False):
         if self._demo_mode:

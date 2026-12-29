@@ -105,7 +105,7 @@ class HUDInteractionTests(unittest.TestCase):
         w = self.w
         w._init_demo_data()
         w.display_options['trend_color'] = '#9972ff'
-        for mode in ('expanded', 'compact', 'floating', 'auto'):
+        for mode in ('expanded', 'floating', 'auto'):
             w.set_view_mode(mode)
             w.panel_open = False
             if mode == 'auto':
@@ -283,7 +283,7 @@ class HUDInteractionTests(unittest.TestCase):
         w.set_skin('cosmos')
         w._apply_demo_state('calibrated')
         with patch('skin_scene.motion_allowed',return_value=True):
-            for view in ('expanded','compact','floating'):
+            for view in ('expanded','floating'):
                 w.set_view_mode(view)
                 w.panel_open = False
                 w.draw()
@@ -554,7 +554,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._toast_until = 0
         snap = w.hud_snapshot()
         with patch('skin_scene.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
-            for mode in ('expanded','compact','floating'):
+            for mode in ('expanded','floating'):
                 w.set_view_mode(mode)
                 w.panel_open = False
                 for first, tool in ((True,False), (False,True), (False,False)):
@@ -711,7 +711,7 @@ class HUDInteractionTests(unittest.TestCase):
         snap['turn'].update(first_wait=True,wait_text='1.7s',dragon='think',tool_active=False,output_state='')
         snap['composer']=('1.7s','',False)
         with patch('skin_scene.motion_allowed',return_value=True), patch.object(w,'hud_snapshot',return_value=snap):
-            for mode in ('expanded','compact','floating','auto'):
+            for mode in ('expanded','floating','auto'):
                 w.set_view_mode(mode)
                 w.panel_open=False
                 if mode=='auto':
@@ -1149,12 +1149,11 @@ class HUDInteractionTests(unittest.TestCase):
     def test_panel_background_blocks_text_when_blur_is_unavailable(self):
         w = self.w
         with patch('hud_qt.apply_acrylic', return_value=False):
-            for mode in ('expanded', 'compact'):
-                w.set_view_mode(mode)
-                self.finish_animation()
-                for skin in ('transparent', 'obsidian', 'frosted'):
-                    w.set_skin(skin)
-                    self.assertEqual(w._active_theme()['surface_alpha'], 255, (mode, skin))
+            w.set_view_mode('expanded')
+            self.finish_animation()
+            for skin in ('transparent', 'obsidian', 'frosted'):
+                w.set_skin(skin)
+                self.assertEqual(w._active_theme()['surface_alpha'], 255, skin)
             w.set_view_mode('floating')
             self.finish_animation()
             w.set_skin('transparent')
@@ -1296,7 +1295,7 @@ class HUDInteractionTests(unittest.TestCase):
                 base+seconds,timezone.utc).isoformat()))
         send('event_msg',dict(type='task_started',turn_id='first'),0)
         w.accept_tail(tail)
-        for mode in ('expanded','compact','floating','auto'):
+        for mode in ('expanded','floating','auto'):
             w.set_view_mode(mode)
             w.panel_open=False
             if mode=='auto':
@@ -1395,7 +1394,7 @@ class HUDInteractionTests(unittest.TestCase):
         frame = dict(hwnd=101, reply_size=[12, 80])
         w._observe_reply(frame)
         self.assertEqual(w.hud_snapshot()['turn']['output_state'], 'hold')
-        for i, mode in enumerate(('expanded', 'compact', 'floating', 'auto')):
+        for i, mode in enumerate(('expanded', 'floating', 'auto')):
             w.set_view_mode(mode)
             w.panel_open = False
             if mode == 'auto':
@@ -1542,7 +1541,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._apply_demo_state('running')
         w.rate = 63.9
         w.set_skin('transparent')
-        for mode in ('expanded', 'compact', 'floating'):
+        for mode in ('expanded', 'floating'):
             w.set_view_mode(mode)
             w.panel_open = False
             self.finish_animation()
@@ -1574,37 +1573,34 @@ class HUDInteractionTests(unittest.TestCase):
         w._apply_demo_state('running')
         for lang in ('zh', 'en'):
             w.set_language(lang)
-            for mode in ('expanded', 'compact'):
-                w.set_view_mode(mode)
-                self.finish_animation()
-                frames = []
-                for status, count, latency in [('生成中',0,3500),('等待用量',0,100000),
-                                               ('工具执行中 ×12',12,900),('已校准',0,4000)]:
-                    snap = w.hud_snapshot()
-                    snap['header']['status_label'] = w.ui(status)
-                    snap['turn']['tool_active'] = bool(count)
-                    snap['turn']['timing'].update(ttft_ms=latency,tool_count=count,approximate=True,
-                                                  tool_names=['exec'],tool_elapsed_ms=500)
-                    snap['cost']['speed_mode'] = dict(tier='fast', included='',payg='2') if count else None
-                    calls = []
-                    class Capture(QPainter):
-                        def drawText(self, *args):
-                            if args[-1].startswith(w.ui(status)):
-                                calls.append(args[0].getRect())
-                            return super().drawText(*args)
-                    with patch.object(w,'hud_snapshot',return_value=snap), patch('hud_qt.QPainter', Capture):
-                        w.draw()
-                        w.grab()
-                    self.assertTrue(calls, status)
-                    boxes = {action: rect.getRect() for rect,action,_ in w._hit_regions
-                             if action in ('speed-mode','latency','rate-info')}
-                    if mode == 'expanded':
-                        # 未知速度档不显示标签，其余列不受标签有无影响。
-                        self.assertEqual(set(boxes), {'latency','rate-info'} | ({'speed-mode'} if count else set()))
-                    boxes.pop('speed-mode', None)
-                    frames.append((calls[-1],boxes))
-                self.assertTrue(all(frame == frames[0] for frame in frames),frames)
-
+            w.set_view_mode('expanded')
+            self.finish_animation()
+            frames = []
+            for status, count, latency in [('生成中',0,3500),('等待用量',0,100000),
+                                           ('工具执行中 ×12',12,900),('已校准',0,4000)]:
+                snap = w.hud_snapshot()
+                snap['header']['status_label'] = w.ui(status)
+                snap['turn']['tool_active'] = bool(count)
+                snap['turn']['timing'].update(ttft_ms=latency,tool_count=count,approximate=True,
+                                              tool_names=['exec'],tool_elapsed_ms=500)
+                snap['cost']['speed_mode'] = dict(tier='fast', included='',payg='2') if count else None
+                calls = []
+                class Capture(QPainter):
+                    def drawText(self, *args):
+                        if args[-1].startswith(w.ui(status)):
+                            calls.append(args[0].getRect())
+                        return super().drawText(*args)
+                with patch.object(w,'hud_snapshot',return_value=snap), patch('hud_qt.QPainter', Capture):
+                    w.draw()
+                    w.grab()
+                self.assertTrue(calls, status)
+                boxes = {action: rect.getRect() for rect,action,_ in w._hit_regions
+                         if action in ('speed-mode','latency','rate-info')}
+                # 未知速度档不显示标签，其余列不受标签有无影响。
+                self.assertEqual(set(boxes), {'latency','rate-info'} | ({'speed-mode'} if count else set()))
+                boxes.pop('speed-mode', None)
+                frames.append((calls[-1],boxes))
+            self.assertTrue(all(frame == frames[0] for frame in frames),frames)
     def test_wrench_repaints_only_its_box_and_stops_on_resume(self):
         w = self.w
         w.set_skin('obsidian')
@@ -1615,7 +1611,7 @@ class HUDInteractionTests(unittest.TestCase):
         timing.update(tool_count=2, tool_names=['exec'], tool_elapsed_ms=6000, tool_wait=True,
                       elapsed_ms=10000, model_ms=4000, tool_ms=6000)
         w.select_rate()
-        for view in ('expanded','compact','floating'):
+        for view in ('expanded','floating'):
             w.set_view_mode(view)
             w.panel_open=False
             w.draw()
@@ -2156,18 +2152,16 @@ class HUDInteractionTests(unittest.TestCase):
                 return super().drawText(*args)
 
         with patch.object(w, 'hud_snapshot', return_value=snap):
-            for mode in ('expanded', 'compact'):
-                w.set_view_mode(mode)
-                w._toast_text = ''  # 切换视图的提示会临时占用标题位置
-                w._morph_anim.stop()
-                w._sync_size_immediate(snap)
-                texts.clear()
-                with patch('hud_qt.QPainter', TextPainter):
-                    w.grab()
-                self.assertIn('Astra-Take-me-away', texts)
-                self.assertNotIn('hidden-model', ''.join(texts))
-                self.assertNotIn('hidden-chat', ''.join(texts))
-
+            w.set_view_mode('expanded')
+            w._toast_text = ''  # 切换视图的提示会临时占用标题位置
+            w._morph_anim.stop()
+            w._sync_size_immediate(snap)
+            texts.clear()
+            with patch('hud_qt.QPainter', TextPainter):
+                w.grab()
+            self.assertIn('Astra-Take-me-away', texts)
+            self.assertNotIn('hidden-model', ''.join(texts))
+            self.assertNotIn('hidden-chat', ''.join(texts))
     def test_view_notice_keeps_version_button_and_cost_rows_in_place(self):
         w = self.w
         self.expand()
@@ -2179,7 +2173,7 @@ class HUDInteractionTests(unittest.TestCase):
         before = targets()
         self.assertIn('version', before)
         self.assertIn('cost-turn', before)
-        w._show_toast('视图：常驻完整面板')
+        w._show_toast('视图：大 UI')
         self.assertEqual(targets(), before)
 
     def test_pulse_avoids_remeasuring_expanded_card_and_preserves_hits(self):
@@ -2208,21 +2202,19 @@ class HUDInteractionTests(unittest.TestCase):
     def test_small_card_pulse_preserves_hits_and_skips_full_repaint(self):
         w = self.w
         w.set_skin('obsidian')
-        for mode, painter in [('compact', '_paint_compact'), ('floating', '_paint_pill')]:
-            w.set_view_mode(mode)
-            self.finish_animation()
-            w._toast_text = ''
-            w.draw()
-            w.repaint()
-            regions = list(w._hit_regions)
-            self.assertTrue(regions)
-            with patch.object(w, painter, wraps=getattr(w, painter)) as paint, \
-                    patch.object(w, '_draw_status_dot', wraps=w._draw_status_dot) as dot:
-                w.repaint(w._pulse_rect())
-                dot.assert_called_once()
-                paint.assert_not_called()
-            self.assertEqual(w._hit_regions, regions)
-
+        w.set_view_mode('floating')
+        self.finish_animation()
+        w._toast_text = ''
+        w.draw()
+        w.repaint()
+        regions = list(w._hit_regions)
+        self.assertTrue(regions)
+        with patch.object(w, '_paint_pill', wraps=w._paint_pill) as paint, \
+                patch.object(w, '_draw_status_dot', wraps=w._draw_status_dot) as dot:
+            w.repaint(w._pulse_rect())
+            dot.assert_called_once()
+            paint.assert_not_called()
+        self.assertEqual(w._hit_regions, regions)
     def test_passive_duplicate_frame_skips_layout_but_manual_draw_does_not(self):
         w = self.w
         w._init_demo_data()
@@ -2563,7 +2555,7 @@ class HUDInteractionTests(unittest.TestCase):
             w.poll_logs_once()
             drain()
             self.assertEqual(w.total, 250)
-            w.set_view_mode('compact')
+            w.set_view_mode('floating')
             w.display_options['full'] = ['context']
             self.expand()
             drain()
@@ -3310,7 +3302,7 @@ class HUDInteractionTests(unittest.TestCase):
                 if action.isSeparator():
                     break
                 view_labels.append(action.text())
-                if action.text() == '常驻完整面板':
+                if action.text() == '大 UI':
                     action.trigger()
             menu.close()
         QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
@@ -3320,7 +3312,7 @@ class HUDInteractionTests(unittest.TestCase):
         QTimer.singleShot(0, select_full)
         QTest.mouseClick(w, Qt.RightButton, pos=QPoint(40, 20))
         self.finish_animation()
-        self.assertEqual(view_labels, ['输入栏统计条', '独立悬浮胶囊', '常驻精简速率卡', '常驻完整面板'])
+        self.assertEqual(view_labels, ['小 UI', '悬浮胶囊', '大 UI'])
         self.assertEqual(w.view_mode, 'expanded')
         self.assertEqual(w.geometry(), expanded)
         click_header()
@@ -3328,22 +3320,21 @@ class HUDInteractionTests(unittest.TestCase):
     def test_x_collapses_without_stopping_and_exit_is_only_in_menu(self):
         w = self.w
         w.host['composer_slot'] = (-3280, w.host['y']+880, -2810, w.host['y']+908)
-        for mode in ('expanded', 'compact'):
-            w.set_view_mode(mode)
-            self.finish_animation()
-            toolbar = [k for _,k,_ in w._hit_regions if k in ('theme','settings','close','collapse')]
-            self.assertEqual(toolbar, ['theme','settings','collapse'])
-            pos = self.hit('collapse')
-            self.mouse(QEvent.MouseButtonPress, pos)
-            self.mouse(QEvent.MouseButtonRelease, pos)
-            self.finish_animation()
-            self.assertFalse(w.closed)
-            self.assertTrue(w.isVisible())
-            self.assertEqual(w.view_mode, 'auto')
-            self.assertEqual(w._display_state, 'pill')
-            QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
-            self.finish_animation()
-            self.assertEqual(w._display_state, 'expanded')
+        w.set_view_mode('expanded')
+        self.finish_animation()
+        toolbar = [k for _,k,_ in w._hit_regions if k in ('theme','settings','close','collapse')]
+        self.assertEqual(toolbar, ['theme','settings','collapse'])
+        pos = self.hit('collapse')
+        self.mouse(QEvent.MouseButtonPress, pos)
+        self.mouse(QEvent.MouseButtonRelease, pos)
+        self.finish_animation()
+        self.assertFalse(w.closed)
+        self.assertTrue(w.isVisible())
+        self.assertEqual(w.view_mode, 'auto')
+        self.assertEqual(w._display_state, 'pill')
+        QTest.mouseClick(w, Qt.LeftButton, pos=w.rect().center())
+        self.finish_animation()
+        self.assertEqual(w._display_state, 'expanded')
         def quit_from_menu():
             menu = self.app.activePopupWidget()
             action = next((a for a in menu.actions() if a.text() == '退出 Astra'), None)
@@ -3357,40 +3348,37 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_top_left_resizes_on_first_move_and_keeps_opposite_corner(self):
         w = self.w
-        for mode in ('expanded', 'compact'):
-            w.set_view_mode(mode)
+        w.set_view_mode('expanded')
+        self.finish_animation()
+        for scale in (.75, 1.25, 2):
+            w.set_scale(scale)
             self.finish_animation()
-            for scale in (.75, 1.25, 2):
-                w.set_scale(scale)
-                self.finish_animation()
-                w._set_hover(False, force=True)
-                w.repaint()
-                # 指针刚进窗时，首个 move 可能在悬停重绘之前到达。
-                start = w.mapToGlobal(QPoint(round(5*w.render_scale), round(13*w.render_scale)))
-                self.mouse(QEvent.MouseMove, start)
-                self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
-                self.assertEqual(w._hover_target, 'resize-nw')
-                if mode == 'expanded':
-                    self.mouse(QEvent.MouseMove, self.hit('resize-top'))
-                    self.assertEqual(w.cursor().shape(), Qt.SizeVerCursor)
-            w.set_scale(1.25)
-            self.finish_animation()
-            before = w.geometry()
-            start = self.hit('resize-nw')
-            self.mouse(QEvent.MouseMove, start)
-            self.mouse(QEvent.MouseButtonPress, start)
-            end = start + QPoint(36, 48)
-            self.mouse(QEvent.MouseMove, end)
-            self.mouse(QEvent.MouseButtonRelease, end)
-            self.assertLess(w.geometry().width(), before.width())
-            self.assertEqual(w.geometry().bottomRight(), before.bottomRight())
-            self.mouse(QEvent.MouseMove, self.hit('resize-nw'))
-            self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
-            w.toggle_pin()
+            w._set_hover(False, force=True)
             w.repaint()
-            self.assertFalse(any(k.startswith('resize-') for _,k,_ in w._hit_regions))
-            w.toggle_pin()
-
+            # 指针刚进窗时，首个 move 可能在悬停重绘之前到达。
+            start = w.mapToGlobal(QPoint(round(5*w.render_scale), round(13*w.render_scale)))
+            self.mouse(QEvent.MouseMove, start)
+            self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
+            self.assertEqual(w._hover_target, 'resize-nw')
+            self.mouse(QEvent.MouseMove, self.hit('resize-top'))
+            self.assertEqual(w.cursor().shape(), Qt.SizeVerCursor)
+        w.set_scale(1.25)
+        self.finish_animation()
+        before = w.geometry()
+        start = self.hit('resize-nw')
+        self.mouse(QEvent.MouseMove, start)
+        self.mouse(QEvent.MouseButtonPress, start)
+        end = start + QPoint(36, 48)
+        self.mouse(QEvent.MouseMove, end)
+        self.mouse(QEvent.MouseButtonRelease, end)
+        self.assertLess(w.geometry().width(), before.width())
+        self.assertEqual(w.geometry().bottomRight(), before.bottomRight())
+        self.mouse(QEvent.MouseMove, self.hit('resize-nw'))
+        self.assertEqual(w.cursor().shape(), Qt.SizeFDiagCursor)
+        w.toggle_pin()
+        w.repaint()
+        self.assertFalse(any(k.startswith('resize-') for _,k,_ in w._hit_regions))
+        w.toggle_pin()
     def test_vertical_edges_snap_without_zoom_or_losing_hidden_modules(self):
         w = self.w
         w._init_demo_data()
@@ -3446,7 +3434,7 @@ class HUDInteractionTests(unittest.TestCase):
         w._show_context_menu(w.geometry().center())
         d = w.display_dialog
         self.assertTrue(d.isVisible())
-        for key in [('full','speed'),('full','cost'),('mini','speed'),('card','rounds'),('card','quota')]:
+        for key in [('full','speed'),('full','cost'),('mini','speed')]:
             QTest.mouseClick(d.buttons[key], Qt.LeftButton)
         w.repaint()
         actions = {k for _,k,_ in w._hit_regions}
@@ -3460,9 +3448,10 @@ class HUDInteractionTests(unittest.TestCase):
         QTest.keyClick(d, Qt.Key_Escape)
         self.assertFalse(d.isVisible())
         self.assertEqual(w.hud_snapshot()['composer'][1], 'level1')
-        w.set_view_mode('compact')
+        w.set_view_mode('floating')
         self.finish_animation()
-        self.assertEqual(w.logical_height, 86)
+        self.assertEqual(w._display_state, 'pill')
+        self.assertFalse(any(group == 'card' for group, _ in d.buttons))
         w.set_skin('frosted')
         saved = read_preferences(w.preferences_path)['display']
         self.assertEqual(saved['mini'], ['speed'])
@@ -3512,6 +3501,51 @@ class HUDInteractionTests(unittest.TestCase):
                     elif width != 155 or 'speed' in hidden:
                         self.assertTrue(any(t.startswith('这条') for t in texts), texts)
                     self.assertLessEqual(max(texts.values()), update.left()+1, texts)
+
+    def test_hover_switch_controls_tips_and_only_closes_temporary_panel(self):
+        w = self.w
+        w._init_demo_data()
+        w.set_view_mode('expanded')
+        self.finish_animation()
+        self.mouse(QEvent.MouseMove, self.hit('quota-0'))
+        self.assertFalse(w._tooltip.isVisible())
+        w.set_hover_opens_panel(True)
+        self.mouse(QEvent.MouseMove, self.hit('quota-0'))
+        self.assertTrue(w._tooltip.isVisible())
+        w.set_hover_opens_panel(False)
+        self.assertFalse(w._tooltip.isVisible())
+        self.assertEqual(w._display_state, 'expanded')
+        self.expand()
+        self.assertFalse(w.composer_clicked)
+        w.set_hover_opens_panel(False)
+        self.finish_animation()
+        self.assertEqual(w._display_state, 'pill')
+        w._trigger_action('expand-pill')
+        self.finish_animation()
+        w.set_hover_opens_panel(True)
+        w.set_hover_opens_panel(False)
+        self.assertTrue(w.panel_open)
+        self.assertEqual(w._display_state, 'expanded')
+
+    def test_rechecking_context_releases_height_limit_and_restores_hits(self):
+        w = self.w
+        w._init_demo_data()
+        w.display_options.update(full=['context'], limit=5)
+        w.draw()
+        self.finish_animation()
+        self.assertNotIn('context-window', {key for _, key, _ in w._hit_regions})
+        w.show_display_options()
+        dialog = w.display_dialog
+        self.assertNotIn(('card', 'speed'), dialog.buttons)
+        QTest.mouseClick(dialog.buttons['mini', 'pace'], Qt.LeftButton)
+        self.assertEqual(w.display_options['limit'], 5)
+        QTest.mouseClick(dialog.buttons['full', 'context'], Qt.LeftButton)
+        self.finish_animation()
+        self.assertEqual(read_preferences(w.preferences_path)['display']['limit'], 0)
+        self.assertFalse(dialog.limit.isEnabled())
+        self.assertTrue({'context-window', 'cost-turn'} <= {key for _, key, _ in w._hit_regions})
+        self.assertTrue(w._needs_context_mix())
+        dialog.accept()
 
     def test_settings_menu_enables_and_persists_hover(self):
         self.use_pill()
