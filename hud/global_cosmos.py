@@ -149,14 +149,47 @@ def _starlight():
 
     with QPainter(stars) as q:
         q.setRenderHint(QPainter.Antialiasing)
+        # 暗星和星位保持原样，只为最亮一档保留高光坐标。
+        bright = []
         for count, radius, alpha in groups:
             q.setPen(stroke(tint('#b0d8ff', alpha), 2*radius))
-            q.drawPoints([position() for _ in range(count)])
+            points = [position() for _ in range(count)]
+            q.drawPoints(points)
+            if radius >= 1:
+                bright.extend(points)
         while cells:
             point = position()
             glow(q, point, 7, '#69aeff', 10)
             star(q, point, 3.2, tint('#c5eaff', 33))
-    return stars
+            bright.append(point)
+    return stars, bright
+
+
+def _bright_stars(p, w, h, tile, points):
+    # 高光沿用平铺星图的坐标，向标题栏下方和阅读区两侧渐强，避开左栏文字与输入框。
+    sidebar = max(265, w*.17)
+    for col, dx in enumerate(range(0, w, tile.width())):
+        for row, dy in enumerate(range(0, h, tile.height())):
+            for rank, point in enumerate(points, start=col+3*row):
+                x, y = dx+point.x(), dy+point.y()
+                if x >= w or y >= h*.75-12 or y < 46:
+                    continue
+                left = min((x-sidebar)/60, (.30-x/w)*14)
+                right = (x/w-.73)*8
+                upper = min((x-sidebar*.6)/64, (.19-y/h)*15)
+                strength = min(1., max(left, right, upper))
+                if strength <= 0:
+                    continue
+                center = P(x, y)
+                warm = rank % 5 == 1
+                core = '#ffe2bc' if warm else '#e2f2ff'
+                halo = '#ffb872' if warm else '#77baff'
+                light = strength * (1., .42, .22, .56, .32, .72, .28)[rank % 7]
+                glow(p, center, 4+8*light, halo, 26*light)
+                glow(p, center, 2+2*light, halo, 38*light)
+                disk(p, center, .72+.49*light, tint(core, 160*light))
+                if light > .85:
+                    star(p, center, 3.9, tint('#ffffff', 95*light))
 
 
 def paint_sky(p, w, h):
@@ -170,12 +203,14 @@ def paint_sky(p, w, h):
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.drawImage(full, _nebula())
     # 星点随窗口平铺，底部减弱亮度，不需要读取输入内容或跟踪每行文字。
-    stars = QBrush(_starlight())
+    tile, bright = _starlight()
+    stars = QBrush(tile)
     split = round(h*.75)
     p.fillRect(QRect(0,0,w,split), stars)
     p.setOpacity(.60)
     p.fillRect(QRect(0,split,w,h-split), stars)
     p.restore()
+    _bright_stars(p, w, h, tile, bright)
     for x, y, dx, dy in ((0,0,side,0), (w,0,-side,0), (0,0,0,cap)):
         wash = QLinearGradient(x,y,x+dx,y+dy)
         for f, color, strength in ((0,'#01030a',58),(.15,'#051026',22),

@@ -20,6 +20,18 @@ class SkyTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
+    def test_only_sparse_stars_stand_out_above_the_reading_column(self):
+        image = QImage(1920, 1032, QImage.Format_RGB32)
+        image.fill(0xff181818)
+        with QPainter(image) as p:
+            paint_sky(p, image.width(), image.height())
+        # 在标题和正文之间检查合成后的亮星，避开月球、星座和顶部彗星。
+        sky = image.copy(570, 65, 774, 110)
+        green = bytes(sky.constBits())[1::4]
+        bright = sum(value > 120 for value in green)
+        self.assertGreater(bright, 0)
+        self.assertLess(bright, len(green)//1000)
+
     def test_faint_stars_cover_sidebar_reading_column_and_composer(self):
         for width, height in ((480,340), (1100,740), (1920,1032)):
             image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
