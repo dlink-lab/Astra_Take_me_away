@@ -12,7 +12,8 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
        "--json",
        "--skip-git-repo-check",
        "--sandbox",
-@@ -73,10 +77,18 @@
+@@ -72,11 +76,19 @@
+       directory,
        "--model",
        options.config.model,
 -      "-c",
@@ -34,7 +35,15 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
      args.push("-");
      const child = spawn(executable, args, { cwd: directory, env: process.env, stdio: ["pipe", "pipe", "pipe"] });
      let stdout = "", stderr = "", timedOut = false, exited = false;
-@@ -131,12 +141,19 @@
+@@ -119,6 +131,7 @@
+       signal.removeEventListener("abort", stop);
+     }
+     let finalText = "", turnCompleted = false;
++    let reconnect = "";
+     const errors = [];
+     for (const [index, line] of result.stdout.split(`
+ `).entries()) {
+@@ -131,15 +144,31 @@
          errors.push(`Invalid JSON on stdout line ${index + 1}.`);
          continue;
        }
@@ -46,6 +55,8 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
        if (event.type === "thread.started" && typeof event.thread_id === "string") {
          sample.transportSessionId = event.thread_id;
        } else if (event.type === "turn.completed") {
++        if (reconnect && !finalText)
++          errors.push(reconnect);
          turnCompleted = true;
        } else if (event.type === "turn.failed") {
          const detail = record(event.error);
@@ -53,8 +64,19 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
 +          sample.promptRejected = true;
          errors.push(cleanText(typeof detail.message === "string" ? detail.message : "Codex CLI turn failed."));
        } else if (event.type === "error") {
-         errors.push(cleanText(typeof event.message === "string" ? event.message : "Codex CLI reported an error."));
-@@ -154,6 +171,8 @@
+-        errors.push(cleanText(typeof event.message === "string" ? event.message : "Codex CLI reported an error."));
++        // CLI 可能先报告重连，再返回正常答案。只暂存回答前的纯重连通知。
++        const message = cleanText(typeof event.message === "string" ? event.message : "Codex CLI reported an error.");
++        if (!finalText && !turnCompleted && !event.code && !event.error && !event.codex_error_info &&
++            /^Reconnecting(?:\.{3}|…)?\s+\d+\/\d+(?:\s*:.*)?$/i.test(message) &&
++            !/model_not_found|invalid[ _]prompt|unauthorized|forbidden|\b(?:401|403|429)\b/i.test(message))
++          reconnect = message;
++        else
++          errors.push(message);
+       } else if (event.type === "item.completed") {
+         const item = record(event.item);
+         if (item.type === "agent_message" && typeof item.text === "string")
+@@ -156,20 +185,32 @@
      }
      const numbers = parseNumbers(finalText);
      sample.rawText = finalText;
@@ -63,7 +85,14 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
      sample.text = finalText;
      sample.count = numbers.length;
      if (signal.aborted)
-@@ -166,8 +185,16 @@
+       throw new Error("Cancelled.");
+     if (result.timedOut)
+       throw new Error(`Timed out after ${options.timeoutMs / 1000}s waiting for codex exec.`);
++    if (reconnect && !errors.length && (!turnCompleted || result.code !== 0))
++      errors.push(reconnect);
+     if (result.code !== 0)
+       errors.unshift(`codex exec exited with status ${result.code ?? result.signal ?? "unknown"}.`);
+     if (!turnCompleted)
        errors.push("Codex CLI did not complete its turn.");
      if (!finalText)
        errors.push("Codex CLI returned no final agent message.");
@@ -80,7 +109,8 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
      if (errors.length)
        throw new Error([...new Set(errors)].join(" "));
      if (!options.strict && numbers.length >= challenge.expected_count) {
-@@ -1099,6 +1126,10 @@
+@@ -1095,6 +1136,10 @@
+     const withHistory = (sample) => previousAttempts.length ? { ...sample, previousAttempts } : sample;
      while (true) {
        const sample = await request(options, challenge, signal, (current) => update(withHistory(current)));
 +      // ModelBank 只重发失败的原题。权限、登录、额度、模型或配置问题不能靠补发解决。
@@ -90,7 +120,6 @@ diff --git a/bin/detect-wa9brpmf.js b/bin/detect-wa9brpmf.js
        if (acceptedSample(sample) || sample.state === "cancelled" || signal.aborted || previousAttempts.length >= retries) {
          return withHistory(sample);
        }
-       try {
 diff --git a/bin/fpd-hyeq2036.js b/bin/fpd-hyeq2036.js
 --- a/bin/fpd-hyeq2036.js
 +++ b/bin/fpd-hyeq2036.js

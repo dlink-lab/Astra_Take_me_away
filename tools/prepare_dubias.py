@@ -23,7 +23,7 @@ EXPECTED = {
     "bin/fpd-r7exp63t.js": "0f030c27d1857e0fa9dfe3da82af2463cad761a8118cc991ab72a12e964ee3c8",
     "bin/fpd-hyeq2036.js": "c637aa8874a88c6b2fb571475d48716fbd024932b9186f02ba75ba673f3b2308",
     "bin/fpd-5j832bm0.js": "75f5994da43199a0c7f562ecbeab564f3ebfadd5765f89711e85a36bfdc494d7",
-    "bin/detect-wa9brpmf.js": "82c6e96637eaa32a1cf978223ca3fa06a25e7679f0b088bc558d39be31b41fe3",
+    "bin/detect-wa9brpmf.js": "b10d5c58867fab7d91754ae941db67af8a6f0a9dce6acd157da35a3c1a6a3c95",
     "data/unified_bank.json": "6e5a91bab5a89659189a2e7390ad13845879dc15faf04311cbc46904029b7217",
     "data/shared_detector.bin": "3910a6041914fdcee18b55bbd7e210a1d59164087365d81e934023549a8b0a82",
 }
@@ -211,7 +211,7 @@ function numbers(text){return JSON.stringify(parseNumbers(text))}
 
 # 构建机只加载核对过的产物，防止旧目录混入不匹配的引擎或权重。
 artifacts = {
-    "core.js": "bb77880f1b1d1ff8532ba7e9d79980ef048bd2f70e836ad798541c2b43db31e6",
+    "core.js": "d19e83d7a5f70d6aa7e39f13d98ba67112619ca7aaf3fcc98d6abc6a5b90cd95",
     "models.json": "9ea4d1421bc23fa3c3e8cfcacf9450ab09924ca0c3af8c58f4235e53e16157a7",
     "rerank.dll": "75790efb329aa37caeb68a555fa835cf5efc447ac61e35f3ea704f2a227b9765",
     "shared_detector.bin": EXPECTED["data/shared_detector.bin"],

@@ -15,6 +15,44 @@ from astra_watch import TARGET
 
 
 class DetectionTests(unittest.TestCase):
+    def test_reconnect_before_success_does_not_discard_or_retry_a_sample(self):
+        import worker
+        from score import Engine
+        engine = Engine(TOOLS)
+        question = dict(expected_count=300)
+        warning = dict(type='error', message='Reconnecting 1/5: request timed out')
+        answer = dict(type='item.completed', item=dict(type='agent_message', text='17 22 51 '*100))
+        done = dict(type='turn.completed')
+
+        def result(*events, code=0, timeout=False):
+            return dict(code=code, timedOut=timeout, stderr='', stdout='\n'.join(map(json.dumps, events)))
+
+        def parse(data):
+            return engine.run('parseCli', [data, question, 180])
+
+        good = parse(result(answer, done))
+        recovered = parse(result(warning, dict(warning, message='Reconnecting 2/5: stream disconnected'), answer, done))
+        self.assertEqual(recovered['state'], 'complete')
+        self.assertEqual(recovered['scoredNumbers'], good['scoredNumbers'])
+        for data in (result(warning, answer, done, timeout=True), result(warning, answer, done, code=1),
+                     result(warning, answer), result(answer, done, warning), result(warning, done),
+                     result(warning, dict(type='turn.failed', error=dict(message='invalid_prompt')), answer, done),
+                     result(warning, dict(type='error', message='unauthorized'), answer, done),
+                     result(dict(warning, code='model_not_found'), answer, done),
+                     result(warning, dict(type='item.completed', item=dict(type='agent_message', text='1 2')), done)):
+            self.assertEqual(parse(data)['state'], 'failed', data['stdout'][:85])
+        self.assertIn('timed out', parse(result(warning, code=1))['error'])
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(worker, 'invoke') as invoke:
+            path = Path(folder)/'questions.json'
+            path.write_text(json.dumps([dict(expected_count=n) for n in (298, 299, 300)]))
+            opts = worker.options(['--model', TARGET, '--codex-cli-path', 'mock', '--effort', 'medium',
+                                   '--challenges', str(path), '--retries', '1'])
+            invoke.return_value = result(warning, answer, done)
+            report = worker.run(opts, TOOLS)
+            self.assertEqual(invoke.call_count, 3)
+            self.assertEqual(report['scored_rounds'], 1)
+
     def test_bank_reply_filters_only_verified_numeric_outliers_without_truncation(self):
         from dubias_local import _bank_answers
         digits = list(range(1,295))
