@@ -1,0 +1,74 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Astra · Dot 对话指纹" Width="610" Height="670" MinWidth="490" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="#10151F" Foreground="#EDF4FF"
+        FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="Background" Value="#253044"/>
+      <Setter Property="Foreground" Value="#E4EEFF"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border Name="Body" Background="{TemplateBinding Background}" CornerRadius="8"
+                 Padding="{TemplateBinding Padding}" BorderBrush="Transparent" BorderThickness="1">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="BorderBrush" Value="#DDFBFF"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Body" Property="BorderBrush" Value="White"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".42"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="Root" Background="#10151F">
+      <StackPanel Margin="26,22,26,18">
+        <DockPanel>
+          <TextBlock Name="Connection" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#88E6D1" FontSize="13"/>
+          <TextBlock Text="Dot 对话指纹" FontSize="23" FontWeight="SemiBold"/>
+        </DockPanel>
+        <TextBlock Name="Location" Foreground="#9CACCA" Margin="0,8,0,4"/>
+        <TextBlock Name="Model" FontSize="17" FontWeight="SemiBold"/>
+        <Border CornerRadius="12" Padding="18,14" Background="#1B2638" Margin="0,18,0,0">
+          <StackPanel>
+            <DockPanel>
+              <TextBlock Name="Count" DockPanel.Dock="Right" Foreground="#90EED2"/>
+              <TextBlock Text="本批对话实测" FontWeight="SemiBold" FontSize="16"/>
+            </DockPanel>
+            <UniformGrid Rows="1" Margin="0,12,0,14">
+              <Border Name="Step1" Height="5" CornerRadius="2" Margin="0,0,4,0"/>
+              <Border Name="Step2" Height="5" CornerRadius="2" Margin="2,0"/>
+              <Border Name="Step3" Height="5" CornerRadius="2" Margin="4,0,0,0"/>
+            </UniformGrid>
+            <TextBlock Name="Details" Foreground="#C4D4EB" FontSize="13"/>
+            <TextBlock Name="Results" Margin="0,10,0,0" FontSize="15" LineHeight="24" MinHeight="73"/>
+            <TextBlock Text="仅在三组均有效且已校准时显示库内概率。排名不能证明后台身份。" FontSize="12" Foreground="#A3B6D0"/>
+          </StackPanel>
+        </Border>
+        <TextBlock Name="Hint" MinHeight="47" Margin="0,14,0,0" LineHeight="21" Foreground="#FFD498"/>
+        <DockPanel Margin="0,4,0,0">
+          <Button Name="Reset" Content="清空并跟随" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+          <Button Name="Retry" Content="重新计分" DockPanel.Dock="Right" Margin="10,0,0,0" Visibility="Collapsed"/>
+          <Button Name="Copy" Background="#88E6D1" Foreground="#102B2C" FontWeight="SemiBold" Content="复制第 1 题"/>
+        </DockPanel>
+        <TextBlock Text="把题目单独发到同一聊天。每题消耗一次对话用量，Astra 自身的自动抽检设置仍然生效。面板只读日志，不代发消息。" Foreground="#A5B6CD" FontSize="13" Margin="0,12,0,0" LineHeight="21"/>
+        <Border BorderBrush="#344058" BorderThickness="0,1,0,0" Margin="0,16,0,0" Padding="0,14,0,0">
+          <StackPanel>
+            <TextBlock Text="Astra 独立抽检  ·  不参与本批计分" Foreground="#A5B6CD" FontSize="13"/>
+            <TextBlock Name="Independent" Margin="0,6,0,0"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

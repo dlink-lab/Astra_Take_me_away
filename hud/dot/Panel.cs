@@ -1,0 +1,222 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+[assembly: AssemblyTitle("Astra Dot 对话指纹")]
+[assembly: AssemblyProduct("Astra Dot")]
+[assembly: AssemblyVersion("0.1.0.0")]
+
+namespace AstraDot
+{
+    sealed class Panel
+    {
+        internal readonly Window Window;
+        readonly DispatcherTimer clock=new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
+        readonly Random random=new Random();
+        readonly string home;
+        readonly Button copy, reset, retry;
+        readonly Batch batch=new Batch();
+        readonly Func<Target> current;
+        readonly Action<string> sendToClipboard;
+        Target locked, live;
+        string indexed, title;
+        DirectSample pending;
+        bool busy, polling;
+        string feedback, results;
+        static readonly Brush Filled=new SolidColorBrush(Color.FromRgb(136,230,209));
+        static readonly Brush Empty=new SolidColorBrush(Color.FromRgb(55,72,94));
+
+        internal T Element<T>(string name) where T : class { return Window.FindName(name) as T; }
+        void Text(string name,string value) { Element<TextBlock>(name).Text=value; }
+
+        internal Panel(string directory, Func<Target> read, Action<string> clipboard)
+        {
+            using (var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("panel"))
+                Window=(Window)XamlReader.Load(stream);
+            home=directory;
+            current=read;
+            sendToClipboard=clipboard;
+            copy=Element<Button>("Copy");
+            reset=Element<Button>("Reset");
+            retry=Element<Button>("Retry");
+            copy.Click+=delegate { CopyQuestion(); };
+            reset.Click+=delegate {
+                locked=null;
+                batch.Samples.Clear();
+                pending=null;
+                feedback=results=null;
+                retry.Visibility=Visibility.Collapsed;
+                Tick();
+            };
+            retry.Click+=async delegate { await Rank(); };
+            clock.Tick+=delegate { Tick(); };
+            Window.Loaded+=delegate { Tick(); clock.Start(); };
+            Window.Closing+=(sender,e)=>{
+                if (busy || polling) {
+                    e.Cancel=true;
+                    Text("Hint","正在完成本地操作，请稍后关闭。");
+                }
+            };
+            Window.Closed+=delegate { clock.Stop(); };
+        }
+
+        bool SameTarget()
+        {
+            return live!=null && (locked==null || (locked.Id==live.Id && locked.Pid==live.Pid));
+        }
+
+        void Draw(string issue=null)
+        {
+            var shown=locked ?? live;
+            int count=batch.Samples.Count;
+            Text("Connection",shown==null ? "等待连接" : locked==null ? "跟随 Astra" : "已锁定会话");
+            Text("Location",shown==null ? "等待本地会话" : title+"  ·  "+shown.ShortId+"   /   浮窗记录");
+            Text("Model",shown==null ? "—" : (shown.Model ?? "等待模型记录")+"    "+shown.Effort);
+            Text("Independent",shown==null ? "—" : shown.Independent);
+            Text("Count",count+" / 3 组");
+            for (int i=1;i<=3;i++) Element<Border>("Step"+i).Background=i<=count ? Filled : Empty;
+            Text("Details",count==0 ? "仅收集复制题目后、同一对话中的纯数字回复" :
+                batch.Samples[0].Model+"  ·  "+batch.Samples[0].Effort+"  ·  "+batch.Samples[0].Provider+
+                "    已用数字 "+String.Join(" / ",batch.Samples.Select(s=>s.Count.ToString())));
+            Text("Results",results ?? "还没有本批排名");
+            string note=feedback ?? "先切到要测的 Dot 对话，核对上方模型，复制第一题后锁定会话。";
+            if (pending!=null) note="已复制第 "+(count+1)+" 题。请在锁定的对话里单独发送，等待最终回复。";
+            if (count>0 && SameTarget() && !String.IsNullOrEmpty(live.Model) && live.Model!=batch.Samples[0].Model &&
+                !busy && pending==null && retry.Visibility!=Visibility.Visible)
+                note="浮窗模型和已收样本不同。请核对后再测，模型不同的样本不会合并。";
+            if (locked!=null && live!=null && !SameTarget())
+                note=locked.Pid==live.Pid ? "浮窗已切换对话，暂停收样。切回原对话继续，或清空后重新跟随。" :
+                    "Astra 已重启，请清空后重新锁定。";
+            Text("Hint",issue ?? note);
+            copy.Content=pending!=null ? "再次复制当前题" : count==3 ? "已完成三组" : "复制第 "+(count+1)+" 题";
+            copy.IsEnabled=SameTarget() && !busy && !polling && count<3 && retry.Visibility!=Visibility.Visible;
+            reset.IsEnabled=!busy && !polling && locked!=null;
+            retry.IsEnabled=!busy && SameTarget();
+        }
+
+        static string Problem(Exception ex)
+        {
+            if (ex is InvalidDataException) return ex.Message;
+            if (ex is IOException || ex is UnauthorizedAccessException) return "无法读取本地文件，请检查 Astra 是否运行以及日志是否可用。";
+            if (ex is System.ComponentModel.Win32Exception) return "无法访问 Astra 进程，请核对安装和运行权限。";
+            if (ex is ExternalException) return "剪贴板忙，请重新复制。";
+            return "读取失败（"+ex.GetType().Name+"），请检查本机 Astra 版本和状态。";
+        }
+
+        async void CopyQuestion()
+        {
+            busy=true;
+            Draw();
+            try
+            {
+                var target=current();
+                if (live==null || live.Id!=target.Id || live.Pid!=target.Pid)
+                    throw new InvalidDataException("目标已更改，请核对会话后重新复制。");
+                if (pending==null)
+                {
+                    int n;
+                    do { n=random.Next(290,331); } while (batch.Samples.Any(s=>s.Expected==n));
+                    var request=await Task.Run(()=>DirectSample.Arm(home,target.Id,n));
+                    var check=current();
+                    if (check.Id!=target.Id || check.Pid!=target.Pid)
+                        throw new InvalidDataException("目标已更改，请核对会话后重新复制。");
+                    sendToClipboard(request.Question);
+                    pending=request;
+                    locked=target;
+                }
+                else sendToClipboard(pending.Question);
+                feedback=null;
+            }
+            catch (Exception ex) { feedback=Problem(ex); }
+            finally { busy=false; Draw(feedback); }
+        }
+
+        internal async void Tick()
+        {
+            if (busy || polling) return;
+            try { live=current(); }
+            catch (Exception ex) { live=null; Draw(Problem(ex)); return; }
+            var selected=locked ?? live;
+            if (indexed!=selected.Id)
+            {
+                indexed=selected.Id;
+                title="会话";
+                string index=Path.Combine(home,"session_index.jsonl");
+                if (File.Exists(index))
+                {
+                    try
+                    {
+                        foreach (string line in File.ReadLines(index))
+                        {
+                            if (!line.Contains(indexed)) continue;
+                            var item=Json.Parse(line);
+                            if (item.Text("id")==indexed && !String.IsNullOrWhiteSpace(item.Text("thread_name")))
+                                title=item.Text("thread_name").Replace('\n',' ').Replace('\r',' ');
+                        }
+                        if (title.Length>28) title=title.Substring(0,28)+"…";
+                    }
+                    catch (IOException) { title="会话"; }
+                    catch (ArgumentException) { title="会话"; }
+                    catch (UnauthorizedAccessException) { title="会话"; }
+                }
+            }
+            if (SameTarget() && locked!=null) locked=live;
+            if (pending==null || !SameTarget()) { Draw(); return; }
+            polling=true;
+            try
+            {
+                var sample=await Task.Run(()=>pending.Poll());
+                if (sample==null) return;
+                batch.Add(sample);
+                pending=null;
+                await Rank();
+            }
+            catch (Exception ex)
+            {
+                pending=null;
+                feedback=Problem(ex);
+            }
+            finally { polling=false; Draw(); }
+        }
+
+        async Task Rank()
+        {
+            busy=true;
+            retry.Visibility=Visibility.Collapsed;
+            feedback="正在调用 Dubias 本地计分…";
+            results=null;
+            Draw();
+            try
+            {
+                var inputs=batch.Samples.ToArray();
+                results=await Task.Run(()=>LocalScore.Run(locked.Exe,inputs));
+                feedback=inputs.Length==3 ? "三组取样结束。清空后可换对话或开始新一批。" :
+                    "已完成 "+inputs.Length+" 组。可以继续复制下一题，或清空本批。";
+            }
+            catch (Exception ex)
+            {
+                feedback=Problem(ex);
+                retry.Visibility=Visibility.Visible;
+            }
+            finally { busy=false; Draw(); }
+        }
+
+        [STAThread]
+        public static int Main()
+        {
+            var app=new Application();
+            var home=Environment.GetEnvironmentVariable("CODEX_HOME");
+            if (String.IsNullOrEmpty(home)) home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex");
+            var panel=new Panel(home,Target.Current,Clipboard.SetText);
+            return app.Run(panel.Window);
+        }
+    }
+}
