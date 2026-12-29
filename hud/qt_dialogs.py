@@ -53,7 +53,7 @@ from hud_model import (COMPACTION_LIMITS, MAX_COMPACTION_LIMIT, DISPLAY_GROUPS, 
                        display_options, quota_alert_level, quota_color, short_duration, trend_color)
 from native_window import configure_hwnd
 from durable import read_snapshot
-from skins import SKINS, SKIN_GROUPS
+from skins import GLOBAL_THEMES, SKINS, SKIN_GROUPS
 import skin_ocean as ocean
 import skin_cosmos as cosmos
 from sky_atlas import BEIJING
@@ -491,9 +491,9 @@ class ScenePaletteDialog(_ScrollableSettings):
 
     def __init__(self, hud):
         super().__init__(hud, 418, 18, 12)
-        self.skin = hud.skin
+        self.skin = hud.global_theme
         t = hud._active_theme()
-        self.setWindowTitle('全局视图配色')
+        self.setWindowTitle('全局主题配色')
         self.setStyleSheet(self.scroll_style(t) + f"""
             QDialog {{background:{t['surface']};{dialog_edge(t)}}}
             QLabel {{font:12px 'Microsoft YaHei UI';color:{t['muted']}}}
@@ -521,7 +521,7 @@ class ScenePaletteDialog(_ScrollableSettings):
             column.addWidget(button)
             samples.addLayout(column, 1)
         self.body.addLayout(samples)
-        note = QLabel('场景已生效，无需导入。可点色块复制单项，或复制主题代码，在 Codex「设置 → 外观」对应的深色或浅色主题中导入。导入前建议先复制原主题留存。')
+        note = QLabel('底色匹配后自动显示。可点色块复制单项，或在 Codex「设置 → 外观」中导入主题代码。建议先复制原主题留存。')
         note.setWordWrap(True)
         self.body.addWidget(note)
         self.status = QLabel('Astra 不会修改 Codex 配置。')
@@ -546,7 +546,8 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.footer.addWidget(done)
 
     def update_background(self, color):
-        self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—'))
+        state = '已匹配' if self.hud._scene_ready() else '等待深色背景' if self.skin=='cosmos' else '等待浅色背景'
+        self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—')+'   ·   '+self.ui(state))
 
     def copy(self, value):
         QApplication.clipboard().setText(value)
@@ -1401,6 +1402,12 @@ class DialogActions:
         if self.global_view:
             self._sync_global_view()
 
+    def _global_motion(self, checked):
+        self.display_options['global_motion'] = checked
+        self.save_preferences()
+        if self.global_view:
+            self._sync_global_view()
+
     def _sky_location(self):
         theme = self._active_theme()
         dialog = QDialog(self, Qt.Dialog | Qt.WindowStaysOnTopHint)
@@ -1458,7 +1465,7 @@ class DialogActions:
         if not self.global_view:
             return
         self._theme_hint.hide()
-        self._scene_hints.add(self.skin)
+        self._scene_hints.add(self.global_theme)
         self._theme_check_at = 0
         if self.palette_dialog:
             self.palette_dialog.deleteLater()
@@ -1493,7 +1500,8 @@ class DialogActions:
         add('guard', '额度守护…', self.show_quota_guard)
         menu.addSeparator()
         add('settings', '显示设置…', self.show_display_options)
-        themes = menu.addMenu(self._menu_icon('theme', theme), '外观主题')
+        appearance = menu.addMenu(self._menu_icon('theme', theme), '外观主题')
+        themes = appearance.addMenu(self._menu_icon('theme', theme), 'UI 界面主题')
         for title, keys in SKIN_GROUPS:
             if themes.actions():
                 themes.addSeparator()
@@ -1504,6 +1512,31 @@ class DialogActions:
                 action.setCheckable(True)
                 action.setChecked(key == self.skin)
                 action.triggered.connect(lambda checked=False, skin=key: self.set_skin(skin))
+        if os.name == 'nt' and not self._demo_mode:
+            scenes = appearance.addMenu(self._menu_icon('view', theme), 'Codex 全局主题')
+            group = QActionGroup(scenes)
+            for key in GLOBAL_THEMES:
+                option = scenes.addAction('关闭' if key == 'off' else SKINS[key])
+                option.setCheckable(True)
+                option.setChecked(self.global_theme == key)
+                group.addAction(option)
+                option.triggered.connect(lambda checked=False, scene=key: self.set_global_view(scene))
+            if self.global_view:
+                scenes.addSeparator()
+                if self._scene_style and not self._scene_ready():
+                    status = '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
+                    scenes.addAction(status).setEnabled(False)
+                scenes.addAction('全局主题配色…').triggered.connect(self._show_scene_palette)
+                motion = scenes.addAction('全局动效')
+                motion.setCheckable(True)
+                motion.setChecked(self.display_options.get('global_motion', True))
+                motion.triggered.connect(self._global_motion)
+            if self.global_view and self.global_theme == 'cosmos':
+                names = scenes.addAction('显示星座名称')
+                names.setCheckable(True)
+                names.setChecked(self.display_options.get('sky_labels', False))
+                names.triggered.connect(self._sky_names)
+                scenes.addAction('星图观测地…').triggered.connect(self._sky_location)
         view_sub = menu.addMenu(self._menu_icon('view', theme), '视图')
         vg = QActionGroup(view_sub)
         for ident, label in VIEW_MODES.items():
@@ -1512,22 +1545,6 @@ class DialogActions:
             vg.addAction(act)
             view_sub.addAction(act)
         view_sub.addSeparator()
-        if os.name == 'nt' and not self._demo_mode:
-            for skin, label in (('cosmos','CODEX 全局视图 · 星空典藏（预览）'),
-                                ('ocean','CODEX 全局视图 · 海洋世界（预览）')):
-                preview = view_sub.addAction(label)
-                preview.setCheckable(True)
-                preview.setChecked(self.global_view is not None and self.skin == skin)
-                preview.triggered.connect(lambda checked, key=skin: self.set_global_view(key if checked else None))
-            if self.global_view:
-                view_sub.addAction('全局视图配色…').triggered.connect(self._show_scene_palette)
-            if self.global_view and self.skin == 'cosmos':
-                names = view_sub.addAction('显示星座名称')
-                names.setCheckable(True)
-                names.setChecked(self.display_options.get('sky_labels', False))
-                names.triggered.connect(self._sky_names)
-                view_sub.addAction('星图观测地…').triggered.connect(self._sky_location)
-            view_sub.addSeparator()
         zg = QActionGroup(view_sub)
         for val in (0.75, 1.0, 1.25, 1.5, 2.0):
             label = f'缩放 {val:.0%}' + (' · 默认' if val == 1.0 else '')

@@ -42,7 +42,7 @@ from hud_model import (
 from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
 from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
-from skins import SKINS, hud_theme
+from skins import GLOBAL_THEMES, SKINS, hud_theme
 import skin_ocean
 import skin_industrial as steam
 import skin_forest
@@ -262,7 +262,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._hover_tooltip: str = ''
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
-        self.global_view = None
+        self.global_view = self._create_global_view() if os.name == 'nt' and not demo else None
         self._theme_check_at = 0
         self._surface_task = None
         self._scene_host = self._scene_color = self._scene_style = None
@@ -927,17 +927,20 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._theme_hint.hide()
         self._theme_check_at = 0
         self._surface_task = None
+        self._scene_color = self._scene_style = None
+        self._scene_hints.clear()
         if self.palette_dialog:
             self.palette_dialog.close()
             self.palette_dialog.deleteLater()
             self.palette_dialog = None
 
     def _check_scene_background(self, native):
-        # 仅在预览可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
+        # 仅在宿主可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
         hwnd = self.host['hwnd']
         if self._scene_host != hwnd:
             self._scene_host = hwnd
             self._scene_color = self._scene_style = None
+            self._scene_hints.clear()
             self._surface_task = None
             self._theme_check_at = 0
         if self._surface_task is not None:
@@ -950,16 +953,29 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._scene_style = surface_style(color, self._scene_style)
                 if self.palette_dialog and self.palette_dialog.isVisible():
                     self.palette_dialog.update_background(color)
-                # 只在第一次不匹配时轻提示，继续使用当前场景无需确认。
-                if self.skin not in self._scene_hints:
-                    self._scene_hints.add(self.skin)
-                    ideal = 'black' if self.skin == 'cosmos' else 'light'
-                    if self._scene_style != ideal and self.skin not in self.display_options.get('hidden_scene_tips', []):
-                        self._theme_message('已适配当前底色。想换原生配色，可打开「视图 → 全局视图配色」。')
+                if self._scene_ready() and not (self.global_theme == 'cosmos' and self._scene_style == 'gray'):
+                    self._theme_hint.hide()
+                    self._scene_hints.discard(self.global_theme)
+                elif self.global_theme not in self._scene_hints:
+                    self._scene_hints.add(self.global_theme)
+                    if self.global_theme not in self.display_options.get('hidden_scene_tips', []):
+                        self._theme_message(self._scene_guidance())
         now = time.monotonic()
         if now >= self._theme_check_at:
-            self._theme_check_at = now + 8
+            self._theme_check_at = now + (8 if self._scene_ready() else 2)
             self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
+
+    def _scene_ready(self):
+        if self.global_theme == 'cosmos':
+            return self._scene_style in ('black','gray')
+        return self.global_theme == 'ocean' and self._scene_style == 'light'
+
+    def _scene_guidance(self):
+        if self.global_theme == 'cosmos':
+            if self._scene_style == 'gray':
+                return '星空已开启。想要近黑夜空，可在 Codex 深色主题中将背景设为 #000003。'
+            return '星空已选。请在 Codex 设置 → 外观中选「深色」。若仍是浅色，请完全退出并重开 Codex。'
+        return '海洋已选。请在 Codex 设置 → 外观中选「浅色」。若仍是深色，请完全退出并重开 Codex。'
 
     def _sync_global_view(self):
         native = client_frame(self.host) if self.visible and self.app_active else None
@@ -967,45 +983,44 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.global_view.suspend()
             return
         self._check_scene_background(native)
+        if not self._scene_ready():
+            self.global_view.suspend()
+            return
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
-        if self.skin == 'ocean':
-            self.global_view.sync(area, self.host['hwnd'], options.get('ocean_motion', True),
-                                  night=self._scene_style in ('black','gray','mid'))
+        motion = options.get('global_motion', True)
+        if self.global_theme == 'ocean':
+            self.global_view.sync(area, self.host['hwnd'], motion)
             return
-        self.global_view.sync(area, self.host['hwnd'], options.get('cosmos_motion', True),
+        self.global_view.sync(area, self.host['hwnd'], motion,
                              options.get('sky_location', global_cosmos.BEIJING),
-                             options.get('sky_labels', False), self.ui.en, self._scene_style or 'black')
+                             options.get('sky_labels', False), self.ui.en, self._scene_style)
 
-    def set_global_view(self, skin):
-        active = self.skin if self.global_view else None
-        if self.closed or active == skin:
+    def _create_global_view(self):
+        if self.global_theme == 'ocean':
+            return OceanFrame()
+        if self.global_theme == 'cosmos':
+            return global_cosmos.SkyFrame()
+        return None
+
+    def set_global_view(self, scene):
+        if self.closed or self._demo_mode or os.name != 'nt' or scene not in GLOBAL_THEMES:
             return
-        # 预览之间直接切换时，只保留首次进入前的浮窗主题。
+        if scene == self.global_theme:
+            if self.global_view and self._scene_style and not self._scene_ready():
+                self._show_scene_palette()
+            return
+        # 全局场景和浮窗各自保留选择，切换其中一个不重建另一个。
         self._reset_scene_check()
         if self.global_view:
             self.global_view.dispose()
-            self.global_view = None
-        else:
-            self.preview_previous_skin = self.skin
-        if skin:
-            self.global_view = OceanFrame() if skin == 'ocean' else global_cosmos.SkyFrame()
-            self.skin = skin
-        else:
-            self.skin = self.preview_previous_skin
-            self.preview_previous_skin = None
-        self.apply_skin()
-        self.draw()
+        self.global_theme = scene
+        self.global_view = self._create_global_view()
+        if not self.save_preferences():
+            self._theme_message('本次选择已应用，但未能保存。')
         if self.global_view:
             self._sync_global_view()
-
-    def set_skin(self, skin):
-        if self.global_view and skin in SKINS:
-            self.global_view.dispose()
-            self.global_view = self.preview_previous_skin = None
-            self._reset_scene_check()
-        super().set_skin(skin)
 
     def apply_skin(self):
         if self._scene:
@@ -1567,7 +1582,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                     running=bool(auto.guard_batch), error=auto.guard.error or self.guard_poller.error)
         value['fingerprint'] = latest.snapshot() if latest else dict(
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
-        if self.global_view and self.skin == 'ocean':
+        value['global_theme'] = self.global_theme
+        value['global_theme_ready'] = self._scene_ready()
+        if self.global_view and self.global_theme == 'ocean':
             sea = self.global_view
             value['global_ocean'] = dict(visible=sea.isVisible(), bounds=sea.geometry().getRect(),
                                          animating=sea.school.isVisible(), night=sea.night)

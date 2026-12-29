@@ -178,6 +178,7 @@ class SkyTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt','Windows client area')
     def test_native_input_visibility_reposition_and_restore(self):
+        from hud_fixtures import expose_test_host
         from hud_qt import _qt_host_frame
         host = QWidget(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowDoesNotAcceptFocus)
         host.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -191,6 +192,7 @@ class SkyTests(unittest.TestCase):
             owner = dict(hwnd=hwnd,pid=os.getpid())
             self.assertIsNone(client_frame(dict(owner,pid=os.getpid()+1)))
             previous = foreground_window()
+            expose_test_host(hwnd)
             user = windows_dll('user32')
             user.WindowFromPoint.argtypes = [wintypes.POINT]
             user.WindowFromPoint.restype = wintypes.HWND
@@ -245,7 +247,7 @@ class SkyTests(unittest.TestCase):
             self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     @unittest.skipUnless(os.name == 'nt','Windows client area')
-    def test_menu_preview_never_saves_the_temporary_skin(self):
+    def test_global_sky_settings_are_independent_of_ui_skin(self):
         from hud_qt import QtHUDWindow
         from skins import read_preferences
         import tempfile
@@ -253,20 +255,23 @@ class SkyTests(unittest.TestCase):
             w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
             try:
                 w.set_skin('ocean')
-                before=w.preferences_path.read_bytes()
+                def global_menu(menu):
+                    themes = next(a.menu() for a in menu.actions() if a.text()==w.ui('外观主题'))
+                    return next(a.menu() for a in themes.actions() if a.text()==w.ui('Codex 全局主题'))
                 for opening in (True,False):
                     menu=w._build_context_menu()
-                    submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
-                    act=next(a for a in submenu.actions() if a.text()==w.ui('CODEX 全局视图 · 星空典藏（预览）'))
-                    self.assertEqual(act.isChecked(),not opening)
-                    act.trigger()
-                    self.assertEqual(w.skin,'cosmos' if opening else 'ocean')
-                    self.assertEqual(w.preferences_path.read_bytes(),before)
+                    actions = {a.text(): a for a in global_menu(menu).actions()}
+                    self.assertEqual(actions[w.ui('星空典藏')].isChecked(),not opening)
+                    actions[w.ui('星空典藏' if opening else '关闭')].trigger()
+                    self.assertEqual(w.skin,'ocean')
+                    prefs=read_preferences(w.preferences_path)
+                    self.assertEqual(prefs['skin'],'ocean')
+                    self.assertEqual(prefs['global_theme'],'cosmos' if opening else 'off')
                     menu.deleteLater()
                 w.set_skin('industrial')
                 w.set_global_view('cosmos')
                 menu=w._build_context_menu()
-                submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
+                submenu=global_menu(menu)
                 labels=next(a for a in submenu.actions() if a.text()==w.ui('显示星座名称'))
                 self.assertFalse(labels.isChecked())
                 labels.trigger()
@@ -289,7 +294,7 @@ class SkyTests(unittest.TestCase):
                 self.assertTrue(options['sky_labels'])
                 self.assertEqual(options['sky_location'],[-33.87,151.21])
                 w.set_skin('forest')
-                self.assertIsNone(w.global_view)
+                self.assertIsInstance(w.global_view,SkyFrame)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'forest')
             finally:
                 w.close()

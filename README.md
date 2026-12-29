@@ -45,9 +45,9 @@
 
 #### 精选主题
 
-右键浮窗选择 **外观主题**，或点击主题图标快速轮换。新装和首次从旧版升级时默认使用海洋世界，后续升级保留你的选择。下方动图使用演示数据，背景插画仅用于展示。
+右键浮窗选择 **外观主题 → UI 界面主题**，或点击主题图标快速轮换。未设置时默认使用海洋世界，升级保留你的选择。下方动图使用演示数据，背景插画仅用于展示。
 
-**Windows 开发版 · 全局视图预览**　右键浮窗 → 视图，选择「星空典藏」或「海洋世界」。两种场景都能适配深浅底色，Astra 不会改写 Codex 配置。如想使用近黑星空或明亮浅海，可在「视图 → 全局视图配色」复制推荐色，按[使用说明](使用说明.md)在 Codex 外观设置中自行应用。
+**Windows 开发版 · Codex 全局主题**　右键浮窗 → 外观主题 → Codex 全局主题，选择关闭、海洋世界（默认）或星空典藏。全局主题和 UI 界面主题分别保存。海洋需要浅色底，星空需要深色底，底色匹配后自动显示。Astra 不改写 Codex 配置，可按[使用说明](使用说明.md)自行应用推荐配色。
 
 **海洋世界**　气泡从浮窗两侧升起。读数为 **57.8 tok/s** 时，5 是小丑鱼，7 是鲨鱼，8 是章鱼。冲浪手标记最新速率，生成加速时鲨鱼现身。水族箱显示上下文构成，小海龟沿潮汐环倒计时。
 
@@ -156,9 +156,9 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 #### Featured themes
 
-Right-click the HUD and choose **Theme**, or click the theme icon to cycle through the options. New installs and the first update from an older build start in Ocean. Later updates keep your choice. The animations below use demo data. The illustrated backdrops are for the preview only.
+Right-click the HUD and choose **Theme → HUD theme**, or click the theme icon to cycle through the options. Ocean is the default. Updates keep your choice. The animations below use demo data. The illustrated backdrops are for the preview only.
 
-**Global view preview in Windows development builds** — Right-click the HUD and choose Deep Cosmos or Ocean under **View**. Both adapt to light and dark backgrounds without editing Codex settings. For a near-black sky or bright shallows, copy the optional colors under **View → Scene colors** and apply them in Codex Settings → Appearance.
+**Codex global theme in Windows development builds** — Under **Theme → Codex global theme**, choose Off, Ocean (default) or Deep Cosmos. Astra remembers this choice separately from the HUD theme. Ocean appears on a light background and Deep Cosmos on a dark one. Use Codex Settings → Appearance to change the background. Astra leaves your Codex configuration unchanged.
 
 **Ocean** — Bubbles rise along the edges of the HUD. At **57.8 tok/s**, a clownfish forms the 5, a shark the 7, and an octopus the 8. A shark joins the surfer on the chart as generation speeds up. The aquarium shows what fills your context window, and a turtle circles each reset timer.
 

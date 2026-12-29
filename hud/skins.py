@@ -17,6 +17,8 @@ SKIN_GROUPS = (
 
 
 DEFAULT_SKIN = 'ocean'
+DEFAULT_GLOBAL_THEME = 'ocean'
+GLOBAL_THEMES = ('off', 'ocean', 'cosmos')
 # Retired names can still appear in an imported theme selection.
 LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}
 DEFAULT_VIEW_MODE = 'expanded'
@@ -264,6 +266,8 @@ def read_preferences(path):
             result['beta_updates'] = True
         if value.get('language') in ('en', 'zh'):
             result['language'] = value['language']
+        if value.get('global_theme') in GLOBAL_THEMES:
+            result['global_theme'] = value['global_theme']
         if isinstance(value.get('display'), dict):
             result['display'] = display_options(value['display'])
         # Pre-Ocean preferences have no marker. Read them as Ocean without touching the file
@@ -295,7 +299,7 @@ def read_preferences(path):
     return result
 
 
-def write_preferences(path, skin, minimal, compact, pin=False, position=None, scale=1.0, view_mode=None, position_size=None, hover_opens_panel=False, panel_open=False, display=None, language=None, beta_updates=None):
+def write_preferences(path, skin, minimal, compact, pin=False, position=None, scale=1.0, view_mode=None, position_size=None, hover_opens_panel=False, panel_open=False, display=None, language=None, beta_updates=None, global_theme=None):
     if skin not in SKINS:
         raise ValueError('Unknown skin')
     view_mode = normalize_view_mode(view_mode, minimal, compact)
@@ -317,8 +321,10 @@ def write_preferences(path, skin, minimal, compact, pin=False, position=None, sc
         payload['panel_open'] = bool(panel_open)
     if position is not None and position_size:
         payload['position_size'] = list(position_size)
-    if (display is None or language is None or beta_updates is None) and path.exists():
+    if (display is None or language is None or beta_updates is None or global_theme is None) and path.exists():
         previous = read_preferences(path)
+        if global_theme is None:
+            global_theme = previous.get('global_theme')
         if beta_updates is None:
             beta_updates = previous.get('beta_updates')
         if display is None:
@@ -327,6 +333,8 @@ def write_preferences(path, skin, minimal, compact, pin=False, position=None, sc
             language = previous.get('language')
     if language in ('zh', 'en'):
         payload['language'] = language
+    if global_theme in GLOBAL_THEMES:
+        payload['global_theme'] = global_theme
     if display is not None:
         payload['display'] = display_options(display)
     if beta_updates is True:

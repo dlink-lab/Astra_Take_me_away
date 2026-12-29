@@ -1088,11 +1088,10 @@ class HUDInteractionTests(unittest.TestCase):
             w.set_language(language)
             def pick():
                 menu = self.app.activePopupWidget()
-                sub = next((a.menu() for a in menu.actions() if a.text()==title),None)
-                if sub:
-                    choice = next((a for a in sub.actions() if a.text()==name), None)
-                    if choice:
-                        choice.trigger()
+                parent = next(a.menu() for a in menu.actions() if a.text()==title)
+                sub = next(a.menu() for a in parent.actions() if a.text()==w.ui('UI 界面主题'))
+                choice = next(a for a in sub.actions() if a.text()==name)
+                choice.trigger()
                 menu.close()
             QTimer.singleShot(0, pick)
             w._show_context_menu(w.geometry().center())

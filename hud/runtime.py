@@ -30,6 +30,7 @@ from round_history import RoundBrowser
 from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
 from sizing import normalize_scale
 from skins import (
+    DEFAULT_GLOBAL_THEME,
     SKINS,
     read_preferences,
     write_preferences,
@@ -87,7 +88,7 @@ class RuntimeEngine:
         self.language = prefs.get('language', 'system')
         self.beta_updates = prefs.get('beta_updates', False)
         self.skin = prefs['skin']
-        self.preview_previous_skin = None
+        self.global_theme = prefs.get('global_theme', DEFAULT_GLOBAL_THEME)
         self.minimal = prefs['minimal']
         self.compact = prefs['compact']
         self.view_mode = prefs['view_mode']
@@ -1519,7 +1520,7 @@ class RuntimeEngine:
         try:
             write_preferences(
                 self.preferences_path,
-                self.preview_previous_skin or self.skin,
+                self.skin,
                 self.minimal,
                 self.compact,
                 self.pin,
@@ -1532,6 +1533,7 @@ class RuntimeEngine:
                 display=self.display_options,
                 language=self.language,
                 beta_updates=self.beta_updates,
+                global_theme=self.global_theme,
             )
         except OSError:
             self.status = '外观已应用，偏好文件暂时不可写'

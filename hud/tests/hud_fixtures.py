@@ -7,6 +7,21 @@ from pricing import parse_prices, parse_speeds
 BASE_TIME = datetime(2026, 10, 24, tzinfo=timezone.utc)
 
 
+def expose_test_host(hwnd):
+    """Place the no-activation test host above ordinary apps before testing hit routing."""
+    import ctypes
+    from ctypes import wintypes
+    from native_window import windows_dll
+
+    user = windows_dll('user32')
+    user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    # 不激活的临时宿主可能在其他窗口背后。先置顶再立即恢复普通层级，不碰真实应用。
+    for order in (-1, -2):
+        if not user.SetWindowPos(hwnd, wintypes.HWND(order), 0, 0, 0, 0, 0x13):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 def obj(typ, p, second=0):
     timestamp = (BASE_TIME + timedelta(seconds=second)).isoformat().replace('+00:00', 'Z')
     return dict(type=typ, payload=p, timestamp=timestamp)

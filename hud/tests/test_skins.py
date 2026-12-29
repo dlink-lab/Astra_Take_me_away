@@ -27,6 +27,16 @@ class SkinTests(unittest.TestCase):
                         self.assertEqual(saved['full'], hidden)
                         self.assertEqual(saved['limit'], 2)
 
+    def test_global_theme_preserves_explicit_off_and_legacy_ui_choices(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'ui-settings.json'
+            write_preferences(path,'forest',False,False,global_theme='off')
+            write_preferences(path,'cosmos',False,False,scale=1.25)
+            self.assertEqual(read_preferences(path)['global_theme'],'off')
+            path.write_text(json.dumps(dict(ocean_default_applied=True,skin='industrial',global_theme='unknown')))
+            self.assertEqual(read_preferences(path)['skin'],'industrial')
+            self.assertNotIn('global_theme',read_preferences(path))
+
     def test_preferences_survive_restart_and_ignore_untrusted_fields(self):
         with tempfile.TemporaryDirectory() as folder:
             p = Path(folder) / 'ui-settings.json'

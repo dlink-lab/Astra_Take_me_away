@@ -337,7 +337,7 @@ def display_options(raw=None):
         options['sky_location'] = list(site)
     if raw.get('wait_style') in ('ring','timer'):
         options['wait_style'] = raw['wait_style']
-    for key in ('dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion',
+    for key in ('global_motion', 'dragon_motion', 'ocean_motion', 'sealife_digits', 'cosmos_motion', 'constellation_digits', 'margin_motion', 'forest_digits', 'forest_motion',
                 'steam_motion', 'drum_motion'):
         if raw.get(key) is False:
             options[key] = False

@@ -26,12 +26,75 @@ class SceneAdaptationTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_default_independence_restart_and_explicit_off(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for ui, scene, next_ui, next_scene in (
+                    ('ocean','ocean','forest','cosmos'),
+                    ('forest','cosmos','industrial','off'),
+                    ('industrial','off','ocean','ocean')):
+                w = QtHUDWindow(home=root/'home',data=root/'data',start_services=False)
+                try:
+                    self.assertEqual((w.skin,w.global_theme),(ui,scene))
+                    self.assertEqual(bool(w.global_view),scene!='off')
+                    layer = w.global_view
+                    w.set_skin(next_ui)
+                    self.assertIs(w.global_view,layer)
+                    w.set_global_view(next_scene)
+                    self.assertEqual(w.skin,next_ui)
+                    self.assertEqual(w.global_theme,next_scene)
+                finally:
+                    w.close()
+                    w.meter.db.close()
+                    w.deleteLater()
+                    self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     def test_surface_ranges_and_hysteresis(self):
         for color, expected in (('#000003','black'),('#181818','gray'),('#787878','mid'),
                                 ('#d5f7fc','light'),('#ffffff','light')):
             self.assertEqual(surface_style(color), expected)
         self.assertEqual(surface_style('#919191','light'), 'light')
         self.assertEqual(surface_style('#989898','mid'), 'mid')
+
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_wrong_colour_waits_then_starts_without_reselecting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            w = QtHUDWindow(home=root/'home',data=root/'data',start_services=False)
+            try:
+                frame = dict(x=0,y=0,width=1100,height=740)
+                w.host = dict(frame,hwnd=1)
+                w.visible = w.app_active = True
+                w.set_skin('forest')
+                for scene,wrong,matched in (('cosmos','#D5F7FC','#000003'),('ocean','#000003','#D5F7FC')):
+                    w.set_global_view(scene)
+                    w._scene_host = 1
+                    def sample(color):
+                        w._surface_task = Future()
+                        w._surface_task.set_result(color)
+                        w._theme_check_at = float('inf')
+                        w._sync_global_view()
+                    with patch('hud_qt.client_frame',return_value=frame), \
+                            patch.object(w.global_view,'sync') as show, \
+                            patch.object(w.global_view,'suspend') as pause, \
+                            patch.object(w,'_theme_message') as hint:
+                        sample(wrong)
+                        sample(wrong)
+                        self.assertFalse(w._scene_ready())
+                        self.assertEqual(hint.call_count,1)
+                        self.assertTrue(pause.called)
+                        show.assert_not_called()
+                        sample(matched)
+                        self.assertTrue(w._scene_ready())
+                        self.assertEqual(w.skin,'forest')
+                        show.assert_called_once()
+                        self.assertEqual(w.global_theme,scene)
+            finally:
+                w.close()
+                w.meter.db.close()
+                w.deleteLater()
+                self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     def test_scenes_are_distinct_without_changing_the_underlying_surface(self):
         def sky(style, color):
@@ -69,7 +132,7 @@ class SceneAdaptationTests(unittest.TestCase):
             self.assertEqual(theme_code(skin),prefix+':'+raw)
 
     @unittest.skipUnless(os.name=='nt','Windows preview menu')
-    def test_view_menu_never_writes_host_or_copies_without_click(self):
+    def test_global_theme_menu_never_writes_host_or_copies_without_click(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             w = QtHUDWindow(home=root/'home', data=root/'data', start_services=False)
@@ -80,7 +143,8 @@ class SceneAdaptationTests(unittest.TestCase):
 
             def click(label):
                 menu = w._build_context_menu()
-                view = next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
+                parent = next(a.menu() for a in menu.actions() if a.text()==w.ui('外观主题'))
+                view = next(a.menu() for a in parent.actions() if a.text()==w.ui('Codex 全局主题'))
                 action = next(a for a in view.actions() if a.text()==w.ui(label))
                 view.popup(w.geometry().center())
                 self.app.processEvents()
@@ -95,9 +159,10 @@ class SceneAdaptationTests(unittest.TestCase):
                     for skin, label in (('cosmos','星空典藏'),('ocean','海洋世界')):
                         clipboard.reset_mock()
                         open_url.reset_mock()
-                        click('CODEX 全局视图 · '+label+'（预览）')
-                        self.assertEqual(w.skin,skin)
-                        click('全局视图配色…')
+                        click(label)
+                        self.assertEqual(w.global_theme,skin)
+                        self.assertEqual(w.skin,'forest')
+                        click('全局主题配色…')
                         dialog = w.palette_dialog
                         self.assertTrue(dialog.isVisible())
                         self.assertEqual(dialog.scroll.horizontalScrollBar().maximum(),0)
@@ -117,7 +182,7 @@ class SceneAdaptationTests(unittest.TestCase):
                         press('打开 Codex 设置…')
                         self.assertEqual(open_url.call_args.args[0].toString(),'codex://settings')
                         self.assertEqual(config.read_bytes(),source)
-                    click('CODEX 全局视图 · 海洋世界（预览）')
+                    click('关闭')
                     self.assertIsNone(w.global_view)
                     self.assertEqual(w.skin,'forest')
                 self.assertEqual(read_preferences(w.preferences_path)['display']['hidden_scene_tips'],['cosmos'])

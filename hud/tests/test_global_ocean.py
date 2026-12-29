@@ -46,34 +46,36 @@ class OceanTests(unittest.TestCase):
                 self.assertGreater(sand.red(), sand.blue())
 
     @unittest.skipUnless(os.name=='nt', 'Windows preview menu')
-    def test_switch_views_restore_saved_skin_and_show_only_relevant_controls(self):
+    def test_global_themes_have_their_own_menu_and_relevant_controls(self):
         from hud_qt import QtHUDWindow
         from skins import read_preferences
         with tempfile.TemporaryDirectory() as folder:
             w = QtHUDWindow(home=Path(folder)/'home', data=Path(folder)/'data', start_services=False)
             try:
                 w.set_skin('forest')
-                before = w.preferences_path.read_bytes()
                 for click, expected in (('ocean','ocean'), ('cosmos','cosmos'),
-                                        ('ocean','ocean'), ('ocean',None)):
+                                        ('ocean','ocean'), ('off','off')):
                     menu = w._build_context_menu()
                     view = next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
-                    actions = {a.text(): a for a in view.actions()}
-                    entries = {key: actions[w.ui('CODEX 全局视图 · '+name+'（预览）')]
-                               for key,name in [('ocean','海洋世界'),('cosmos','星空典藏')]}
-                    self.assertEqual(w.ui('显示星座名称') in actions, w.skin=='cosmos')
+                    parent = next(a.menu() for a in menu.actions() if a.text()==w.ui('外观主题'))
+                    scenes = next(a.menu() for a in parent.actions() if a.text()==w.ui('Codex 全局主题'))
+                    actions = {a.text(): a for a in scenes.actions() if not a.isSeparator()}
+                    self.assertFalse(set(actions).intersection(a.text() for a in view.actions()))
+                    entries = {key: actions[w.ui(name)] for key,name in
+                               [('ocean','海洋世界'),('cosmos','星空典藏'),('off','关闭')]}
+                    self.assertEqual(w.ui('显示星座名称') in actions, w.global_theme=='cosmos')
                     self.assertEqual([k for k,a in entries.items() if a.isChecked()],
-                                     [w.skin] if w.global_view else [])
+                                     [w.global_theme])
                     entries[click].trigger()
-                    self.assertEqual(w.skin, expected or 'forest')
-                    self.assertEqual(bool(w.global_view), bool(expected))
-                    self.assertEqual(w.preferences_path.read_bytes(), before)
+                    self.assertEqual(w.skin,'forest')
+                    self.assertEqual(bool(w.global_view),expected!='off')
+                    self.assertEqual(read_preferences(w.preferences_path)['global_theme'],expected)
                     menu.deleteLater()
                 w.set_global_view('ocean')
                 w.set_scale(1.25)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'forest')
                 w.set_skin('industrial')
-                self.assertIsNone(w.global_view)
+                self.assertIsInstance(w.global_view,OceanFrame)
                 self.assertEqual(read_preferences(w.preferences_path)['skin'],'industrial')
             finally:
                 w.close()
@@ -83,6 +85,7 @@ class OceanTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name=='nt','Windows click-through')
     def test_school_moves_without_repainting_water_or_intercepting_mouse(self):
+        from hud_fixtures import expose_test_host
         from hud_qt import _qt_host_frame
         host = QWidget(None, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
         host.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -97,6 +100,7 @@ class OceanTests(unittest.TestCase):
             user.WindowFromPoint.argtypes = [wintypes.POINT]
             user.WindowFromPoint.restype = wintypes.HWND
             initial = foreground_window()
+            expose_test_host(hwnd)
             with patch('global_ocean.motion_allowed',return_value=True):
                 for w,h in ((750,480),(600,370)):
                     host.resize(w,h)
