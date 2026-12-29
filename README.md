@@ -5,7 +5,7 @@
 
 # Astra Take Me Away
 
-**Windows x64** · Codex Desktop · v1.4.0
+**Windows x64** · Codex Desktop · v1.4.1
 
 ---
 
@@ -13,14 +13,14 @@
 
 在 Codex 桌面版对话旁实时查看生成速度、上下文占用、剩余额度和模型指纹。
 
-**Windows 内测** · [让鱼群游过代码，或把整个 Codex 窗口变成星图。](#codex-全局主题)
+**Windows 正式版** · [让鱼群游过代码，或把整个 Codex 窗口变成星图。](#codex-全局主题)
 
 **目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[Codex 全局主题](#codex-全局主题) · [精选主题](#精选主题) · [三种视图](#三种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### 快速开始
 
 > [!IMPORTANT]
-> **需要代理时**，v1.4.1-beta.1 起可在「设置与更新 → 抽检代理」选择 Windows 系统代理或自定义 HTTP 代理，无需开启 TUN。v1.4.0 稳定版可沿用进程代理环境变量或 TUN。能直连可跳过。
+> **需要代理时**，v1.4.1 可在「设置与更新 → 抽检代理」选择 Windows 系统代理或自定义 HTTP 代理，无需开启 TUN。能直连可跳过。
 
 1. **[下载已发布的 Windows 安装包 · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**：在 **Assets** 里选不带 `delta` 的 Windows x64 安装包。
 2. **安装**：在浏览器按 `Ctrl + J` 找到 `.exe`，双击运行，按默认选项点「安装」→「完成」。
@@ -38,7 +38,7 @@
 <details>
 <summary>抽检连接超时，或者看不到浮窗？</summary>
 
-- **使用内网 VPN** 时可保留原有路由。加入内测并升级后，先试「Windows 系统代理」。如果 CLI 不支持或仍然超时，选择「自定义 HTTP 代理」并填写代理客户端实际的 HTTP 或混合端口。[抽检代理说明](使用说明.md#抽检代理)
+- **使用内网 VPN** 时可保留原有路由。先试「Windows 系统代理」。如果 CLI 不支持或仍然超时，选择「自定义 HTTP 代理」并填写代理客户端实际的 HTTP 或混合端口。[抽检代理说明](使用说明.md#抽检代理)
 - **只看到设置窗口？**：双击桌面快捷方式，按「设置与更新」中的连接提示操作，遇到采集故障可点「重试采集」。浮窗收起时，单击 Codex 输入栏统计条即可展开。
 
 </details>
@@ -47,7 +47,7 @@
 
 #### Codex 全局主题
 
-**Windows 内测版** · [查看 v1.4.1-beta.8 的更新说明](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1-beta.8)
+**Windows 正式版** · [查看 v1.4.1 更新说明](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1)
 
 右键浮窗，打开 **外观主题 → Codex 全局主题**。全局主题和浮窗皮肤分别保存，你可以让鱼群游过代码，也可以在星空下放一个海洋浮窗。两种场景都不阻挡点击。下图截自 Windows 版 Codex 的新聊天页，已遮挡个人信息。
 
@@ -59,10 +59,12 @@
 
 ![星空典藏实机截图，深色的 Codex 新聊天页上可见星点和星座连线](docs/images/astra-global-cosmos.png)
 
-<details>
-<summary>如何体验内测版、切换或恢复配色？</summary>
+**已知问题**　部分设备上星空的左侧栏和顶部仍比正文偏灰。边缘校色只能减轻色差，无法保证全窗一致。
 
-1. 首次安装请先下载[最新正式版](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)。在 **设置与更新** 中加入内测，检查更新并安装内测版。
+<details>
+<summary>如何切换或恢复配色？</summary>
+
+1. 首次安装请下载[最新正式版](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)。已有安装可在 **设置与更新** 中检查更新。
 2. 如果主题与底色不匹配，可选 **稍后**。如需应用推荐配色，请先保存工作，再选择 **应用配色并重启 Codex**。Astra 会备份原配色，并在重启后检查窗口底色。
 3. 在 **Codex 全局主题** 中选择 **关闭** 可隐藏场景。若要还原底色，请选 **恢复原配色…** 并确认重启。
 
@@ -147,14 +149,14 @@
 
 Monitor live generation speed, context window usage, remaining quota, and model fingerprints right beside Codex Desktop on Windows x64.
 
-**Windows beta** · [Watch fish swim past your code or turn the whole Codex window into a star map.](#codex-global-themes)
+**Windows v1.4.1** · [Watch fish swim past your code or turn the whole Codex window into a star map.](#codex-global-themes)
 
 **Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Codex global themes](#codex-global-themes) · [Featured themes](#featured-themes) · [Three views](#three-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### Quick Start
 
 > [!IMPORTANT]
-> **Using a proxy?** Starting in v1.4.1-beta.1, open **Settings & updates → Probe proxy** to use the Windows system proxy or a custom HTTP proxy without TUN. On stable v1.4.0, use process proxy environment variables or TUN. Skip this if you connect directly.
+> **Using a proxy?** In v1.4.1, open **Settings & updates → Probe proxy** to use the Windows system proxy or a custom HTTP proxy without TUN. Skip this if you connect directly.
 
 1. **[Download the published Windows installer · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**: Under **Assets**, choose the Windows x64 installer without `delta` in its name.
 2. **Install**: Press `Ctrl + J` in your browser to locate the `.exe`, double-click it, and keep the default options (**安装 / Install** → **完成 / Finish**).
@@ -172,7 +174,7 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 <details>
 <summary>Probes timing out or the HUD missing?</summary>
 
-- **Using an intranet VPN?** Keep your current routing rules. After opting into the beta and updating, try **Windows system proxy**. If the CLI lacks support or probes still time out, choose **Custom HTTP proxy** and enter your proxy client's HTTP or mixed port.
+- **Using an intranet VPN?** Keep your current routing rules. Try **Windows system proxy**. If the CLI lacks support or probes still time out, choose **Custom HTTP proxy** and enter your proxy client's HTTP or mixed port.
 - **Only the Settings window opened?**: Double-click the desktop shortcut and check the capture status message under Settings & Updates; click **Retry capture** (`重试采集`) if needed. When the HUD is collapsed, click the compact strip on the Codex input bar to expand it.
 
 </details>
@@ -181,7 +183,7 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 
 #### Codex global themes
 
-**Windows beta** · [See what’s new in v1.4.1-beta.8](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1-beta.8)
+**Windows stable release** · [See what’s new in v1.4.1](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1)
 
 Right-click the HUD and open **Theme → Codex global theme**. Astra saves the window and HUD themes separately, so you can pair an Ocean panel with a starry sky. Click through either scene as you work. These screenshots show the new chat screen in Codex for Windows with the interface set to Chinese. Personal details are masked.
 
@@ -193,10 +195,12 @@ Right-click the HUD and open **Theme → Codex global theme**. Astra saves the w
 
 ![Deep Cosmos in Codex for Windows with stars and constellation lines across the dark window](docs/images/astra-global-cosmos.png)
 
-<details>
-<summary>How do I try the beta, switch colors or restore my original palette?</summary>
+**Known issue**　In Deep Cosmos, the sidebar and title bar can still look grayer than the chat on some devices. Edge correction may only partially reduce the difference.
 
-1. For a new installation, start with the [latest stable release](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest). In **Settings & updates**, choose **Join beta**, check for updates and install the beta.
+<details>
+<summary>How do I switch colors or restore my original palette?</summary>
+
+1. For a new installation, start with the [latest stable release](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest). Existing users can check for updates in **Settings & updates**.
 2. If the background doesn’t match, choose **Later** to keep your current colors. To apply the suggested palette, save your work first, then choose **Apply colors and restart Codex**. Astra backs up your colors and checks the window after restart.
 3. Choose **Off** under **Codex global theme** to hide the scene. To restore the previous palette, choose **Restore original colors…** and confirm the restart.
 
