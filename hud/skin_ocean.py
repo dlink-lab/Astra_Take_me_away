@@ -844,7 +844,7 @@ def aquarium(p, rect, used, color):
 
 @lru_cache(maxsize=6)
 def water_light(points, scale):
-    # Decorations stay below the data line, never shift a reading or bridge missing rounds.
+    # 水纹沿有效点之间的曲线连续绘制，不移动测速点。
     ripple = QPainterPath(P(points[0][0], points[0][1] + 2))
     for (x, y), (u, v) in zip(points, points[1:]):
         count = max(2, math.ceil((u - x) / 2))
@@ -862,7 +862,7 @@ def water_light(points, scale):
 
 
 def wave_chart(p, runs, top, bottom, ink, t, selected, hovering, latest):
-    # Water ripples are decoration. Keep anchors and missing intervals identical to telemetry.
+    # 只有实际测速点参与峰值和悬停标记。
     peak = min((dot for run in runs for _, dot in run), key=lambda d: d.y(), default=None)
     for run in runs:
         path = QPainterPath(run[0][1])

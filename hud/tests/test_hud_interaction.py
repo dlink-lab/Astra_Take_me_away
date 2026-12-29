@@ -970,6 +970,42 @@ class HUDInteractionTests(unittest.TestCase):
                 self.assertEqual(w._hover_target, action)
                 self.assertFalse(w.grab().isNull())
 
+    def test_all_themes_connect_across_missing_turns_without_extra_readings(self):
+        from PySide6.QtCore import QRectF
+        from skins import SKINS
+        w = self.w
+
+        def render(rates):
+            samples = [dict(valid=v is not None, rate=v, number=i+11) for i, v in enumerate(rates)]
+            image = QImage(320, 84, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            w._hit_regions.clear()
+            with QPainter(image) as p:
+                p.setRenderHint(QPainter.Antialiasing)
+                w._paint_trend(p, QRectF(image.rect()), samples, w._active_theme(), show_latest=True)
+            return image
+
+        for skin in SKINS:
+            with self.subTest(skin=skin):
+                w.set_skin(skin)
+                w._hover_target = None
+                empty = render([None] * 10)
+                # 两个缺口，含连续两轮缺测，最后一轮也中断。平直曲线应穿过每个缺口。
+                rates = [51, 51, None, 51, 51, None, None, 51, 51, None]
+                image = render(rates)
+                hits = {key: (box, tip) for box, key, tip in w._hit_regions}
+                self.assertEqual(len(hits), len(rates))
+                for i in (2, 5, 6):
+                    box, tip = hits[f'trend-{i}']
+                    self.assertIn(f'#{i+11}', tip)
+                    self.assertIn('记录不完整', tip)
+                    self.assertNotIn('tok/s', tip)
+                    x = round(box.center().x())
+                    # 平直读数落在 y=50..56，避开赛博主题上下两条参考线。
+                    self.assertNotEqual(image.copy(x-3, 47, 6, 11), empty.copy(x-3, 47, 6, 11))
+                self.assertIn('51.0 tok/s', hits['trend-3'][1])
+                self.assertIn('记录不完整', hits['trend-9'][1])
+
     def test_trend_effect_follows_last_valid_point_across_interruptions(self):
         from PySide6.QtCore import QRectF
         from skins import SKINS

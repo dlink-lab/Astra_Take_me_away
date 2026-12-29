@@ -1429,27 +1429,25 @@ class HUDPainting:
         peak_text = self.ui(f'峰值 {peak:.1f}' if peak is not None else '峰值 —')
         rate = row.get('rate')
         reading = f'{rate:.1f} tok/s' if rate is not None else '—'
-        show_reading = show_latest or selected != len(samples)-1
-        if theme['shell'] == 'cosmos':
-            show_reading = hovering or (show_latest and row['valid'])
+        show_reading = (show_latest or selected != len(samples)-1) if row['valid'] else hovering
+        if theme['shell'] == 'cosmos' and hovering:
+            show_reading = True
         self._stat_text(p, header, Qt.AlignRight | Qt.AlignVCenter, reading if show_reading else peak_text)
         if hovering:
             cursor = first_x + selected*step
             p.setPen(QPen(_qcolor(theme['muted'], 74), .9, Qt.DashLine))
             p.drawLine(QPointF(cursor, top-3), QPointF(cursor, bottom+3))
         line_color = trend_color(self.display_options, theme)
-        # 按缺失点断开，每段内的平滑连接不超过相邻两个测量值。
-        runs = []
+        # 所有主题共用一条轨迹。缺测轮只占横轴和悬停区，不补读数，也不切断轨迹。
+        points = []
         for idx, item in enumerate(samples):
             if not item['valid']:
                 continue
-            if not idx or not samples[idx-1]['valid']:
-                runs.append([])
             fraction = (item['rate'] - floor) / (ceiling - floor)
             dot = QPointF(first_x + idx*step, bottom - (bottom-top)*fraction)
-            runs[-1].append((idx, dot))
-        # 中断轮次保留横轴位置和悬停读数。末点特效只跟随最后一段有效曲线。
-        latest = runs[-1][-1][0] if runs else None
+            points.append((idx, dot))
+        runs = [points] if points else []
+        latest = points[-1][0] if points else None
         if theme['shell']=='industrial':
             steam.recorder(p, runs, box, line_color, selected, hovering, latest,
                            self._scene, samples[-1].get('provisional'))
