@@ -83,31 +83,25 @@ def chip(p, rect, ink, *, badge=False, radius=6):
     p.restore()
 
 
-def tile(p, box, t, fill=None, edge=None):
-    # 星光透过同一层夜色，卡片只在上沿反光。
-    path = QPainterPath()
-    path.addRoundedRect(box, 7, 7)
-    shade = QLinearGradient(box.topLeft(), box.bottomLeft())
-    shade.setColorAt(0, tint('#233657', 88))
-    shade.setColorAt(0.28, tint(t['tile'], 105))
-    shade.setColorAt(1, tint(t['tile'], 48))
-    p.fillPath(path, shade)
-    if fill is not None and fill.alpha() != t['tile_alpha']:
-        p.fillPath(path, fill)
-    if edge:
-        p.strokePath(path, stroke(edge, 0.9))
-    rim = QLinearGradient(box.topLeft(), box.topRight())
-    for pos, alpha in ((0, 0), (0.25, 68), (0.72, 100), (1, 0)):
-        rim.setColorAt(pos, tint('#d7eaff', alpha))
-    p.setPen(QPen(rim, 0.85))
-    p.drawLine(box.topLeft(), box.topRight())
+def tile(p, box, t, fill, edge):
+    # 常态直接露出星空。指纹悬停只亮起柔光，强不一致保留警示框。
+    if edge is None:
+        return
+    if fill.alpha() != t['tile_alpha']:
+        p.setPen(stroke(edge, 0.9))
+        p.setBrush(fill)
+        p.drawRoundedRect(box, 7, 7)
+    else:
+        p.translate(box.center())
+        p.scale(box.width() / box.height(), 1)
+        glow(p, P(), box.height() / 2, edge, 42)
 
 
 def night_sky(p, w, bottom):
     # 按行固定星位。展开明细不会让上半屏的星星重新随机排列。
     rng = Random(731)
-    glow(p, P(w * 0.92, -24), w * 0.96, '#507fbb', 69)
-    glow(p, P(w * 0.17, 276), w * 0.72, '#203d78', 38)
+    glow(p, P(w * 0.92, -24), w * 0.76, '#507fbb', 32)
+    glow(p, P(w * 0.17, 276), w * 0.60, '#203d78', 12)
     for y in range(5, int(bottom), 24):
         for _ in range(14):
             pos = P(rng.uniform(5, w - 5), y + rng.uniform(0, 24))
@@ -115,7 +109,7 @@ def night_sky(p, w, bottom):
             if pos.y() < bottom:
                 disk(p, pos, radius, tint('#e4efff', int(138 * radius ** 1.5)))
     for x, y, r in ((0.73, 35, 3.6), (0.035, 103, 2.7), (0.48, 176, 3.3),
-                    (0.94, 241, 2.6), (0.29, 298, 3.5), (0.97, 377, 3.8),
+                    (0.94, 241, 2.6), (0.29, 312, 2.6), (0.97, 377, 3.8),
                     (0.61, 408, 2.5), (0.80, 497, 3.1), (0.24, 568, 3.5)):
         if y < bottom:
             pos = P(w * x, y)
@@ -219,6 +213,8 @@ def shell(p, w, h, t, pill, compact, stops):
     p.setClipPath(path, Qt.IntersectClip)
     gradient = QLinearGradient(0, 0, 0, h)
     gradient.setColorAt(0, tint(t['surface'], t['surface_alpha']))
+    if not pill:
+        gradient.setColorAt(0.38, QColor('#000003'))
     gradient.setColorAt(1, QColor(t['bg']))
     p.fillPath(path, gradient)
     if pill:
@@ -554,9 +550,6 @@ def comet_head(p, end, ink, back):
 
 def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
     p.save()
-    mid = box.center().y()
-    p.setPen(QPen(tint(t['border'], 26), 0.75, Qt.DashLine))
-    line(p, box.left(), mid, box.right(), mid)
     # 缺测轮保留横坐标和悬停区，只连接实际测速点。
     run = [point for section in runs for point in section]
     if run:
@@ -566,14 +559,6 @@ def comet_plot(p, runs, box, ink, t, selected, hovering, latest, scene=None):
         samples = []
         if len(dots) > 1:
             path, slope = spline(dots)
-            area = QPainterPath(path)
-            area.lineTo(end.x(), box.bottom() + 2)
-            area.lineTo(dots[0].x(), box.bottom() + 2)
-            area.closeSubpath()
-            veil = QLinearGradient(0, box.top(), 0, box.bottom() + 2)
-            for stop, alpha in ((0, 28), (0.75, 8), (1, 0)):
-                veil.setColorAt(stop, tint(ink, alpha))
-            p.fillPath(area, veil)
             trace = QLinearGradient(dots[0].x(), 0, end.x(), 0)
             for stop, alpha in ((0, 62), (0.55, 148), (1, 223)):
                 trace.setColorAt(stop, tint(ink, alpha))
@@ -678,9 +663,6 @@ def constellation_bar(p, box, percent, ticks, band, t):
     p.save()
     points = sky_points(box, ticks)
     color = t['quota_bar'][band]
-    tile(p, box, t)
-    p.setPen(QPen(tint(t['border'], 32), 0.8, Qt.DashLine))
-    line(p, box.left() + 6, box.center().y(), box.right() - 6, box.center().y())
     p.setFont(font(9))
     p.setPen(QColor('#a2bce1'))
     caption = {5: 'Cassiopeia', 7: 'Ursa Major'}.get(ticks, '')
@@ -807,16 +789,19 @@ def black_hole(p, center, color):
 
 
 def atlas_void(p, track):
-    p.fillRect(track, QColor(ATLAS_NIGHT))
+    # 空余区只留星点刻度，透出真实背景。
     cy = track.center().y()
-    radius = 1.45 * track.height()
-    p.setBrush(Qt.NoBrush)
-    p.setPen(stroke(tint('#729ad4', 52), 0.7))
-    for x in range(22, int(track.width()), 26):
-        arc = QRectF(track.left() + x - radius, cy - radius, radius * 2, radius * 2)
-        p.drawArc(arc, -38 * 16, 76 * 16)
-    p.setPen(QPen(tint('#729ad4', 70), 0.65, Qt.DashLine))
-    line(p, track.left(), cy, track.right(), cy)
+    for i in range(1, 20):
+        pt = P(track.left() + track.width() * i / 20, cy)
+        disk(p, pt, 0.95 if i % 2 == 0 else 0.6, tint(SILVER, 140 if i % 2 == 0 else 88))
+    star(p, P(track.right() - 3, cy), 3, tint(SILVER, 178))
+
+
+def atlas_wash(p, bar, color, alpha):
+    wash = QLinearGradient(bar.topLeft(), bar.bottomLeft())
+    for pos, intensity in ((0, 0), (0.32, 0.78), (0.5, 1), (0.68, 0.78), (1, 0)):
+        wash.setColorAt(pos, tint(color, alpha * intensity))
+    p.fillRect(bar, wash)
 
 
 @lru_cache(maxsize=16)
@@ -827,17 +812,7 @@ def atlas_band(width, height, color, index):
     tile.fill(Qt.transparent)
     with QPainter(tile) as p:
         p.setRenderHint(QPainter.Antialiasing)
-        base = QColor(color)
-        wash = QLinearGradient(0, 0, 0, height)
-        for pos, shade in ((0, 135), (0.25, 100), (0.75, 106), (1, 145)):
-            wash.setColorAt(pos, base.darker(shade))
-        p.fillRect(QRectF(0, 0, width, height), wash)
-        p.setPen(stroke(tint('#d8e6fa', 36), 0.65))
-        for x in range(-8, math.ceil(width), 4):
-            line(p, x, height, x + 0.55 * height, 0)
-        p.setPen(stroke(tint('#d8e6fa', 68), 0.65))
-        for y in (1.1, height - 1.1):
-            line(p, 0, y, width, y)
+        atlas_wash(p, QRectF(0, 0, width, height), color, 235)
         if width > 16:
             rng = Random(1710 + index * 53)
             count = max(2, 1 + round((width - 10) / 15))
@@ -856,9 +831,6 @@ def atlas_band(width, height, color, index):
                     p.setBrush(QColor('#071024'))
                     p.drawEllipse(pt, 1.7, 1.7)
                     disk(p, pt, 0.72, '#e4eefc')
-        if index:
-            p.setPen(stroke('#cadcf5', 0.95))
-            line(p, 0.47, 0, 0.47, height)
     return tile
 
 
@@ -895,22 +867,6 @@ def spectrum_bar(p, box, fraction, t):
         if abs(ax - ex) < 9:
             ex = ax + 9 if ax + 15 <= box.right() else ax - 10
         eclipse(p, P(ex, cy), accent)
-    p.setBrush(Qt.NoBrush)
-    p.setPen(stroke(t['danger'] if critical else '#729ad4', 0.9))
-    for x, direction in ((box.left(), -1), (box.right(), 1)):
-        p.save()
-        p.translate(x, cy)
-        p.scale(direction, 1)
-        for sign in (-1, 1):
-            curl = QPainterPath(P(0, 2 * sign))
-            curl.cubicTo(3.8, 9 * sign, 6, 0.5 * sign, 2.7, 2.2 * sign)
-            p.drawPath(curl)
-        line(p, 0, 0, 3.6, 0)
-        p.restore()
-    p.setPen(stroke(t['danger'] if critical else '#5a7fb8', 1.05))
-    p.drawRoundedRect(box, 3.5, 3.5)
-    p.setPen(stroke(tint('#c4d6f0', 65), 0.55))
-    p.drawRoundedRect(box.adjusted(1.3, 1.3, -1.3, -1.3), 2.2, 2.2)
     p.setPen(stroke(accent, 1.1))
     line(p, ax, box.top() - 1.5, ax, box.bottom() + 1.5)
     p.setPen(stroke('#eef5ff', 1))

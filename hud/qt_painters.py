@@ -1160,8 +1160,6 @@ class HUDPainting:
             else:
                 mask.addRoundedRect(track, 3.5 if sky else 5, 3.5 if sky else 5)
             p.setClipPath(mask, Qt.IntersectClip)
-            if sky:
-                cosmos.atlas_void(p,track)
             cursor = track.left()
             total = 0
             for index, (key, name, tint, count) in enumerate(segments):
@@ -1184,7 +1182,12 @@ class HUDPainting:
                 if theme['shell']=='ocean' and key=='rest':
                     tint='#9fd0e6'
                 if sky:
-                    if key != 'free':
+                    if key == 'free':
+                        p.save()
+                        p.setClipRect(bar, Qt.IntersectClip)
+                        cosmos.atlas_void(p, track)
+                        p.restore()
+                    else:
                         cosmos.atlas_segment(p,bar,'#647b99' if key=='rest' else tint,index)
                 elif theme['shell']=='industrial':
                     steam.liquid(p,bar,tint,key=='free')
@@ -1192,7 +1195,9 @@ class HUDPainting:
                     forest.bevel(p,bar,tint)
                 else:
                     p.fillRect(bar, _qcolor(tint,120) if key=="free" and theme["shell"]=="ocean" else QColor(tint))
-                if active:
+                if active and sky:
+                    cosmos.atlas_wash(p, bar, theme['fg'], 88)
+                elif active:
                     p.fillRect(bar, _qcolor('#ffffff', 43))
                     p.setPen(QPen(QColor(theme['fg']), 1.2))
                     p.setBrush(Qt.NoBrush)
@@ -1238,8 +1243,9 @@ class HUDPainting:
                 link_box.adjust(0,0,-12,0)
             p.drawText(link_box,Qt.AlignRight | Qt.AlignVCenter,caption)
             if expanded:
-                p.setPen(QPen(border, 1))
-                p.drawLine(QPointF(x, y+62), QPointF(x+width, y+62))
+                if not sky:
+                    p.setPen(QPen(border, 1))
+                    p.drawLine(QPointF(x, y+62), QPointF(x+width, y+62))
                 p.setFont(self._font(11, medium=True))
                 p.setPen(QColor(theme['muted']))
                 if rows:
@@ -1285,8 +1291,9 @@ class HUDPainting:
                     p.setPen(QColor(theme['fg']))
                     self._stat_text(p, QRectF(x+width-62, pos, 62, CONTEXT_ROW), Qt.AlignVCenter | Qt.AlignRight, label)
                     pos += CONTEXT_ROW
-                p.setPen(QPen(border, 1))
-                p.drawLine(QPointF(x, pos+3), QPointF(x+width, pos+3))
+                if not sky:
+                    p.setPen(QPen(border, 1))
+                    p.drawLine(QPointF(x, pos+3), QPointF(x+width, pos+3))
                 for i, (title, key) in enumerate((('缓存输入', 'cached'), ('新增输入', 'fresh'), ('本次输出', 'output'))):
                     cell = QRectF(x+i*width/3, pos+8, width/3, 16)
                     p.setFont(self._font(12))
@@ -1812,7 +1819,7 @@ class HUDPainting:
                     for dy in range(7,int(box.height()-6),4):
                         forest.px(p,box.left()+column*cell_w,box.top()+dy,2,2,'#3c7d53')
             if theme['shell']=='cosmos':
-                p.setPen(cosmos.stroke(_qcolor(theme['border'],50),.8))
+                p.setPen(cosmos.stroke(_qcolor(theme['border'],24),.8))
                 for column in range(1,4):
                     x=box.left()+column*cell_w
                     cosmos.line(p,x,box.top()+7,x,box.bottom()-7)
@@ -1883,7 +1890,7 @@ class HUDPainting:
         if theme['shell']=='forest':
             for x in range(int(pad),int(w-pad),5):
                 forest.px(p,x,y,3,2,theme['dim'])
-        elif theme['shell'] != 'ocean':
+        elif theme['shell'] not in ('ocean', 'cosmos'):
             p.drawLine(QPointF(pad, y), QPointF(w - pad, y))
         if theme['shell'] == 'paper':
             p.drawLine(QPointF(pad, y+2), QPointF(w-pad, y+2))

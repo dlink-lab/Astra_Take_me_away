@@ -300,6 +300,50 @@ class HUDInteractionTests(unittest.TestCase):
             self.assertIsNone(w._scene.next_meteor)
             self.assertFalse(w._activity_timer.isActive())
 
+    def test_cosmos_modules_leave_sky_visible_except_hover_and_warning(self):
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor
+        import skin_art
+        import skin_cosmos as cosmos
+        from skins import hud_theme
+        theme = hud_theme('cosmos')
+        sky = QImage(320, 70, QImage.Format_ARGB32_Premultiplied)
+        sky.fill(QColor(theme['surface']))
+        with QPainter(sky) as p:
+            cosmos.night_sky(p, 320, 70)
+        box = QRectF(8, 8, 304, 54)
+        image = sky.copy()
+        with QPainter(image) as p:
+            for slot in range(4):
+                skin_art.tile(p, box, theme, QColor(theme['tile']), slot=slot)
+            cosmos.comet_plot(p, [], box, theme['green'], theme, 0, False, None)
+        self.assertEqual(image, sky)
+        for ticks in (5, 7):
+            image = sky.copy()
+            with QPainter(image) as p:
+                cosmos.constellation_bar(p, box, 58, ticks, 'normal', theme)
+            self.assertEqual(image.copy(9, 8, 302, 3), sky.copy(9, 8, 302, 3))
+            self.assertEqual(image.copy(10, 15, 30, 23), sky.copy(10, 15, 30, 23))
+            self.assertNotEqual(image, sky)
+        for warning in (False, True):
+            image = sky.copy()
+            ink = QColor(theme['danger'] if warning else theme['accent'])
+            fill = QColor(ink) if warning else QColor(theme['tile'])
+            if warning:
+                fill.setAlpha(46)
+            with QPainter(image) as p:
+                skin_art.tile(p, box, theme, fill, ink)
+            # 深蓝背景叠加半透明警示后仍含蓝色，比较叠加前后的色差。
+            before, after = sky.pixelColor(160, 35), image.pixelColor(160, 35)
+            red_gain = after.red() - before.red()
+            blue_gain = after.blue() - before.blue()
+            if warning:
+                self.assertGreater(red_gain, blue_gain)
+                self.assertNotEqual(image.pixelColor(8, 35), sky.pixelColor(8, 35))
+            else:
+                self.assertGreater(blue_gain, red_gain)
+                self.assertEqual(image.pixelColor(8, 35), sky.pixelColor(8, 35))
+
     def test_cosmos_comet_bridges_missing_turns_without_inventing_dots(self):
         from PySide6.QtGui import QColor
         from PySide6.QtCore import QRectF
@@ -349,6 +393,19 @@ class HUDInteractionTests(unittest.TestCase):
 
     def test_cosmos_atlas_uses_real_usage_and_stable_engraving(self):
         import skin_cosmos as cosmos
+        from PySide6.QtCore import QRectF
+        from skins import hud_theme
+        # 空余区只画星点。常态与临界用量均无上下边线、两端卷饰。
+        track = QRectF(10, 8, 280, 14)
+        for fraction in (0.199, 0.95, 1):
+            image = QImage(300, 30, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            with QPainter(image) as p:
+                cosmos.atlas_void(p, track)
+                cosmos.spectrum_bar(p, track, fraction, hud_theme('cosmos'))
+            self.assertTrue(all(image.pixelColor(150, y).alpha() == 0 for y in (8, 9, 21, 22)))
+            self.assertTrue(all(image.pixelColor(x, 15).alpha() == 0 for x in (7, 293)))
+            self.assertGreater(image.pixelColor(150, 15).alpha(), 0)
         w = self.w
         w._init_demo_data()
         w.set_skin('cosmos')
