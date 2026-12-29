@@ -31,6 +31,7 @@ from widget_control import WidgetRequests, SHOW_PANEL
 ROOT = Path(os.environ['LOCALAPPDATA']) / release.APP_ID
 OPEN = release.APP_ID + '-settings'
 STOP = release.APP_ID + '-shutdown'
+PREVIEW = release.APP_ID + '-preview-cosmos'
 LAUNCHER = release.APP_ID + '-launcher'
 
 
@@ -120,9 +121,10 @@ def main():
     legacy_handoff(data)
     background = '--background' in sys.argv
     panel = '--panel' in sys.argv
+    preview = '--preview-cosmos' in sys.argv
     if ipc.running():
         if not background:
-            ipc.send(SHOW_PANEL if panel else OPEN, lambda: None)
+            ipc.send(PREVIEW if preview else SHOW_PANEL if panel else OPEN, lambda: None)
         return 0
 
     from PySide6.QtCore import QSettings, QTimer
@@ -150,8 +152,11 @@ def main():
             return
         QTimer.singleShot(0, hud, hud.close)
 
-    hud.open_requests.actions.update({OPEN: hud.show_settings, STOP: shutdown})
-    if panel:
+    hud.open_requests.actions.update({OPEN: hud.show_settings, STOP: shutdown,
+                                      PREVIEW: lambda: hud.set_global_sky(True)})
+    if preview:
+        hud.set_global_sky(True)
+    elif panel:
         hud.show_centered_panel()
     elif not background:
         hud.show_settings()

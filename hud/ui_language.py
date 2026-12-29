@@ -201,6 +201,7 @@ EN = {
     "输入栏统计条": "Input strip",
     "独立悬浮胶囊": "Floating pill",
     "常驻完整面板": "Full panel",
+    "CODEX 全局视图 · 星空典藏（预览）": "Codex global view · Deep Cosmos (preview)",
     "选择绑定对话": "Select a chat",
     "自动跟随当前 Codex 对话": "Following the active Codex chat",
     "恢复自动跟随当前对话": "Resume following Codex",

@@ -87,6 +87,7 @@ class RuntimeEngine:
         self.language = prefs.get('language', 'system')
         self.beta_updates = prefs.get('beta_updates', False)
         self.skin = prefs['skin']
+        self.preview_previous_skin = None
         self.minimal = prefs['minimal']
         self.compact = prefs['compact']
         self.view_mode = prefs['view_mode']
@@ -1518,7 +1519,7 @@ class RuntimeEngine:
         try:
             write_preferences(
                 self.preferences_path,
-                self.skin,
+                self.preview_previous_skin or self.skin,
                 self.minimal,
                 self.compact,
                 self.pin,

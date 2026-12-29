@@ -1351,6 +1351,12 @@ class DialogActions:
             vg.addAction(act)
             view_sub.addAction(act)
         view_sub.addSeparator()
+        if os.name == 'nt' and not self._demo_mode:
+            sky = view_sub.addAction('CODEX 全局视图 · 星空典藏（预览）')
+            sky.setCheckable(True)
+            sky.setChecked(self.global_sky is not None)
+            sky.triggered.connect(self.set_global_sky)
+            view_sub.addSeparator()
         zg = QActionGroup(view_sub)
         for val in (0.75, 1.0, 1.25, 1.5, 2.0):
             label = f'缩放 {val:.0%}' + (' · 默认' if val == 1.0 else '')

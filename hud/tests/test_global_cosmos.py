@@ -1,0 +1,118 @@
+"""Native click-through, temporary settings and drawing checks for the Codex preview."""
+import ctypes
+from ctypes import wintypes
+import os
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PySide6.QtCore import QRect, Qt, QEvent
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QApplication, QWidget
+
+from global_cosmos import SkyFrame, client_frame, paint_sky
+from native_window import foreground_window, windows_dll
+
+
+class SkyTests(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+
+    def test_sky_does_not_paint_the_reading_column(self):
+        for width, height in ((480,340), (1100,740), (1920,1032)):
+            image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+            image.fill(Qt.transparent)
+            with QPainter(image) as p:
+                paint_sky(p,width,height)
+            area = QRect(width*3//10, height//5, width*4//10, height*3//5)
+            clear = QImage(area.size(),image.format())
+            clear.fill(Qt.transparent)
+            self.assertEqual(image.copy(area), clear)
+            self.assertGreater(image.pixelColor(width//2,height-2).alpha(),0)
+
+    @unittest.skipUnless(os.name == 'nt','Windows client area')
+    def test_native_input_visibility_reposition_and_restore(self):
+        from hud_qt import _qt_host_frame
+        host = QWidget(None,Qt.Tool|Qt.FramelessWindowHint|Qt.WindowDoesNotAcceptFocus)
+        host.setAttribute(Qt.WA_ShowWithoutActivating)
+        screen = self.app.primaryScreen().availableGeometry()
+        host.setGeometry(screen.left()+50,screen.top()+60,740,476)
+        sky = SkyFrame()
+        try:
+            host.show()
+            self.app.processEvents()
+            hwnd = int(host.winId())
+            owner = dict(hwnd=hwnd,pid=os.getpid())
+            self.assertIsNone(client_frame(dict(owner,pid=os.getpid()+1)))
+            previous = foreground_window()
+            user = windows_dll('user32')
+            user.WindowFromPoint.argtypes = [wintypes.POINT]
+            user.WindowFromPoint.restype = wintypes.HWND
+            with patch('global_cosmos.motion_allowed',return_value=True):
+                for width, height in ((740,476), (612,391)):
+                    host.resize(width,height)
+                    host.move(host.x()+10, host.y()+10)
+                    self.app.processEvents()
+                    native = client_frame(owner)
+                    local = _qt_host_frame(native, self.app.screens())
+                    area = QRect(local['x'],local['y'],local['width'],local['height'])
+                    sky.sync(area, hwnd, dict(active=True,speed_numeric=37), True)
+                    self.app.processEvents()
+                    self.assertEqual(sky.geometry(), area)
+                    self.assertTrue(sky.flight.timer.isActive())
+                    self.assertEqual(previous, foreground_window())
+                    self.assertEqual(user.GetWindow(hwnd, 3), int(sky.winId()))
+                    self.assertEqual(user.GetWindow(int(sky.winId()), 3), int(sky.flight.winId()))
+                    for window in (sky,sky.flight):
+                        handle = int(window.winId())
+                        flags = user.GetWindowLongPtrW(handle,-20)
+                        self.assertEqual(flags & 0x08080020, 0x08080020)
+                        self.assertFalse(flags & 8)
+                    for x,y in ((4,25), (native['width']//2,9),(12,native['height']-4)):
+                        self.assertEqual(user.WindowFromPoint(wintypes.POINT(native['x']+x,native['y']+y)),hwnd)
+                sky.sync(area, hwnd, {}, False)
+                self.assertFalse(sky.flight.isVisible())
+                self.assertFalse(sky.flight.timer.isActive())
+                host.showMinimized()
+                self.app.processEvents()
+                self.assertIsNone(client_frame(owner))
+                sky.suspend()
+                self.assertFalse(sky.isVisible())
+        finally:
+            sky.dispose()
+            host.close()
+            host.deleteLater()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
+    @unittest.skipUnless(os.name == 'nt','Windows client area')
+    def test_menu_preview_never_saves_the_temporary_skin(self):
+        from hud_qt import QtHUDWindow
+        from skins import read_preferences
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+            try:
+                w.set_skin('industrial')
+                before=w.preferences_path.read_bytes()
+                for opening in (True,False):
+                    menu=w._build_context_menu()
+                    submenu=next(a.menu() for a in menu.actions() if a.text()==w.ui('视图'))
+                    act=next(a for a in submenu.actions() if 'Codex' in a.text() or 'CODEX' in a.text())
+                    self.assertEqual(act.isChecked(),not opening)
+                    act.trigger()
+                    self.assertEqual(w.skin,'cosmos' if opening else 'industrial')
+                    self.assertEqual(w.preferences_path.read_bytes(),before)
+                    menu.deleteLater()
+                w.set_global_sky(True)
+                w.set_scale(1.25)
+                self.assertEqual(read_preferences(w.preferences_path)['skin'],'industrial')
+                w.set_skin('forest')
+                self.assertIsNone(w.global_sky)
+                self.assertEqual(read_preferences(w.preferences_path)['skin'],'forest')
+            finally:
+                w.close()
+                w.meter.db.close()
+                w.deleteLater()
+                self.app.sendPostedEvents(None,QEvent.DeferredDelete)

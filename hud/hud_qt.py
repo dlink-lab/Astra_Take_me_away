@@ -49,6 +49,7 @@ import skin_forest
 import skin_art
 from skin_scene import motion_allowed
 import skin_cosmos
+import global_cosmos
 from hud_model import QUOTA_ROW_HEIGHT
 from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
 from runtime import RuntimeEngine
@@ -259,6 +260,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._hover_tooltip: str = ''
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
+        self.global_sky = None
         self.settings_dialog = None
         self.display_dialog = None
         self.guard_dialog = None
@@ -415,6 +417,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _ui_hide(self):
         self._appear_timer.stop()
+        if self.global_sky:
+            self.global_sky.suspend()
         if self._watch_dialog and not self._watch_dialog.keep_visible and self._watch_dialog.isVisible():
             self._watch_dialog.hide()
         self._expand_timer.stop()
@@ -850,6 +854,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self.app_active = False
                 self._ui_hide()
                 return
+            if self.global_sky:
+                self._sync_global_sky()
             if self.composer_strip and self._display_state == 'pill':
                 self.update_composer_dots(self._paint_snapshot['composer'][2])
             allowed = self._sampling_windows()
@@ -872,6 +878,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             if self.skin == 'transparent' and not inline and time.monotonic() - self.color_sample_at >= 1.0:
                 self._sample_panel_background(allowed)
         else:
+            if self.global_sky:
+                self.global_sky.suspend()
             self._set_hover(False)
 
     def _sampling_windows(self):
@@ -897,6 +905,39 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.update()
 
     # --- Preference actions ---
+    def _sync_global_sky(self):
+        native = global_cosmos.client_frame(self.host) if self.visible and self.app_active else None
+        if not native:
+            self.global_sky.suspend()
+            return
+        frame = _qt_host_frame(native, QApplication.screens())
+        area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
+        self.global_sky.sync(area, self.host['hwnd'], self._paint_snapshot['turn'],
+                             self.display_options.get('cosmos_motion', True))
+
+    def set_global_sky(self, enabled):
+        if self.closed or bool(self.global_sky) == enabled:
+            return
+        if enabled:
+            self.preview_previous_skin = self.skin
+            self.global_sky = global_cosmos.SkyFrame()
+            self.skin = 'cosmos'
+        else:
+            self.global_sky.dispose()
+            self.global_sky = None
+            self.skin = self.preview_previous_skin
+            self.preview_previous_skin = None
+        self.apply_skin()
+        self.draw()
+        if enabled:
+            self._sync_global_sky()
+
+    def set_skin(self, skin):
+        if self.global_sky and skin in SKINS:
+            self.global_sky.dispose()
+            self.global_sky = self.preview_previous_skin = None
+        super().set_skin(skin)
+
     def apply_skin(self):
         if self._scene:
             # 动画回调会引用旧场景，先断开引用再释放该主题的贴图。
@@ -1457,6 +1498,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                                     running=bool(auto.guard_batch), error=auto.guard.error or self.guard_poller.error)
         value['fingerprint'] = latest.snapshot() if latest else dict(
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
+        if self.global_sky:
+            sky = self.global_sky
+            value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
+                                       animating=sky.flight.timer.isActive())
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。
         for name, surface in (('hud', self), ('model_panel', self._watch_dialog)):
             if not surface or not surface.isVisible() or surface.isMinimized():
@@ -1637,6 +1682,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _stop_services(self, manual):
         if self.closed:
             return
+        if self.global_sky:
+            self.global_sky.dispose()
+            self.global_sky = None
         self.shutdown_background(manual=manual)
         if getattr(self, '_demo_tick_timer', None):
             self._demo_tick_timer.stop()
