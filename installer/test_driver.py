@@ -16,7 +16,9 @@ def observe(hud, root):
     dialog = hud.settings_dialog
     encoder = bool(local_encoder())
     backend, command = capture_command()
-    capture = backend == 'bundled' and Path(command[0]).is_file()
+    capture = backend in ('bundled', 'rust') and Path(command[0]).is_file()
+    if release.RUST_CAPTURE:
+        capture = capture and backend == 'rust' and Path(command[0]).with_name('AstraCapture.exe').is_file()
     modelbank = callable(modelbank_pipe.browser_paths)
 
     def choose(box, value):

@@ -64,12 +64,42 @@ def build_capture(work):
     return output
 
 
+def build_rust_capture(work):
+    """Opt-in companion. Resolve the executable and notices from this locked build."""
+    manifest = ROOT/'native/Cargo.toml'
+    args = ['--locked', '--manifest-path', str(manifest)]
+    target = os.environ.get('CARGO_TARGET_DIR') or str(work/'cargo-target')
+    log = subprocess.check_output(['cargo', 'build', '--release', *args, '--target-dir', target,
+                                   '--message-format=json-render-diagnostics'], text=True, encoding='utf8')
+    artifacts = [row for row in map(json.loads, log.splitlines()) if row['reason'] == 'compiler-artifact']
+    binary, = [Path(row['executable']) for row in artifacts
+               if row.get('executable') and row['target']['name'] == 'astra-capture']
+    used = {row['package_id'] for row in artifacts}
+    packages = json.loads(subprocess.check_output(['cargo', 'metadata', '--format-version', '1', *args]))
+    notices = []
+    for package in packages['packages']:
+        if package['id'] not in used or not package['source']:
+            continue
+        folder = Path(package['manifest_path']).parent
+        files = sorted(path for path in folder.iterdir() if path.is_file() and
+                       path.name.lower().startswith(('license', 'copying', 'notice')))
+        if not files:
+            raise RuntimeError('Missing Rust dependency license: '+package['name'])
+        notices.append(f"{package['name']} {package['version']} ({package['license']})")
+        notices.extend(file.read_text(encoding='utf8') for file in files)
+    sysroot = Path(subprocess.check_output(['rustc', '--print', 'sysroot'], encoding='utf8').strip())
+    for name in ('MIT', 'Apache-2.0'):
+        notices.append((sysroot/'share/doc/rust/licenses'/(name+'.txt')).read_text(encoding='utf8'))
+    (work/'Rust.txt').write_text('\n\n'.join(notices), encoding='utf8')
+    return binary
+
+
 def windows_version(version):
     parsed = Version(version)
     return (*parsed.release, parsed.pre[1] if parsed.pre else 0)
 
 
-def freeze(work, version, test, pub):
+def freeze(work, version, test, pub, *, rust_capture=False):
     src = work/'src'
     src.mkdir(parents=True, exist_ok=True)
     for file in HUD.glob('*.py'):
@@ -77,6 +107,8 @@ def freeze(work, version, test, pub):
     for name in THEME_ASSETS:
         shutil.copy2(HUD/name,src/name)
     channel = (HUD/'release.py').read_text(encoding='utf-8')
+    if rust_capture:
+        channel = channel.replace('RUST_CAPTURE = False', 'RUST_CAPTURE = True')
     if not test and release.BETA_VERSION.fullmatch(version):
         channel = channel.replace(f"VERSION = '{release.VERSION}'", f"VERSION = '{version}'")
     if test:
@@ -88,6 +120,7 @@ def freeze(work, version, test, pub):
         channel += "\nBASE = 'http://127.0.0.1:49261/releases'\nRELEASES_API = BASE\n"
     (src/'release.py').write_text(channel, encoding='utf-8')
     capture = build_capture(work)
+    native = build_rust_capture(work) if rust_capture else None
     icon(work/'astra.ico')
     nums = windows_version(version)
     info = dict(FileDescription='Astra Take Me Away', ProductName='Astra Take Me Away',
@@ -141,6 +174,9 @@ def freeze(work, version, test, pub):
     shutil.copy2(ROOT/'使用说明.md', app)
     licenses = app/'licenses'
     licenses.mkdir()
+    if native:
+        shutil.copy2(native, app/'_internal/AstraCaptureRust.exe')
+        shutil.copy2(work/'Rust.txt', licenses)
     for name, sha in [('LGPL-3.0-only', 'da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768'),
                       ('GPL-3.0-only', '8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903')]:
         text = work/(name+'.txt')
@@ -245,6 +281,7 @@ def main():
     channel.add_argument('--test-version', help='Isolated loopback test installer only')
     channel.add_argument('--beta-version', help='Signed Beta prerelease, e.g. 1.3.1-beta.1')
     parser.add_argument('--delta-from', action='append', help='Repeat for each source version. First is the legacy delta.')
+    parser.add_argument('--rust-capture', action='store_true', help='Bundle the Rust collector alongside C# fallback')
     args = parser.parse_args()
     test = args.test_version is not None
     version = args.test_version if test else args.beta_version if args.beta_version is not None else release.VERSION
@@ -293,7 +330,7 @@ def main():
         parser.error('Beta requires at least one previous build for delta updates')
     work = target/'work'
     output = target/release.filename(version)
-    app = freeze(work, version, test, public)
+    app = freeze(work, version, test, public, rust_capture=args.rust_capture)
     if beta:
         # 旧客户端按标准文件名发现更新。该文件仍为增量，不能新装。
         build_transaction(work, app, test, version)

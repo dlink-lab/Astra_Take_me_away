@@ -26,6 +26,7 @@ from meter import Meter, ROOT
 from placement import OverlayPlacement
 from pricing import PriceCatalog
 from rate_filter import StableRate
+from release import RUST_CAPTURE
 from round_history import RoundBrowser
 from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
 from sizing import normalize_scale
@@ -68,9 +69,12 @@ CAPTURE_FAILURES = {
 }
 
 
-def capture_command():
+def capture_command(*, allow_rust=True):
     if getattr(sys, 'frozen', False):
         # 安装版只使用同包的可执行文件，损坏或被限制时不改用脚本。
+        native = ROOT / 'AstraCaptureRust.exe'
+        if allow_rust and RUST_CAPTURE and native.is_file():
+            return 'rust', [str(native), str(os.getpid())]
         return 'bundled', [str(ROOT / 'AstraCapture.exe'), str(os.getpid())]
     return 'powershell', ['powershell.exe', '-NoProfile', '-NonInteractive', '-File',
                           str(ROOT / 'capture-visible.ps1'), '-OwnerPid', str(os.getpid()), '-Adaptive']
@@ -489,11 +493,38 @@ class RuntimeEngine:
             self.update()
         return changed
 
+    def _capture_mode(self):
+        mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
+        if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
+            mode += ' composer'
+        if getattr(self, '_watch_output', False):
+            mode += ' progress'
+        return mode
+
+    def _native_modes(self, process, finished):
+        # Rust owns the timer. A collapse should wake it even while stdout is idle.
+        last = None
+        while not finished.is_set() and not self.closed:
+            immediate = self._composer_wake.is_set()
+            if immediate:
+                self._composer_wake.clear()
+            mode = self._capture_mode()
+            if immediate or mode != last:
+                try:
+                    process.stdin.write(('now ' if immediate else '') + mode + '\n')
+                    process.stdin.flush()
+                except (OSError, ValueError):
+                    return
+                last = mode
+            self._composer_wake.wait(.3)
+
     def capture_loop(self):
         backend, command = capture_command()
         delay = 1
         while not self.closed and not self.capture_stop.is_set():
             process = None
+            sender = None
+            uia_errors = 0
             state, winerror, denied, security = 'exited', None, False, False
             try:
                 process = subprocess.Popen(
@@ -507,22 +538,36 @@ class RuntimeEngine:
                 )
                 self.capture_heartbeat = time.monotonic()
                 self.capture = process
+                if backend == 'rust':
+                    finished = threading.Event()
+                    sender = threading.Thread(target=self._native_modes, args=(process, finished), daemon=True)
+                    sender.start()
                 for line in process.stdout:
                     if self.closed or self.capture_stop.is_set():
                         break
                     try:
                         value = json.loads(line)
                     except ValueError:
+                        if backend == 'rust':
+                            break
                         if backend == 'powershell':
                             # 各语言版本的错误正文不同，使用稳定标识，分行也可识别。
                             security |= 'SecurityError' in line or 'PSSecurityException' in line
                             denied |= 'UnauthorizedAccess' in line
                         continue
                     if not isinstance(value, dict) or not isinstance(value.get('frames'), list):
+                        if backend == 'rust':
+                            break
                         continue
                     self.capture_heartbeat = time.monotonic()
+                    value['_backend'] = backend
                     self._post_route_event('frames', value)
                     delay = 1
+                    if backend == 'rust':
+                        uia_errors = uia_errors + 1 if value.get('failures') and not value['frames'] else 0
+                        if uia_errors >= 3:
+                            break
+                        continue
                     # 原轮询间隔只等待一次。收起时唤醒现有线程，按最新视图请求下一帧。
                     interval = value.get('next_ms')
                     paced = type(interval) is int and 0 < interval <= 1500
@@ -532,11 +577,7 @@ class RuntimeEngine:
                         if self.closed or self.capture_stop.is_set():
                             break
                     # 采集器只需要模式标记，不传回对话标题、正文或 ID。
-                    mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
-                    if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
-                        mode += ' composer'
-                    if getattr(self, '_watch_output', False):
-                        mode += ' progress'
+                    mode = self._capture_mode()
                     process.stdin.write(('now ' if paced else '') + mode + '\n')
                     process.stdin.flush()
                 if not self.closed and process.poll() is None:
@@ -555,6 +596,10 @@ class RuntimeEngine:
                     else:
                         state = 'launch'
             finally:
+                if sender:
+                    finished.set()
+                    self._composer_wake.set()
+                    sender.join(timeout=.5)
                 if process:
                     if process.stdin:
                         try:
@@ -582,6 +627,11 @@ class RuntimeEngine:
                     self.capture = None
             if self.closed or self.capture_stop.is_set():
                 break
+            if backend == 'rust':
+                # The old collector is already packaged. Do not loop between backends.
+                self.stalled_capture = None
+                backend, command = capture_command(allow_rust=False)
+                continue
             code = process.returncode if process is not None else None
             if denied and security:
                 state = 'script_blocked'
@@ -676,7 +726,7 @@ class RuntimeEngine:
         elif targets and targets == minimized:
             state = 'minimized'
         last = getattr(self, 'capture_diagnostic', {}).get('last_failure')
-        self.capture_diagnostic = dict(state=state, backend=capture_command()[0], targets=targets,
+        self.capture_diagnostic = dict(state=state, backend=data.get('_backend') or capture_command()[0], targets=targets,
                                        minimized=minimized, failures=failures,
                                        error='uia' if data.get('error') else None, last_failure=last)
         self.capture_info = [

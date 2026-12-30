@@ -5,6 +5,7 @@ VERSION = '1.4.1'
 REPOSITORY = 'zhaotingding/Astra_Take_me_away'
 PUBLIC_KEY = 'drTjAQFYyccQfJ+/nWT5k2dR1caclN3Ilgxb/Fn8zAQ='
 TEST = False
+RUST_CAPTURE = False
 HOMEPAGE = f'https://github.com/{REPOSITORY}'
 BASE = f'{HOMEPAGE}/releases'
 APP_ID = 'Astra_Take_me_away' + ('-Test' if TEST else '')
