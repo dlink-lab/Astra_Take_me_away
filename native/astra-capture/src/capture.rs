@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     io::{self, BufRead, Write},
     sync::{
-        atomic::{AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{sync_channel, SyncSender},
         Mutex, OnceLock,
     },
@@ -23,6 +23,7 @@ use windows::Win32::{
 
 static WAKE: OnceLock<SyncSender<()>> = OnceLock::new();
 static MODE: AtomicU8 = AtomicU8::new(COMPOSER);
+static REQUESTED: AtomicBool = AtomicBool::new(false);
 static TARGETS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 const EXIT: u8 = 128;
 
@@ -123,10 +124,12 @@ fn input() {
     for line in io::stdin().lock().lines().map_while(Result::ok) {
         let new = parse(&line);
         if MODE.swap(new, Ordering::SeqCst) != new || line.starts_with("now ") {
+            REQUESTED.store(true, Ordering::SeqCst);
             wake()
         }
     }
     MODE.store(EXIT, Ordering::SeqCst);
+    REQUESTED.store(true, Ordering::SeqCst);
     wake()
 }
 struct Collector {
@@ -208,6 +211,47 @@ impl Collector {
         )
     }
 }
+// Chromium can signal a name or position change without changing the top-level
+// window. Ignore such notifications until the normal UIA refresh deadline.
+fn changed(frame: &Value) -> bool {
+    unsafe {
+        if frame["foreground_hwnd"] != GetForegroundWindow().0 as isize
+            || frame["minimized"] != 0
+            || frame["targets"] == 0
+        {
+            return true;
+        }
+        frame["frames"].as_array().unwrap().iter().any(|f| {
+            let h = HWND(f["hwnd"].as_i64().unwrap() as *mut _);
+            let mut r = RECT::default();
+            !IsWindowVisible(h).as_bool()
+                || IsIconic(h).as_bool()
+                || GetWindowRect(h, &mut r).is_err()
+                || f["x"] != r.left
+                || f["y"] != r.top
+                || f["width"] != r.right - r.left
+                || f["height"] != r.bottom - r.top
+                || f["title"] != desktop::title(h)
+        })
+    }
+}
+
+fn cooldown(work: Duration, idle: Duration) -> Duration {
+    let min_gap = Duration::from_millis(80).saturating_sub(work);
+    min_gap
+        .max(work.min(Duration::from_millis(200)))
+        .saturating_sub(idle)
+}
+
+#[test]
+fn waiting_for_input_is_not_provider_work() {
+    let ms = Duration::from_millis;
+    assert_eq!(cooldown(ms(4), ms(115)), Duration::ZERO);
+    assert_eq!(cooldown(ms(4), ms(0)), ms(76));
+    assert_eq!(cooldown(ms(350), ms(5)), ms(195));
+    assert_eq!(cooldown(ms(350), ms(250)), Duration::ZERO);
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let owner: u32 = std::env::args().nth(1).ok_or("owner")?.parse()?;
     if owner == 0 {
@@ -245,14 +289,19 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         serde_json::to_writer(&mut output, &frame)?;
         output.write_all(b"\n")?;
         output.flush()?;
-        if rx.recv_timeout(Duration::from_millis(delay)).is_ok() {
-            // Collapse move/resize storms. A slow provider never builds a request backlog.
-            let cost = start.elapsed();
-            // A deep UIA pass can itself take hundreds of ms. Leave the provider
-            // breathing room even if an event arrived while it was running.
-            let cooldown = Duration::from_millis(80).saturating_sub(cost);
-            thread::sleep(cooldown.max(cost.min(Duration::from_millis(200))));
+        let work = start.elapsed();
+        let idle = Instant::now();
+        let deadline = idle + Duration::from_millis(delay);
+        while Instant::now() < deadline
+            && rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .is_ok()
+        {
+            thread::sleep(cooldown(work, idle.elapsed()));
             let _ = rx.try_recv();
+            if REQUESTED.swap(false, Ordering::SeqCst) || changed(&frame) {
+                break;
+            }
         }
     }
     drop(collector);
