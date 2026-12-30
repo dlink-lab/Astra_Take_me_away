@@ -1148,6 +1148,8 @@ class RuntimeEngine:
         sampled = use_model and kind == 'recorded_lower_bound'
         if sampled and not adjusted:
             raw = perf.get('sample_tokens_per_second')
+        if sampled and perf.get('rate_method') == 'calibrating':
+            raw = None
         if (sampled or timing.get('tool_wait')) and not perf.get('output_tokens'):
             raw = None
         self.rate = self.rate_filter.update(

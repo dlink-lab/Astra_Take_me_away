@@ -93,6 +93,21 @@ class TurnClock:
             previous = boundary
         return tokens, duration
 
+    def output_increment(self, row, output):
+        """首批落盘前的输出与等待无法分开，按相同的两次用量边界求增量。"""
+        samples = [(at, n) for at, n in row.output_samples if n]
+        if not samples or sum(n for _, n in samples) != output:
+            return None
+        first, last = min(samples)[0], max(samples)[0]
+        if last - first < 2:
+            return 0, 0
+        # 同时上报的记录属于同一批，跨越边界的工具只扣区间内的等待。
+        tokens = sum(n for at, n in samples if at > first)
+        def non_tool_at(at):
+            ms = round((at - row.start) * 1000)
+            return self.values(row, at, elapsed_ms=ms)['model_ms']
+        return tokens, non_tool_at(last) - non_tool_at(first)
+
     def values(self, row, now, *, elapsed_ms=None):
         start = row['start']
         total = row['duration_ms']

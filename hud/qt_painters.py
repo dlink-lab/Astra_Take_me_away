@@ -474,7 +474,9 @@ class HUDPainting:
             lines.append(f"已配对输出  {turn['timed_output']:,} Token  /  {short_duration(turn['generation_ms'])}")
             lines.append('按可观测生成区间估算，排除各次首包等待')
         else:
-            if turn.get('estimate_ms') and turn.get('basis') == 'model':
+            if turn.get('estimate_tokens') and turn.get('basis') == 'model':
+                lines.append(f"首批后增量  {turn['estimate_tokens']:,} Token  /  {short_duration(turn['estimate_ms'])}")
+            elif turn.get('estimate_ms') and turn.get('basis') == 'model':
                 lines.append('生成记录不足，按非工具耗时估算' + '  ·  ' + short_duration(turn['estimate_ms']))
             lines.append('仍含网络及调度时间')
         return '\n'.join(lines)

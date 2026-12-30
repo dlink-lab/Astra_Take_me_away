@@ -623,6 +623,8 @@ def build_hud_snapshot(
         status_label = '工具执行中' + (f' ×{count}' if count > 1 else '')
     elif first_wait:
         status_label = '等待首包'
+    elif status_code == 'waiting' and rate_mode == 'model' and perf.get('rate_method') == 'calibrating':
+        status_label = '测速校准中'
     elif status_code == 'running' and rate_mode == 'model' and perf.get('sample_age_ms', 0) >= 5000:
         output_state = 'render' if rendering else 'hold'
         status_label = '渲染中' if rendering else '等待用量'
@@ -815,6 +817,7 @@ def build_hud_snapshot(
             timed_output=perf.get('timed_output') if not loading else None,
             generation_ms=perf.get('generation_ms') if not loading else None,
             estimate_ms=perf.get('estimate_ms') if not loading else None,
+            estimate_tokens=perf.get('estimate_tokens') if not loading else None,
             sample_age_ms=perf.get('sample_age_ms') if not loading else None,
             basis=perf.get('display_basis','model'),
             fallback=rate_mode == 'model' and perf.get('display_basis') == 'total' and rate is not None and not loading,

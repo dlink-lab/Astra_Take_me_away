@@ -32,8 +32,8 @@ class TurnStatsTests(unittest.TestCase):
         self.t.consume(raw(s=7.155,a=amount(o=160)))
         for now in (8,38):
             perf = self.t.performance(now=base+now)
-            self.assertAlmostEqual(perf['model_tokens_per_second'],160000/7154)
-            self.assertEqual(perf['rate_method'],'non_tool')
+            self.assertIsNone(perf['model_tokens_per_second'])
+            self.assertEqual(perf['rate_method'],'calibrating')
             self.assertNotIn('generation_ms',perf)
         # 工具结束时间缺失时，已完成轮次不再借用残缺的生成区间。
         self.t.consume(end(ms=40000,s=40))
@@ -48,7 +48,7 @@ class TurnStatsTests(unittest.TestCase):
         self.message(28248,28714)
         self.t.consume(raw(s=28.719,a=amount(o=1008)))
         perf = self.t.performance(now=base+42)
-        self.assertAlmostEqual(perf['model_tokens_per_second'],1008000/28719)
+        self.assertEqual(perf['rate_method'],'calibrating')
         self.t.consume(end(ms=29000,s=29))
         for _ in range(2):
             point = recent_turn_history(self.t)[0][0]
@@ -64,6 +64,35 @@ class TurnStatsTests(unittest.TestCase):
                                    rate_mode='total',performance=perf)
         self.assertEqual(total['turn']['speed_value'],'34.8')
         self.assertEqual(total['turn']['sparkline'][0]['basis'],'total')
+
+    def test_delayed_first_batch_uses_matching_increment_and_tool_boundaries(self):
+        from hud_model import recent_turn_history, build_hud_snapshot
+        from runtime import RuntimeEngine
+        from rate_filter import StableRate
+        base = self.t.turns['t1'].start
+        w = RuntimeEngine()
+        w.thread, w.epoch, w.rate_filter, w.display_options = 's1', 1, StableRate(), {}
+        self.message(51410,51565)
+        self.t.consume(obj('response_item',dict(type='function_call',call_id='cmd'),51.565))
+        self.t.consume(raw(s=52.402,a=amount(o=155)))
+        w.performance = self.t.performance(now=base+53)
+        w.select_rate()
+        self.assertIsNone(w.rate)
+        snap = build_hud_snapshot(thread='s1',tail=self.t,rate=w.rate,performance=w.performance)
+        self.assertEqual(snap['header']['status_label'],'测速校准中')
+        self.t.consume(obj('response_item',dict(type='function_call_output',call_id='cmd'),55.378))
+        self.message(61700,61900)
+        self.t.consume(raw('next',s=62,a=amount(o=152)))
+        self.message(85653,85924)
+        self.t.consume(raw('last',s=85.966,a=amount(o=611)))
+        w.performance = self.t.performance(now=base+94)
+        w.select_rate()
+        self.assertAlmostEqual(w.rate,763000/30588)
+        self.assertEqual(w.performance['estimate_tokens'],763)
+        self.assertEqual(w.performance['output_tokens'],918)
+        self.t.consume(end(ms=96000,s=96))
+        self.assertAlmostEqual(recent_turn_history(self.t)[0][0]['rate'],w.rate)
+        self.assertEqual(self.t.performance()['tokens_per_second'],918/96)
 
     def test_short_but_well_observed_high_speed_is_not_capped(self):
         self.message(20,420)
