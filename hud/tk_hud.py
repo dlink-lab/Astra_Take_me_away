@@ -34,7 +34,6 @@ from skins import (
 from transparent import (
     DEFAULT_BG,
     KEY,
-    background_color,
     mix,
     palette,
     sample_points,
@@ -344,8 +343,7 @@ class Widget(RuntimeEngine):
             inline = self.composer_strip and not self.panel_open
             if self.skin == 'transparent' and not inline and time.monotonic() - self.color_sample_at >= 1:
                 self.color_sample_at = time.monotonic()
-                valid = 0
-                self.sample_count = 0
+                points = {}
                 minimal = self.minimal and not self.panel_open
                 hero_end = (96 if minimal else 114) + self.feedback_height
                 bands = {'header': (0, 25), 'speed': (26, hero_end - 3)}
@@ -356,16 +354,8 @@ class Widget(RuntimeEngine):
                     )
                 for name, (top, bottom) in bands.items():
                     top, bottom = round(top * self.render_scale), round(bottom * self.render_scale)
-                    colors = self.desktop_colors.sample(sample_points(x-7, y, self.width+14, top, bottom), allowed)
-                    self.sample_count += len(colors)
-                    bg = background_color(colors)
-                    if bg:
-                        theme = palette(bg)
-                        valid += 1
-                        if theme != self.themes[name]:
-                            self.themes[name] = theme
-                            changed = True
-                self.sample_valid = valid == len(bands)
+                    points[name] = sample_points(x-7, y, self.width+14, top, bottom)
+                self._request_tint('panel', points, allowed, self.host or {})
         elif self.hover:
             self.hover = False
             changed = True

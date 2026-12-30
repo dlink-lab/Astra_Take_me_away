@@ -54,7 +54,7 @@ from global_ocean import OceanFrame
 from global_view import client_frame, sample_regions, sample_surface, surface_matches, surface_style
 from scene_restart import SceneRestart
 from hud_model import QUOTA_ROW_HEIGHT
-from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
+from transparent import DEFAULT_BG, mix, palette, sample_points
 from runtime import RuntimeEngine
 from qt_dialogs import DialogActions, _TooltipBubble
 from ui_language import Language
@@ -729,7 +729,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if not self.isVisible() or self.composer_strip:
             self.setGeometry(target)
             if self.composer_strip and new_state == 'expanded' and self.skin == 'transparent':
-                # 在第一帧前按展开后的实际位置取色，不沿用输入栏背景。
+                # 展开后按实际位置异步取色，首帧先用上次面板颜色。
                 self._sample_panel_background(self._sampling_windows())
             self._refresh_acrylic()
             self.update()
@@ -911,6 +911,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return allowed
 
     def _sample_panel_background(self, allowed):
+        refresh = self.color_sample_at == 0
         self.color_sample_at = time.monotonic()
         g = self.geometry()
         origin = self.screen().geometry().topLeft()
@@ -918,13 +919,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         points = sample_points(g.x()-7, g.y(), g.width()+14, 4, max(12, g.height()-4))
         native_points = [(origin.x() + round((x-origin.x())*ratio),
                           origin.y() + round((y-origin.y())*ratio)) for x, y in points]
-        colors = self.desktop_colors.sample(native_points, allowed)
-        self.sample_count = len(colors)
-        bg = background_color(colors)
-        self.sample_valid = bool(bg)
-        if bg and self.themes['header']['bg'] != bg:
-            self.themes = {name: palette(bg) for name in self.themes}
-            self.update()
+        self._request_tint('panel', {'all':native_points}, allowed, self.host or {}, refresh=refresh)
 
     # --- Preference actions ---
     def _theme_message(self, message):

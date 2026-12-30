@@ -3383,8 +3383,43 @@ class HUDInteractionTests(unittest.TestCase):
         w._commit_hover_expand()
         self.assertEqual(w._display_state, 'expanded')
 
+    def test_color_reads_do_not_block_or_overwrite_newer_input(self):
+        import threading
+        w=self.w
+        w.view_mode='auto'
+        w.composer_strip=True
+        w.visible=False
+        gate=threading.Event()
+        started=threading.Event()
+        threads=[]
+        def sample(points,allowed):
+            threads.append(threading.get_ident())
+            started.set()
+            gate.wait(3)
+            return ['#171717' if points[0][0]==1 else '#EEEEEE']*6
+        def request(x):
+            w._request_tint('composer',{'composer':[(x,0)]},{101},w.host)
+        with patch.object(w.desktop_colors,'sample',side_effect=sample):
+            try:
+                request(1)
+                self.assertTrue(started.wait(1))
+                self.assertNotEqual(threads[0],threading.get_ident())
+                request(1)
+                request(2)
+            finally:
+                gate.set()
+            w._tint_pool.submit(lambda:None).result(timeout=3)
+            w.pump_queue()
+            self.assertEqual(w.composer_background,'#eeeeee')
+            request(2)
+            self.assertEqual(len(threads),2)
+            self.assertFalse(w._tint_jobs)
+
     def test_transparent_panel_samples_its_own_position_instead_of_input(self):
         w = self.w
+        def finish_color():
+            w._tint_pool.submit(lambda:None).result(timeout=3)
+            w.pump_queue()
         w.host['composer_slot'] = (-3280, w.host['y']+880, -2810, w.host['y']+908)
         w.set_skin('transparent')
         w.set_view_mode('auto')
@@ -3395,6 +3430,7 @@ class HUDInteractionTests(unittest.TestCase):
             point = w.geometry().center()
             self.mouse(QEvent.MouseButtonPress, point)
             self.mouse(QEvent.MouseButtonRelease, point)
+            finish_color()
             self.assertEqual(w._active_theme()['surface'], '#181818')
             self.assertEqual(w._display_state, 'expanded')
             self.assertTrue(sample.called)
@@ -3402,16 +3438,19 @@ class HUDInteractionTests(unittest.TestCase):
             sample.return_value = ['#fafafa'] * 6
             w.color_sample_at = 0
             w._update_appearance()
+            finish_color()
             self.assertEqual(w._active_theme()['surface'], '#fafafa')
             sample.return_value = []
             w.color_sample_at = 0
             w._update_appearance()
+            finish_color()
             self.assertEqual(w._active_theme()['surface'], '#fafafa')
             w._trigger_action('collapse')
             self.assertEqual(w._active_theme()['surface'], '#565656')
             sample.return_value = ['#181818']*6
             w._set_hover(False, force=True)
             self.expand()
+            finish_color()
             self.assertEqual(w._display_state, 'expanded')
             opened = w._active_theme()
             self.assertEqual(opened['surface'], '#181818')

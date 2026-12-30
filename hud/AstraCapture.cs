@@ -224,6 +224,40 @@ public static class AstraCapture {
         return visible && length > 0 ? new[] { marker, length } : null;
     }
 
+    // Only reuse the document for the same live window. Keep reading its current title.
+    sealed class DocumentSlot {
+        public uint Pid;
+        public UI Document;
+        public long Until;
+    }
+    static readonly Dictionary<IntPtr, DocumentSlot> Documents = new Dictionary<IntPtr, DocumentSlot>();
+    static UI CurrentDocument(IntPtr hwnd, UI root, System.Windows.Rect rect, out string title) {
+        title = "";
+        uint pid = MeterWindow.ProcessId(hwnd);
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        DocumentSlot slot;
+        bool reuse = Documents.TryGetValue(hwnd, out slot) && slot.Pid == pid && now < slot.Until;
+        Documents.Remove(hwnd);
+        for (int i = reuse ? 0 : 1; i <= 1; i++) {
+            try {
+                var element = i == 0 ? slot.Document : root.FindFirst(TreeScope.Descendants, Document);
+                if (element == null) continue;
+                var doc = element.Current;
+                var b = doc.BoundingRectangle;
+                if (doc.IsOffscreen || b.Width < rect.Width*.8 || b.Height < rect.Height*.75) continue;
+                title = doc.Name ?? "";
+                Documents[hwnd] = i == 0 ? slot : new DocumentSlot {
+                    Pid = pid, Document = element, Until = now + System.Diagnostics.Stopwatch.Frequency * 4
+                };
+                return element;
+            } catch (ElementNotAvailableException) {
+            } catch (InvalidOperationException) {
+            } catch (COMException) {
+            }
+        }
+        return null;
+    }
+
     static object Frame(IntPtr hwnd, IntPtr foreground, uint foregroundPid, uint owner,
                         bool single, bool deep, bool composer, bool progress) {
         var root = UI.FromHandle(hwnd);
@@ -237,20 +271,7 @@ public static class AstraCapture {
         string title = "";
         UI docElement = null;
         if (active || single) {
-            try {
-                var document = root.FindFirst(TreeScope.Descendants, Document);
-                if (document != null) {
-                    var doc = document.Current;
-                    if (!doc.IsOffscreen && doc.BoundingRectangle.Width >= rect.Width * .8 &&
-                        doc.BoundingRectangle.Height >= rect.Height * .75) {
-                        title = doc.Name ?? "";
-                        docElement = document;
-                    }
-                }
-            } catch (ElementNotAvailableException) {
-            } catch (InvalidOperationException) {
-            } catch (COMException) {
-            }
+            docElement = CurrentDocument(hwnd,root,rect,out title);
         }
 
         UI scope = docElement ?? root;
@@ -322,6 +343,7 @@ public static class AstraCapture {
             uint foregroundPid = MeterWindow.ProcessId(foreground);
             var targets = MeterWindow.Windows();
             var visible = targets.Where(h => !MeterWindow.IsIconic(h)).ToArray();
+            foreach (var gone in Documents.Keys.Except(visible).ToArray()) Documents.Remove(gone);
             var frames = new List<object>();
             var failures = new List<string>();
             foreach (IntPtr hwnd in visible) {

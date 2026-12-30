@@ -197,6 +197,10 @@ class RuntimeEngine:
         self.current_view = None
         self.no_hosts_since = None
         self.desktop_colors = DesktopColors()
+        self._tint_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-color')
+        self._tint_jobs = {}
+        self._tint_keys = {}
+        self._tint_due = {}
         self.hover = False
         self.drag_offset = None
         self.themes = {name: palette(DEFAULT_BG) for name in ('header', 'speed', 'usage', 'quota')}
@@ -422,6 +426,68 @@ class RuntimeEngine:
     def refresh_composer_strip(self):
         self.composer_strip = (ComposerStrip.fit(self.host)
                                if self.host and self.host.get('composer_slot') and self.view_mode == 'auto' else None)
+
+    def _request_tint(self, role, bands, allowed, host, *, refresh=False):
+        """One outstanding sample per surface. Workers never touch UI objects."""
+        key = (host.get('hwnd'),host.get('pid'),self.skin,self.view_mode,
+               tuple((name,tuple(points)) for name,points in bands.items()))
+        now = time.monotonic()
+        if self._tint_keys.get(role) == key:
+            if role in self._tint_jobs or (not refresh and now < self._tint_due.get(role,0)):
+                return
+        old = self._tint_jobs.pop(role,None)
+        if old:
+            old.cancel()
+        self._tint_keys[role] = key
+        colors = self.desktop_colors
+        def read():
+            result = {}
+            for name,points in bands.items():
+                values = colors.sample(points,allowed)
+                result[name] = (background_color(values),len(values))
+            return result
+        job = self._tint_pool.submit(read)
+        self._tint_jobs[role] = job
+        def ready(future):
+            if not self.closed and not future.cancelled():
+                self._post_route_event('tint', (role,key,future))
+        job.add_done_callback(ready)
+
+    def _accept_tint(self, role, key, job):
+        if self._tint_jobs.get(role) is not job:
+            return False
+        del self._tint_jobs[role]
+        host = self.host or {}
+        if (self.closed or not self.app_active or
+                key[:4] != (host.get('hwnd'),host.get('pid'),self.skin,self.view_mode)):
+            return False
+        try:
+            result = job.result()
+        except (OSError,ValueError):
+            return False
+        valid = all(bg for bg,_ in result.values())
+        self._tint_due[role] = time.monotonic() + (8 if valid else 1)
+        if role == 'composer':
+            bg = result['composer'][0]
+            if not self.composer_strip or not bg or bg == self.composer_background:
+                return False
+            self.composer_background = bg
+            return True
+        if self.skin != 'transparent' or (self.composer_strip and not self.panel_open):
+            return False
+        self.sample_valid = valid
+        self.sample_count = sum(count for _,count in result.values())
+        changed = False
+        for name,(bg,_) in result.items():
+            if not bg:
+                continue
+            for area in self.themes if name == 'all' else (name,):
+                if self.themes[area]['bg'] != bg:
+                    self.themes[area] = palette(bg)
+                    changed = True
+        if changed and self.ui_backend == 'qt':
+            self.update()
+        return changed
 
     def capture_loop(self):
         backend, command = capture_command()
@@ -702,12 +768,10 @@ class RuntimeEngine:
                 # Chromium 流式刷新期间 UIA 偶发短暂读不到锚点，窗口未变时短时沿用上次有效位置防闪烁
                 slot = self._last_composer_slot
             frame = dict(frame, composer_slot=slot)
-            if frame['composer_slot'] and self.view_mode == 'auto':
+            if frame['composer_slot'] and self.view_mode == 'auto' and not self.composer_clicked:
                 left, top, right, bottom = frame['composer_slot']
                 points = sample_points(left, top, right-left, 0, bottom-top)
-                background = background_color(self.desktop_colors.sample(points, {frame['hwnd']}))
-                if background:
-                    self.composer_background = background
+                self._request_tint('composer', {'composer':points}, {frame['hwnd']}, frame)
         frame = self._ui_frame(frame)
         if host_changed:
             self.drag_end()
@@ -1217,6 +1281,9 @@ class RuntimeEngine:
                     continue
                 if kind == 'catalog' and (self.notice or '').startswith('目录读取失败'):
                     self.notice = None
+            if kind == 'tint':
+                changed |= self._accept_tint(*value)
+                continue
             if kind not in ('catalog_done', 'poll_done'):
                 changed = True
             if kind == 'frames':
@@ -1589,6 +1656,7 @@ class RuntimeEngine:
     def shutdown_background(self, manual=False):
         self.exit_code = 10 if manual else 0
         self.closed = True
+        self._tint_pool.shutdown(wait=False, cancel_futures=True)
         self.log_pool.shutdown(wait=False, cancel_futures=True)
         self.capture_stop.set()
         self.capture_wake.set()
