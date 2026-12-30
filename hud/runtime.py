@@ -1151,7 +1151,8 @@ class RuntimeEngine:
         if (sampled or timing.get('tool_wait')) and not perf.get('output_tokens'):
             raw = None
         self.rate = self.rate_filter.update(
-            (self.thread, perf.get('turn_id'), self.epoch, use_model, adjusted), raw, kind,
+            (self.thread, perf.get('turn_id'), self.epoch, use_model, adjusted,
+             perf.get('rate_method') if use_model else None), raw, kind,
             hold=sampled, output=perf.get('output_tokens'))
         self.status = {
             'recorded_lower_bound': '模型均速估算 · 扣除工具等待' if adjusted else '平滑吞吐估计 · 含工具和等待',

@@ -161,6 +161,25 @@ class TurnClock:
         return out
 
 
+def usable_generation_window(tokens, duration, output, timing):
+    """判断可观测区间能否代表本轮，不按 tok/s 数值限速。"""
+    # 并行工具可能与下一次参数生成重叠。独立分段的上界是墙钟时间，
+    # 不能用扣过工具等待的时间作上界，否则反而会把可靠的长区间缩短。
+    elapsed = timing.get('model_ms')
+    if not elapsed or not 0 < duration <= timing['elapsed_ms'] or not 0 < tokens <= output:
+        return False
+    # 分批落盘会把大量输出压进瞬时事件。至少一半输出可配对，且时间
+    # 覆盖非工具耗时的四分之一，才采用分段测速。
+    if tokens * 2 < output:
+        return False
+    # 只有积累了至少两秒生成记录才允许扣除首包等待。不能用同一批
+    # 毫秒级事件推算的首包起点把剩余时间也压到毫秒级。
+    first = timing.get('ttft_ms')
+    if duration >= 2000 and first is not None and 0 < first <= elapsed - duration:
+        elapsed -= first
+    return duration * 4 >= elapsed
+
+
 def model_rate(output, timing):
     ms = timing.get('model_ms')
     return output * 1000 / ms if ms and ms > 0 else None

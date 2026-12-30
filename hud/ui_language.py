@@ -526,6 +526,8 @@ EN = {
     "速度未知": "No data",
     "生成中": "Live",
     "已校准": "Calibrated",
+    "耗时估算": "Est. rate",
+    "生成记录不足，按非工具耗时估算": "Insufficient generation timing. Estimated using non-tool time",
     "等待快照": "Awaiting quota",
     "未知": "Unknown",
     "余 ": "",

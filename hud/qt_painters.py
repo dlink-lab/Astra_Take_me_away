@@ -474,6 +474,8 @@ class HUDPainting:
             lines.append(f"已配对输出  {turn['timed_output']:,} Token  /  {short_duration(turn['generation_ms'])}")
             lines.append('按可观测生成区间估算，排除各次首包等待')
         else:
+            if turn.get('estimate_ms') and turn.get('basis') == 'model':
+                lines.append('生成记录不足，按非工具耗时估算' + '  ·  ' + short_duration(turn['estimate_ms']))
             lines.append('仍含网络及调度时间')
         return '\n'.join(lines)
 
@@ -1332,6 +1334,8 @@ class HUDPainting:
             tip = f"#{item.get('number', i+1)}  {stamp}".rstrip()
             if item['valid']:
                 basis = '综合吞吐' if item.get('basis') == 'total' else '模型均速 ≈'
+                if item.get('rate_method') == 'non_tool':
+                    basis = '耗时估算 ≈'
                 tip += f"\n{basis}  {item['rate']:.1f} tok/s\n输出 {compact_tokens(item.get('output_tokens'))}"
                 if item.get('duration_ms'):
                     tip += ' · ' + short_duration(item['duration_ms'])

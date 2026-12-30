@@ -460,6 +460,7 @@ def recent_turn_history(tail, limit=10, rate_mode='model'):
                 number=number, end=row.get('end'),
                 rate=float(rate) if valid else None,
                 basis='model' if adjusted else 'total',
+                rate_method=perf.get('rate_method') if adjusted else 'total',
                 output_tokens=perf.get('output_tokens', 0) if isinstance(perf, dict) else 0,
                 duration_ms=perf.get('duration_ms') if isinstance(perf, dict) else None,
                 valid=valid,
@@ -605,6 +606,11 @@ def build_hud_snapshot(
     status_code, status_label, status_tone = classify_status(
         error, notice, loading, feedback, tail, rate, perf_kind
     )
+    if status_code == 'calibrated' and rate_mode == 'model':
+        if perf.get('rate_method') == 'non_tool':
+            status_label = '耗时估算'
+        elif perf.get('rate_method') == 'total':
+            status_label = '综合吞吐'
     timing = perf.get('timing', {}) if not loading else {}
     working = active and timing.get('tool_count', 0) and status_code in ('running', 'waiting')
     first_wait = (active and status_code == 'waiting' and not working and timing.get('ttft_ms') is None
@@ -630,6 +636,9 @@ def build_hud_snapshot(
     model_name = clean_model_name(getattr(tail, 'model', '')) if (tail and not loading) else ''
 
     speed_value = format_speed_readout(rate, loading, perf_kind)
+    if (rate_mode == 'model' and perf_kind == 'completed_turn'
+            and perf.get('rate_method') == 'non_tool' and speed_value != '--'):
+        speed_value = '~' + speed_value
     if working:
         speed_value = speed_value.removeprefix('~')
     provisional = perf_kind == 'recorded_lower_bound'
@@ -675,6 +684,7 @@ def build_hud_snapshot(
             sparkline = sparkline[-9:]
             sparkline.append(dict(turn_id=ident, number=completed_turns+1, end=None,
                                   rate=current, basis=perf.get('display_basis', rate_mode),
+                                  rate_method=perf.get('rate_method') if rate_mode == 'model' else 'total',
                                   output_tokens=perf['output_tokens'], valid=True, provisional=True))
 
     # Session cumulative totals (strictly scoped to the entire conversation!)
@@ -804,6 +814,7 @@ def build_hud_snapshot(
             model_rate=perf.get('model_tokens_per_second') if not loading else None,
             timed_output=perf.get('timed_output') if not loading else None,
             generation_ms=perf.get('generation_ms') if not loading else None,
+            estimate_ms=perf.get('estimate_ms') if not loading else None,
             sample_age_ms=perf.get('sample_age_ms') if not loading else None,
             basis=perf.get('display_basis','model'),
             fallback=rate_mode == 'model' and perf.get('display_basis') == 'total' and rate is not None and not loading,
