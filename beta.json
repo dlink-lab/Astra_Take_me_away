@@ -1,14 +1,15 @@
 {
   "release": {
-    "version": "1.4.2-beta.2",
+    "version": "1.4.2-beta.3",
     "repo": "zhaotingding/Astra_Take_me_away",
-    "file": "Astra_Take_me_away-1.4.2-beta.2-windows-x64.exe",
-    "size": 5351705,
-    "sha256": "cda36c92a20279e91345e8389f7b82c5fd90c7e733a6bb6167a61b6ea70d3a1d",
+    "file": "Astra_Take_me_away-1.4.2-beta.3-windows-x64.exe",
+    "size": 5355345,
+    "sha256": "4f9258dd9f97f927c66f3fbe98e3094bc03d227567818970554569e2402ea0bc",
     "channel": "Beta",
     "delta_only": true,
     "compat_from": [
       "1.4.1",
+      "1.4.2-beta.2",
       "1.4.2-beta.1",
       "1.4.0",
       "1.4.1-beta.1",
@@ -23,84 +24,90 @@
     ],
     "delta": {
       "from": "1.4.1",
-      "file": "Astra_Take_me_away-delta-1.4.1-to-1.4.2-beta.2-windows-x64.exe",
-      "size": 5048112,
-      "sha256": "977f5e221eeb34cc94f2fb3812232a237cf91497aa3885c2889a186ecc3422d5"
+      "file": "Astra_Take_me_away-delta-1.4.1-to-1.4.2-beta.3-windows-x64.exe",
+      "size": 5052730,
+      "sha256": "6101c03d3becfcc70d4a2459bd75f51a05b0bb51afa615ceda009cf3430fc4f5"
     },
     "deltas": [
       {
         "from": "1.4.1",
-        "file": "Astra_Take_me_away-delta-1.4.1-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048112,
-        "sha256": "977f5e221eeb34cc94f2fb3812232a237cf91497aa3885c2889a186ecc3422d5"
+        "file": "Astra_Take_me_away-delta-1.4.1-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5052730,
+        "sha256": "6101c03d3becfcc70d4a2459bd75f51a05b0bb51afa615ceda009cf3430fc4f5"
+      },
+      {
+        "from": "1.4.2-beta.2",
+        "file": "Astra_Take_me_away-delta-1.4.2-beta.2-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 4537016,
+        "sha256": "63618d476788f522a65cadbad922f2b9eb15fb59c987e906a97d4526d237ed93"
       },
       {
         "from": "1.4.2-beta.1",
-        "file": "Astra_Take_me_away-delta-1.4.2-beta.1-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 4532483,
-        "sha256": "02f6f7e24308e98a89912b3ffadd151b1d74e76577771cfdbe856f2112376b04"
+        "file": "Astra_Take_me_away-delta-1.4.2-beta.1-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 4536798,
+        "sha256": "916501a04c8281c1e56652cbb825e25036fcf36eb3e2684dcb42460678db6710"
       },
       {
         "from": "1.4.0",
-        "file": "Astra_Take_me_away-delta-1.4.0-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5351274,
-        "sha256": "cd701894d3e237993a2cf95b73ee6fb95c554c423116a529ad0c2bf8c2bbadc5"
+        "file": "Astra_Take_me_away-delta-1.4.0-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5355396,
+        "sha256": "92d67e4fcca175a6841f9449432af95ca7f6142ee09de87558b97a8c55af6ccd"
       },
       {
         "from": "1.4.1-beta.1",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.1-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5333309,
-        "sha256": "0db40cecc65aae0d589d0e963ed068e52a56e42cf82dd92e9e9d58bd37c6303c"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.1-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5337420,
+        "sha256": "01a05cfa9492b6e56b3b35bd91d5efefb3d478d124a514b9a18648c1543e26c5"
       },
       {
         "from": "1.4.1-beta.2",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.2-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5333162,
-        "sha256": "4bc3a811c97b430bd25df62093f73f66d84fc5387b106f38ccfb81046d74a5be"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.2-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5337420,
+        "sha256": "6ed78dad616346450498d2f1c5d31dc64974be54bf9dc7d876266855f37141eb"
       },
       {
         "from": "1.4.1-beta.3",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.3-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5333309,
-        "sha256": "4348fad114908be41d14b02c2bfc1486fa593ab5b599753cab722a4cc32407e7"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.3-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5337196,
+        "sha256": "0ba2d146b42f611c85d7efc71b0c1fb0756dce447b0de46cb3be6132096486a3"
       },
       {
         "from": "1.4.1-beta.4",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.4-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5333309,
-        "sha256": "d2532b524406c705d5a3b4a4f3f7210c0fb2a431c5d87b5a295c9d0684b24314"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.4-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5337420,
+        "sha256": "0350f2527a2ba1abb51c6ec7fc06bf1ab9d2c2e7031339913f8b3941da989e74"
       },
       {
         "from": "1.4.1-beta.5",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.5-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048212,
-        "sha256": "7ee9dd9118a941b3481199edbac1eb48ae12abe37f8a53e9f43f772cf1ec1f0a"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.5-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5053177,
+        "sha256": "2796909fab382a13f918818e535daf11de5d13d350e25c3475f852c13aae0729"
       },
       {
         "from": "1.4.1-beta.6",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.6-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048212,
-        "sha256": "d70914fb94dd31cd05273de60875a4e36e5f96f3d35d31d2d431cd729b741d9c"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.6-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5052660,
+        "sha256": "62ac6dee0219a69288ea8a454e7341e6727c49e63892caa74cda205741c37970"
       },
       {
         "from": "1.4.1-beta.7",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.7-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048212,
-        "sha256": "71f8261993b813291c9d88957700b2390711f8d35308b81a3b09a3e0ca8fa64a"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.7-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5052660,
+        "sha256": "78337bea183d3c1f464570beceae258d4bb999d88429735acd68338d2bc54462"
       },
       {
         "from": "1.4.1-beta.8",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.8-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048212,
-        "sha256": "320272a1a6bfb1457a7a1dd65da6f62487dd6d07a2631558762ea1f29c160f9f"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.8-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5052431,
+        "sha256": "d4b0bd078d00e280e05516ff012c56720fec8d98937faf405d3a8f078f459a0e"
       },
       {
         "from": "1.4.1-beta.9",
-        "file": "Astra_Take_me_away-delta-1.4.1-beta.9-to-1.4.2-beta.2-windows-x64.exe",
-        "size": 5048212,
-        "sha256": "3d49b4cade160eaa2c401443bc2589e71abfb8c5035dcb1c642e05b7baec178f"
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.9-to-1.4.2-beta.3-windows-x64.exe",
+        "size": 5052431,
+        "sha256": "d0c62e6200949b0541167abed11ad9659f9671f62351b5861a328bf7075c079e"
       }
     ]
   },
-  "signature": "tacQsR0uVRnli398GUSNAC2G4Wydu34L6vOg0xurIOhz8ibNyR3YhOh7NFNG+J2PKMWk7ybMvMrq5B2kXloWDg=="
+  "signature": "n9GPVe6LHpO+LUGn8Wq5boShWtwxmPTx0EdPEAhHvOhJWDZyza8GJ4uH83msul1Bv8wXfWl4jVPqU/4nrmEpBg=="
 }
