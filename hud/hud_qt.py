@@ -288,7 +288,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.update_available = None
         self.context_open = False
         self._turn_rank = TurnRanking()
-        self.dot_monitor = DotMonitor(self.meter.data, self._demo_mode)
+        self.dot_monitor = DotMonitor(self.meter.data, self._demo_mode, self.display_options.get('dot_auto'))
         self._install_settings = None
         self.install_reason = ''
         self.auto_probe = AutoProbe(self.meter.home, self.meter.data, demo=self._demo_mode)
@@ -1763,12 +1763,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def show_centered_panel(self):
         self.show_model_watch(centered=True)
 
-    def show_model_watch(self, probe=False, centered=False):
+    def show_model_watch(self, probe=False, centered=False, *, dot=False):
         from astra_panel import ModelPanel
         self._tooltip.hide()
         if self._watch_dialog is None:
             self._watch_dialog = ModelPanel(self)
-        self._watch_dialog.present(probe, centered)
+        self._watch_dialog.present(probe, centered, dot=dot)
 
     def build_status_payload(self, geometry_str='', *, watch=None):
         if watch is None:
@@ -1789,10 +1789,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         value['fingerprint'] = latest.snapshot() if latest else dict(
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
         value['global_theme'] = self.global_theme
-        # Dot 通过已有心跳同步浮窗实际配色，包括反色模式下的采样结果。
-        theme = self._active_theme()
-        value['dot_palette'] = {k: theme[k] for k in (
-            'bg', 'surface', 'tile', 'fg', 'muted', 'accent', 'warn', 'track')}
         value['global_theme_ready'] = self._scene_ready()
         view = self._waiting_view or self.global_view
         value['global_theme_pending'] = self._waiting_view is not None

@@ -3361,22 +3361,22 @@ class HUDInteractionTests(unittest.TestCase):
             '显示设置…', '外观主题', '视图', '',
             '切换或跟随对话…', '刷新对话与额度', '',
             '设置与更新 · v' + release.VERSION, '关于本插件', '加入内测', '', '退出 Astra'])
-        with patch('qt_dialogs.dot_executable', return_value=Path('Dot Panel/AstraDot.exe')), \
-                patch('qt_dialogs.subprocess.Popen') as launch:
+        with patch('subprocess.Popen') as launch:
             run_menu('Dot 对话指纹')
+            panel = w._watch_dialog
+            self.assertTrue(panel.isVisible())
+            self.assertIs(panel.stack.currentWidget(), panel.dot_scroll)
             run_menu('Dot 对话指纹', gear=True)
-            self.assertEqual(launch.call_count, 2)
-            launch.assert_called_with([str(Path('Dot Panel/AstraDot.exe'))], cwd='Dot Panel')
-        with patch('qt_dialogs.dot_executable', return_value=None), \
-                patch('qt_dialogs.subprocess.Popen') as launch:
-            w.show_dot_panel()
+            self.assertIs(w._watch_dialog, panel)
+            panel.reject()
             launch.assert_not_called()
-            self.assertIn('Astra Dot', w._toast_text)
         self.assertTrue(w.dot_monitor.enabled)
         run_menu('Dot 自动核对')
         self.assertFalse(w.dot_monitor.enabled)
+        self.assertFalse(read_preferences(w.preferences_path)['display']['dot_auto'])
         run_menu('Dot 自动核对', gear=True)
         self.assertTrue(w.dot_monitor.enabled)
+        self.assertTrue(read_preferences(w.preferences_path)['display']['dot_auto'])
         toggle = w.display_dialog.pin_toggle
         self.assertFalse(toggle.isChecked())
         QTest.mouseClick(toggle, Qt.LeftButton)
@@ -3639,8 +3639,7 @@ class HUDInteractionTests(unittest.TestCase):
                     self.assertEqual(len(actions), 13)
                     self.assertEqual(actions[0].text(), w.ui('模型指纹…'))
                     self.assertEqual(actions[1].text(), w.ui('Dot 对话指纹…'))
-                    theme = w._active_theme()
-                    self.assertEqual(w.build_status_payload()['dot_palette']['accent'], theme['accent'])
+                    self.assertNotIn('dot_palette', w.build_status_payload())
                     self.assertEqual(actions[-2].text(), w.ui('已加入内测' if w.beta_updates else '加入内测'))
                     if lang == 'en':
                         self.assertTrue(all(not any('一' <= ch <= '龥' for ch in a.text()) for a in actions), [a.text() for a in actions])

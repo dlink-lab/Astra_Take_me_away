@@ -3,14 +3,18 @@ from collections import OrderedDict
 import json
 import time
 
-from astra_watch import watch_turn
+from astra_watch import new_question, watch_turn
 from auto_probe import Probe, Turn
 from dubias_local import Detection, PROBE_COUNT, RejectedSample
-from local_io import write_json_atomic
 
 
 def scope(watch):
     return (watch.get('probe_model'), watch.get('current_effort'), watch.get('provider'))
+
+
+def usable(row):
+    return (row.complete and not row.failed and not row.completion_conflict and row.number_sample
+            and row.start and len(row.questions) == 1 and not row.dot_tool and not row.clock.calls)
 
 
 def recent_samples(tail, watch):
@@ -26,9 +30,7 @@ def recent_samples(tail, watch):
     numbers = set()
     for end, ident in rows:
         row = tail.turns[ident]
-        if not row.complete or row.failed or row.completion_conflict or not row.number_sample or not row.start:
-            continue
-        if len(row.questions) != 1 or row.dot_tool or row.clock.calls:
+        if not usable(row):
             continue
         candidate = watch_turn(tail, ident)
         if scope(candidate) != (model, effort, provider):
@@ -91,29 +93,77 @@ def compare(watch, latest, direct):
 
 
 class DotMonitor:
-    def __init__(self, directory, demo=False):
-        self.path = directory/'dot-monitor.json'
+    def __init__(self, directory, demo=False, enabled=None):
         self.demo = demo
-        self.enabled = not demo
-        if not demo and self.path.exists():
+        self.enabled = not demo and enabled is not False
+        # 只读兼容上一版偏好。新选择由浮窗统一存入 ui-settings.json。
+        legacy = directory/'dot-monitor.json'
+        if not demo and enabled is None and legacy.exists():
             try:
-                self.enabled = json.loads(self.path.read_text(encoding='utf-8'))['enabled'] is True
+                self.enabled = json.loads(legacy.read_text(encoding='utf-8'))['enabled'] is True
             except (OSError, ValueError, TypeError, KeyError):
                 self.enabled = False
         self.reset()
 
     def configure(self, enabled):
         if not self.demo:
-            write_json_atomic(self.path, {'enabled':enabled})
             self.enabled = enabled
-            self.reset()
+            self.selection, self.samples, self.view = None, [], {}
+            if not enabled and not self.batch:
+                self.close()
+                self.cache.clear()
 
     def reset(self):
         self.close()
+        self.clear_batch()
         self.cache = OrderedDict()
         self.job = self.selection = self.context = None
         self.samples = []
         self.view = {}
+
+    def clear_batch(self):
+        self.bound = self.pending = None
+        self.batch, self.batch_result = [], {}
+        self.batch_notice = ''
+        self.fingerprints = set()
+        self.started = 0
+
+    def can_sample(self, host, watch):
+        model, effort, provider = scope(watch)
+        return bool(not self.demo and host.follow and host.thread and host.thread == host.confirmed_thread
+                    and not host.loading and not host.error and watch.get('turn') and model and effort
+                    and provider and provider != '?' and len(self.batch) < PROBE_COUNT
+                    and (self.bound is None or self.bound == (host.thread, scope(watch))))
+
+    def arm(self, host, watch):
+        if not self.can_sample(host, watch):
+            return None
+        if self.pending is None:
+            self.bound = host.thread, scope(watch)
+            self.pending = new_question()
+            self.started = time.time()
+            self.batch_notice = ''
+        return self.pending
+
+    def _collect(self, tail):
+        # 同一批只收取出题之后的新轮次。切换对话时既不重绑，也不丢失待测题。
+        for ident in reversed(tail.turns):
+            row = tail.turns[ident]
+            if not row.complete or row.questions.get(self.pending, 0) < self.started:
+                continue
+            self.pending = None
+            data = watch_turn(tail, ident)
+            if not usable(row) or data['state'] not in ('aligned', 'persistent'):
+                self.batch_notice = '回复无效或记录不完整，请重新取样'
+            elif (scope(data) != self.bound[1] or data['models'] != self.bound[1][0]
+                  or len(self.fingerprints | row.fingerprints) > 1):
+                self.batch_notice = '模型、档位或线路发生变化，请清空后重测'
+            elif any(k == ident or sample['text'] == row.number_sample['text'] for k, _, sample in self.batch):
+                self.batch_notice = '重复样本未计入，请重新取样'
+            else:
+                self.fingerprints.update(row.fingerprints)
+                self.batch.append((ident, row.end, row.number_sample))
+            return
 
     def close(self):
         if getattr(self, 'task', None):
@@ -143,10 +193,24 @@ class DotMonitor:
         if len(self.cache) > 32:
             self.cache.popitem(last=False)
 
+    def _rank(self, thread, identity, samples):
+        if not samples:
+            return {}
+        # 两个页面共用同一个离线计分任务和缓存，样本不写进状态摘要。
+        ids = tuple((k, at, s['expected_count'], s['text']) for k, at, s in samples)
+        job = (thread, identity, ids)
+        if not self.task and job not in self.cache:
+            try:
+                self.task = Detection([r[2] for r in samples], target=identity[0])
+                self.job = job
+            except (OSError, ValueError):
+                self._save(job, dict(status='error'))
+        return dict(self.cache.get(job, dict(status='pending')), at=samples[-1][1])
+
     def poll(self, host, watch, latest):
         self._finish()
         tail = host.tail
-        if (not self.enabled or not watch.get('turn') or not tail or tail.session != host.thread
+        if (self.demo or not watch.get('turn') or not tail or tail.session != host.thread
                 or host.loading or host.error or not host.follow or host.confirmed_thread != host.thread):
             self.view = {}
             return
@@ -159,25 +223,21 @@ class DotMonitor:
                 self.view = {}
                 return
             key = (tail.session, host.watch_key, id(tail))
-            if key != self.selection:
+            if self.pending and self.bound == (host.thread, scope(watch)) and key != self.selection:
+                self._collect(tail)
+            if self.enabled and key != self.selection:
                 self.samples = recent_samples(tail, watch)
-                self.selection = key
+            self.selection = key
         finally:
             lock.release()
 
+        if self.batch and self.bound == (host.thread, scope(watch)):
+            self.batch_result = self._rank(host.thread, scope(watch), self.batch)
+        if not self.enabled:
+            self.view = {}
+            return
         count = len(self.samples)
-        direct = {}
-        if count:
-            # 仅进程内缓存。换号时清空，晚到的结果只归原会话、原模型及原样本。
-            ids = tuple((turn, at, sample['expected_count'], sample['text']) for turn, at, sample in self.samples)
-            job = (host.thread, scope(watch), ids)
-            if not self.task and job not in self.cache:
-                try:
-                    self.task = Detection([row[2] for row in self.samples], target=scope(watch)[0])
-                    self.job = job
-                except (OSError, ValueError):
-                    self._save(job, dict(status='error'))
-            direct = dict(self.cache.get(job, dict(status='pending')), at=self.samples[-1][1])
+        direct = self._rank(host.thread, scope(watch), self.samples)
         log = watch.get('title') or '等待日志'
         summary = compare(watch, latest, direct)
         self.context = (host.thread, watch['turn'])

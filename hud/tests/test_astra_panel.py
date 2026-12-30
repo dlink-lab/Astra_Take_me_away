@@ -101,7 +101,36 @@ class PanelTests(unittest.TestCase):
         QTest.mouseClick(panel.audit_toggle, Qt.LeftButton, pos=panel.audit_toggle.rect().topRight()+QPoint(-8,10))
         self.assertTrue(panel.live_section.isVisible())
 
-    def test_two_tabs_with_inline_audit_and_history_without_sampling(self):
+    def test_dot_native_copy_and_navigation_preserve_locked_question(self):
+        w = self.win
+        w.follow = True
+        w.confirmed_thread = w.thread
+        self.load_turn(provider='openai')
+        with patch('astra_panel.QApplication.clipboard') as clipboard, patch('subprocess.Popen') as launch:
+            clipboard.return_value.text.return_value = ''
+            w.show_dot_panel()
+            panel = w._watch_dialog
+            QTest.mouseClick(panel.dot_copy, Qt.LeftButton)
+            question = panel.dot_question.toPlainText()
+            self.assertIn('355', question)
+            self.assertIn('剪贴板', panel.dot_hint.text())
+            QTest.mouseClick(panel.config_tab, Qt.LeftButton)
+            QTest.mouseClick(panel.dot_tab, Qt.LeftButton)
+            w.set_skin('cosmos')
+            w.set_language('en')
+            self.assertEqual(panel.dot_tab.text(), 'Dot chat fingerprints')
+            self.assertEqual(panel.dot_question.toPlainText(), question)
+            panel.reject()
+            w.show_dot_panel()
+            self.assertIs(w._watch_dialog, panel)
+            QTest.mouseClick(panel.dot_copy, Qt.LeftButton)
+            clipboard.return_value.setText.assert_called_with(question)
+            QTest.mouseClick(panel.dot_reset, Qt.LeftButton)
+            self.assertIsNone(w.dot_monitor.bound)
+            self.assertFalse(panel.dot_question.isVisible())
+            launch.assert_not_called()
+
+    def test_three_tabs_with_inline_audit_and_history_without_sampling(self):
         from auto_probe import Probe, Turn
         w = self.win
         w.auto_probe.history.append(Probe(Turn('local','t',1,False,'high'), 'ModelBank 原题',
@@ -109,8 +138,8 @@ class PanelTests(unittest.TestCase):
         self.click_region('model-probe')
         p = w._watch_dialog
         with patch('astra_panel.Detection') as dubias, patch('astra_panel.ModelBankRun') as bank:
-            self.assertEqual(p.stack.count(), 2)
-            self.assertEqual([p.probe_tab.text(),p.config_tab.text()], ['数字指纹','抽检设置'])
+            self.assertEqual(p.stack.count(), 3)
+            self.assertEqual([p.probe_tab.text(),p.dot_tab.text(),p.config_tab.text()], ['数字指纹','Dot 对话指纹','抽检设置'])
             self.assertTrue(p.dubias_choice.isChecked() and p.dubias_open.isVisible())
             self.assertTrue(p.run_btn.isVisible() and not p.bank_run.isVisible())
             QTest.mouseClick(p.bank_choice, Qt.LeftButton)

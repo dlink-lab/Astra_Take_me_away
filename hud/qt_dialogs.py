@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import math
 import os
-from pathlib import Path
-import subprocess
 import time
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, QSignalBlocker, Qt, QTimer, QUrl
@@ -68,24 +66,6 @@ import release
 from qt_painters import _qcolor
 
 ANTTRAIL_URL = 'https://github.com/zhaotingding/anttrail'
-
-
-def dot_executable():
-    """只使用当前用户安装的 Dot 面板，支持用户自选安装目录。"""
-    if os.name != 'nt':
-        return None
-    import winreg
-    key = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\AstraDot'
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as entry:
-            location, kind = winreg.QueryValueEx(entry, 'InstallLocation')
-    except FileNotFoundError:
-        return None
-    if kind == winreg.REG_SZ and Path(location).is_absolute():
-        exe = Path(location) / 'AstraDot.exe'
-        if exe.is_file():
-            return exe
-    return None
 
 
 class _TooltipBubble(QWidget):
@@ -1352,22 +1332,17 @@ class DialogActions:
             self._show_toast('无法打开浏览器，请从使用说明访问项目主页')
 
     def show_dot_panel(self):
-        self._tooltip.hide()
-        try:
-            exe = dot_executable()
-            if exe is None:
-                self._show_toast('未找到 Dot 面板，请先安装 Astra Dot。', seconds=4)
-                return
-            subprocess.Popen([str(exe)], cwd=str(exe.parent))
-        except OSError:
-            self._show_toast('Dot 面板启动失败，请检查安装路径和权限。', seconds=4)
+        self.show_model_watch(dot=True)
 
     def toggle_dot_monitor(self, enabled):
-        try:
-            self.dot_monitor.configure(enabled)
-        except OSError:
+        if self._demo_mode:
+            return
+        self.display_options['dot_auto'] = enabled
+        if not self.save_preferences():
+            self.display_options['dot_auto'] = self.dot_monitor.enabled
             self._show_toast('无法保存自动核对设置', seconds=4)
             return
+        self.dot_monitor.configure(enabled)
         self._idle_frame = None
         self.draw()
 

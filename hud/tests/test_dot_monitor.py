@@ -91,12 +91,76 @@ class DotChecks(unittest.TestCase):
         self.assertNotIn('1 1 1',json.dumps(self.monitor.view))
         make.assert_called_once()
         self.monitor.configure(False)
-        self.assertFalse(DotMonitor(self.root).enabled)
+        self.assertFalse(self.monitor.enabled)
+        self.assertFalse((self.root/'dot-monitor.json').exists())
         self.monitor.poll(self.host,w,None)
         self.assertFalse(self.monitor.view)
         self.assertFalse(self.monitor.cache)
         self.monitor.configure(True)
-        self.assertTrue(DotMonitor(self.root).enabled)
+        self.assertTrue(self.monitor.enabled)
+
+    def test_existing_preferences_migrate_without_changing_legacy_file(self):
+        path=self.root/'dot-monitor.json'
+        path.write_text('{"enabled":false}',encoding='utf-8')
+        self.assertFalse(DotMonitor(self.root).enabled)
+        self.assertTrue(DotMonitor(self.root, enabled=True).enabled)
+        self.assertEqual(path.read_text(encoding='utf-8'),'{"enabled":false}')
+
+    @patch('dot_monitor.Detection')
+    def test_native_batch_pins_target_rejects_history_and_shares_offline_job(self, make):
+        w=self.turn(1)
+        job=make.return_value
+        job.proc.poll.return_value=0
+        job.read.return_value=score(1)
+        dot=self.monitor
+        with patch('dot_monitor.time.time',return_value=self.tail.turns['1'].end), \
+                patch('dot_monitor.new_question',return_value=QUESTION.format(n=300)):
+            question=dot.arm(self.host,w)
+            self.assertTrue(question)
+            self.assertEqual(question,dot.arm(self.host,w))
+        dot.poll(self.host,w,None)
+        self.assertFalse(dot.batch)
+        self.host.thread='other'
+        self.assertFalse(dot.can_sample(self.host,w))
+        self.host.thread='dot'
+        self.assertFalse(dot.can_sample(self.host,dict(w,current_effort='medium')))
+        w=self.turn(2,prompt=question)
+        dot.poll(self.host,w,None)
+        self.assertEqual(len(dot.batch),1)
+        self.assertIsNone(dot.pending)
+        dot.poll(self.host,w,None)
+        self.assertEqual(dot.batch_result['winner'],TARGET)
+        self.assertEqual(make.call_count,3)  # 历史一组、本批一组和自动两组串行计分
+        self.assertEqual([len(call.args[0]) for call in make.call_args_list],[1,1,2])
+        make.return_value.read.return_value=score(2)
+        dot.poll(self.host,w,None)
+        make.assert_called_with([self.tail.turns['1'].number_sample,self.tail.turns['2'].number_sample],target=TARGET)
+        self.assertEqual(make.call_count,3)
+        dot.clear_batch()
+        self.assertIsNone(dot.bound)
+
+    @patch('dot_monitor.Detection')
+    def test_explicit_batch_works_when_auto_off(self, make):
+        dot=self.monitor
+        dot.configure(False)
+        w=self.turn(1,prompt='ordinary')
+        for i in (2,3,4):
+            with patch('dot_monitor.time.time',return_value=self.tail.turns[str(i-1)].end):
+                question=dot.arm(self.host,w)
+            w=self.turn(i,prompt=question)
+            make.return_value.proc.poll.return_value=0
+            make.return_value.read.return_value=score(i-1)
+            dot.poll(self.host,w,None)
+            dot.poll(self.host,w,None)
+        self.assertEqual(len(dot.batch),3)
+        self.assertFalse(dot.can_sample(self.host,w))
+        self.assertEqual(dot.batch_result['status'],'match')
+        self.assertEqual(dot.view,{})
+        self.assertEqual(make.call_count,3)
+        self.assertTrue(all(call.args[0] for call in make.call_args_list))
+        dot.reset()
+        self.assertFalse(dot.batch)
+        self.assertIsNone(dot.bound)
 
     def test_verdict_requires_three_independent_sources(self):
         watch=self.turn(1)
