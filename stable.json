@@ -1,0 +1,42 @@
+{
+  "release": {
+    "version": "1.4.1",
+    "repo": "zhaotingding/Astra_Take_me_away",
+    "file": "Astra_Take_me_away-1.4.1-windows-x64.exe",
+    "size": 40863298,
+    "sha256": "a4e2ddf29e2057eaacf2b749d7637848e1fb61eb6adbf668f78e7938bd8a2bed",
+    "delta": {
+      "from": "1.4.0",
+      "file": "Astra_Take_me_away-delta-1.4.0-to-1.4.1-windows-x64.exe",
+      "size": 4821774,
+      "sha256": "6e54b4508774c509a3e350a57d1b696950faa9c4c234628bc81f658d8ee247ae"
+    },
+    "deltas": [
+      {
+        "from": "1.4.0",
+        "file": "Astra_Take_me_away-delta-1.4.0-to-1.4.1-windows-x64.exe",
+        "size": 4821774,
+        "sha256": "6e54b4508774c509a3e350a57d1b696950faa9c4c234628bc81f658d8ee247ae"
+      },
+      {
+        "from": "1.4.1-beta.7",
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.7-to-1.4.1-windows-x64.exe",
+        "size": 4518035,
+        "sha256": "2b448212d52d10fa0f1d9940cbbac6878cab24494faea0fd82dec7d8944891dc"
+      },
+      {
+        "from": "1.4.1-beta.8",
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.8-to-1.4.1-windows-x64.exe",
+        "size": 4518036,
+        "sha256": "9134e8819ed5f461540eeb40e346c0dc33d14a26f394cd320ddad69a08d3d188"
+      },
+      {
+        "from": "1.4.1-beta.9",
+        "file": "Astra_Take_me_away-delta-1.4.1-beta.9-to-1.4.1-windows-x64.exe",
+        "size": 4518036,
+        "sha256": "27e024d1297db0810e3b6c0c592d188c5427d45d8d8fb6f708535c20a812151e"
+      }
+    ]
+  },
+  "signature": "r+UAn/w+4XEI+WT7aIVYQcZzNzj+Ww4xop2QL5fWIAStMP95MvyB3wkaE06zfSG6Bbsva9BAyGIA9adf60gMCw=="
+}
