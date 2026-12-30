@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from statistics import median
 import sys
+import time
 import unittest
 from unittest.mock import patch
 
@@ -272,7 +273,10 @@ class SkyTests(unittest.TestCase):
                 meteor.timeline.setCurrentTime(meteor.timeline.duration()//2)
                 frame = meteor.grab().toImage().convertToFormat(QImage.Format_ARGB32)
                 self.assertGreater(max(bytes(frame.constBits())[3::4]), 50)
+                interrupted = time.monotonic()
                 sky.sync(area, hwnd, False)
+                self.assertGreaterEqual(meteor.next_at, interrupted + 4)
+                self.assertLessEqual(meteor.next_at, time.monotonic() + 10)
                 self.assertFalse(meteor.isVisible())
                 self.assertEqual(meteor.timeline.state(), meteor.timeline.State.NotRunning)
                 sky.sync(area, hwnd, True)

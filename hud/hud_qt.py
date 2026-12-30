@@ -34,7 +34,6 @@ from accounts import auth_signature, windows as quota_windows
 from astra_watch import visible_watch
 from composer import pace_ink
 from dubias_local import PROBE_COUNT, TurnRanking, guard_subscription, native_codex
-from dot_monitor import DotMonitor
 from auto_probe import AutoProbe, INSTALL_REASONS, REVIEW
 from hud_model import (
     DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_detail_layout,
@@ -273,7 +272,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._scene_config_stamp = None
         self._surface_task = None
         self._scene_host = self._scene_color = self._scene_style = None
+        self._scene_pid = self._pending_style = None
+        self._scene_grace = QTimer(self)
+        self._scene_grace.setSingleShot(True)
+        self._scene_grace.timeout.connect(self._expire_scene)
         self.palette_dialog = None
+        self.restart_dialog = None
         self.scene_restart = SceneRestart(self)
         self.settings_dialog = None
         self.display_dialog = None
@@ -282,7 +286,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.update_available = None
         self.context_open = False
         self._turn_rank = TurnRanking()
-        self.dot_monitor = DotMonitor(self.meter.data, self._demo_mode, self.display_options.get('dot_auto'))
         self._install_settings = None
         self.install_reason = ''
         self.auto_probe = AutoProbe(self.meter.home, self.meter.data, demo=self._demo_mode)
@@ -461,16 +464,33 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         p = self.pos()
         return (p.x(), p.y())
 
+    def _expire_scene(self):
+        view = self._waiting_view or self.global_view
+        if view:
+            view.suspend()
+
     def _park_scene(self):
         # 输入栏短暂消失或切到别的应用时，只保留原窗口上的静态层。
         # 不在后台重绘、采样或唤起隐藏窗口。窗口失效或最小化时立即隐藏。
         view = self._waiting_view or self.global_view
-        native = (client_frame(self.host) if view.isVisible() and (self._waiting_view or self._scene_ready())
-                  and self.capture_diagnostic.get('state') == 'connected'
-                  and self.host and self.host.get('hwnd') == self._scene_host else None)
+        # 采集器断开会清除会话锚点。仅凭上次的 HWND 和 PID 复核原生窗口，
+        # 允许短暂保留静态图，不延长会话信息的显示，也不反复重置宽限时间。
+        state = self.capture_diagnostic.get('state')
+        transient = state in ('uia','stalled','exited')
+        host = self.host
+        if transient and not host and self._scene_pid:
+            host = dict(hwnd=self._scene_host, pid=self._scene_pid)
+        native = (client_frame(host) if view.isVisible() and (self._waiting_view or self._scene_ready())
+                  and (transient or state == 'connected')
+                  and host and host.get('hwnd') == self._scene_host else None)
         if not native or native['width'] < 460 or native['height'] < 320:
+            self._scene_grace.stop()
             view.suspend()
             return
+        if not transient:
+            self._scene_grace.stop()
+        elif not self._scene_grace.isActive():
+            self._scene_grace.start(1500)
         frame = _qt_host_frame(native, QApplication.screens())
         view.pause_motion()
         view.follow(QRect(frame['x'],frame['y'],frame['width'],frame['height']),self._scene_host)
@@ -618,7 +638,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def hud_snapshot(self):
         snap = super().hud_snapshot()
-        snap['dot_check'] = self.dot_monitor.current(self.thread, snap['watch'])
         if not self.ui.en:
             return snap
         for data, fields in ((snap, ['quota_caption', 'quota_empty_text']),
@@ -937,7 +956,13 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     # --- Preference actions ---
     def _reset_scene_check(self):
+        self._scene_grace.stop()
+        self._pending_style = None
         self._clear_waiting_view()
+        if self.restart_dialog:
+            self.restart_dialog.close()
+            self.restart_dialog.deleteLater()
+            self.restart_dialog = None
         self._theme_check_at = 0
         if self._surface_task is not None:
             self._surface_task.cancel()
@@ -951,6 +976,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _check_scene_background(self, native):
         # 仅在宿主可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
         hwnd = self.host['hwnd']
+        self._scene_pid = self.host.get('pid')
         self.scene_restart.follow(self.host.get('pid'))
         now = time.monotonic()
         size = native.get('width'),native.get('height')
@@ -968,7 +994,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             changed = self._scene_config_stamp not in (None,stamp)
             self._scene_config_stamp = stamp
         if self._scene_host != hwnd or resized or changed:
-            if sky:
+            self._pending_style = None
+            if sky and (self._scene_host != hwnd or resized):
                 sky.balance = None
             if self._surface_task is not None:
                 self._surface_task.cancel()
@@ -982,14 +1009,24 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 return
             sample = self._surface_task.result()
             self._surface_task = None
-            if sky and isinstance(sample,tuple):
+            has_balance = sky and isinstance(sample,tuple)
+            if has_balance:
                 sample,balance = sample
-                if all(sample.values()):
-                    sky.set_balance(balance)
             color = sample.get('正文') if isinstance(sample,dict) else sample
             if color:
+                # 正文偶尔会采到代码块或弹层。已显示的场景换色前复核一次，
+                # 首次识别、手动切换及重启验证仍直接使用当前样本。
+                style = surface_style(color, self._scene_style)
+                if (self._scene_ready() and not self.scene_restart.checking
+                        and style != self._scene_style and style != self._pending_style):
+                    self._pending_style = style
+                    self._theme_check_at = now + .6
+                    return
+                self._pending_style = None
+                if has_balance and all(sample.values()):
+                    sky.set_balance(balance)
                 self._scene_color = color
-                self._scene_style = surface_style(color, self._scene_style)
+                self._scene_style = style
                 if self._scene_matched():
                     self.scene_restart.pending_pid = None
                 if self.scene_restart.checking:
@@ -1032,6 +1069,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _scene_status(self):
         job = self.scene_restart
+        if job.process:
+            return '正在等待 Codex 退出。'
         if job.problem:
             return '配色需检查'
         if job.checking:
@@ -1051,6 +1090,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
 
     def _sync_global_view(self, *, periodic=False):
+        self._scene_grace.stop()
         native = client_frame(self.host) if self.visible and self.app_active else None
         if not native or not self._claim_scene():
             self.global_view.suspend()
@@ -1156,6 +1196,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def set_global_view(self, scene, *, interactive=False, restore_backup=False):
         if self.closed or self._demo_mode or release.TEST or os.name != 'nt' or scene not in GLOBAL_THEMES:
             return
+        if self.scene_restart.process:
+            return
         if scene == self.global_theme and not interactive:
             return
         if interactive or (scene == 'off' and self.scene_restart.managed):
@@ -1192,6 +1234,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._sync_global_view()
         else:
             self._release_scene()
+        return True
 
     def apply_skin(self):
         if self._scene:
@@ -1306,7 +1349,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             latest = self._latest_probe(snap['watch'])
             key = (self.thread, snap['header'], snap['turn'], snap['session'], snap['watch'], snap['cost'],
                    snap['context_window'], snap['context_mix'], snap['mix_pending'], snap['compactions'],
-                   snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running, snap['dot_check'],
+                   snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running,
                    self.auto_probe.guard.enabled, self.auto_probe.guard.error, self.auto_probe.guard_batch,
                    self.update_available, self.composer_strip, host.get('width'), host.get('height'), host.get('work'))
             # The regular UI heartbeat wakes a due meteor without animating between flights.
@@ -1670,8 +1713,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._show_context_menu(self.mapToGlobal((rect.bottomLeft()*self.render_scale).toPoint()))
         elif action == 'quota-guard':
             self.show_quota_guard()
-        elif action == 'dot-check':
-            self.show_dot_panel()
         elif action == 'anttrail':
             self._show_anttrail()
         elif action.startswith('context-'):
@@ -1711,7 +1752,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.set_view_mode('floating' if self.view_mode == 'floating' else 'auto')
 
     def reset_account(self):
-        self.dot_monitor.reset()
         if self._scene:
             self._scene = type(self._scene)()
         self._idle_frame = None
@@ -1733,12 +1773,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def show_centered_panel(self):
         self.show_model_watch(centered=True)
 
-    def show_model_watch(self, probe=False, centered=False, *, dot=False):
+    def show_model_watch(self, probe=False, centered=False):
         from astra_panel import ModelPanel
         self._tooltip.hide()
         if self._watch_dialog is None:
             self._watch_dialog = ModelPanel(self)
-        self._watch_dialog.present(probe, centered, dot=dot)
+        self._watch_dialog.present(probe, centered)
 
     def build_status_payload(self, geometry_str='', *, watch=None):
         if watch is None:
@@ -1746,8 +1786,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         value = super().build_status_payload(geometry_str, watch=watch)
         auto = self.auto_probe
         latest = self._latest_probe(watch)
-        self.dot_monitor.poll(self, watch, latest)
-        value['dot_check'] = dict(self.dot_monitor.current(self.thread, watch), enabled=self.dot_monitor.enabled)
         value['available_version'] = self.update_available['version'] if self.update_available else None
         value['auto_probe'] = dict(mode=auto.mode, retries=0, rejected_retries_per_sample=1,
                                    samples_per_probe=PROBE_COUNT,
@@ -1952,6 +1990,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _stop_services(self, manual):
         if self.closed:
             return
+        self.scene_restart.stop()
+        if self.restart_dialog:
+            self.restart_dialog.close()
         self._clear_waiting_view()
         if self.global_view:
             self.global_view.dispose()
@@ -1970,6 +2011,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._poll_timer,
             self._catalog_timer,
             self._appear_timer,
+            self._scene_grace,
         ):
             t.stop()
         self._tooltip.close()
@@ -1983,7 +2025,6 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.guard_dialog.close()
         self.guard_poller.close()
         self.auto_probe.close()
-        self.dot_monitor.close()
         self._turn_rank.close()
         if self._watch_dialog:
             self._watch_dialog.shutdown()

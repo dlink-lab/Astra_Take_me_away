@@ -93,6 +93,21 @@ class TurnClock:
             previous = boundary
         return tokens, duration
 
+    def output_increment(self, row, output):
+        """首批落盘前的输出与等待无法分开，按相同的两次用量边界求增量。"""
+        samples = [(at, n) for at, n in row.output_samples if n]
+        if not samples or sum(n for _, n in samples) != output:
+            return None
+        first, last = min(samples)[0], max(samples)[0]
+        if last - first < 2:
+            return 0, 0
+        # 同时上报的记录属于同一批，跨越边界的工具只扣区间内的等待。
+        tokens = sum(n for at, n in samples if at > first)
+        def non_tool_at(at):
+            ms = round((at - row.start) * 1000)
+            return self.values(row, at, elapsed_ms=ms)['model_ms']
+        return tokens, non_tool_at(last) - non_tool_at(first)
+
     def values(self, row, now, *, elapsed_ms=None):
         start = row['start']
         total = row['duration_ms']
@@ -159,6 +174,25 @@ class TurnClock:
         # 这是非工具耗时，包含联网、调度和等待，无法独立测量后台推理时间。
         out['model_ms'] = total - out['tool_ms']
         return out
+
+
+def usable_generation_window(tokens, duration, output, timing):
+    """判断可观测区间能否代表本轮，不按 tok/s 数值限速。"""
+    # 并行工具可能与下一次参数生成重叠。独立分段的上界是墙钟时间，
+    # 不能用扣过工具等待的时间作上界，否则反而会把可靠的长区间缩短。
+    elapsed = timing.get('model_ms')
+    if not elapsed or not 0 < duration <= timing['elapsed_ms'] or not 0 < tokens <= output:
+        return False
+    # 分批落盘会把大量输出压进瞬时事件。至少一半输出可配对，且时间
+    # 覆盖非工具耗时的四分之一，才采用分段测速。
+    if tokens * 2 < output:
+        return False
+    # 只有积累了至少两秒生成记录才允许扣除首包等待。不能用同一批
+    # 毫秒级事件推算的首包起点把剩余时间也压到毫秒级。
+    first = timing.get('ttft_ms')
+    if duration >= 2000 and first is not None and 0 < first <= elapsed - duration:
+        elapsed -= first
+    return duration * 4 >= elapsed
 
 
 def model_rate(output, timing):

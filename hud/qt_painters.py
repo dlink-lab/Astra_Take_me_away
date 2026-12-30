@@ -474,6 +474,10 @@ class HUDPainting:
             lines.append(f"已配对输出  {turn['timed_output']:,} Token  /  {short_duration(turn['generation_ms'])}")
             lines.append('按可观测生成区间估算，排除各次首包等待')
         else:
+            if turn.get('estimate_tokens') and turn.get('basis') == 'model':
+                lines.append(f"首批后增量  {turn['estimate_tokens']:,} Token  /  {short_duration(turn['estimate_ms'])}")
+            elif turn.get('estimate_ms') and turn.get('basis') == 'model':
+                lines.append('生成记录不足，按非工具耗时估算' + '  ·  ' + short_duration(turn['estimate_ms']))
             lines.append('仍含网络及调度时间')
         return '\n'.join(lines)
 
@@ -1332,6 +1336,8 @@ class HUDPainting:
             tip = f"#{item.get('number', i+1)}  {stamp}".rstrip()
             if item['valid']:
                 basis = '综合吞吐' if item.get('basis') == 'total' else '模型均速 ≈'
+                if item.get('rate_method') == 'non_tool':
+                    basis = '耗时估算 ≈'
                 tip += f"\n{basis}  {item['rate']:.1f} tok/s\n输出 {compact_tokens(item.get('output_tokens'))}"
                 if item.get('duration_ms'):
                     tip += ' · ' + short_duration(item['duration_ms'])
@@ -1542,18 +1548,6 @@ class HUDPainting:
             info = self.ui(info)
         offset = 46 if self.ui.en else 56
         caption_rect = QRectF(left+offset, bar.top()+23, available-offset, 19)
-        check = snap.get('dot_check') or {}
-        if check and not (testing or reviewing or self.install_reason):
-            summary = check['summary']
-            if summary in ('日志有变化', '抽检有差异', '取样有差异', '取样待核对'):
-                p.setPen(QColor(theme['warn']))
-            if check['count'] or summary not in ('待直接取样', '等待日志') or not latest:
-                info = 'Dot · ' + self.ui(summary)
-            detail = 'Dot · ' + self.ui(summary) + '  ·  ' + str(check['count']) + '/3'
-            if check['direct'].get('winner'):
-                detail += '\n' + check['direct']['winner']
-            if info.startswith('Dot · '):
-                self._hit_regions.append((caption_rect, 'dot-check', detail))
         p.setFont(self._fit_font(info, caption_rect.width(), 12, medium=True))
         self._stat_text(p, caption_rect, Qt.AlignLeft | Qt.AlignVCenter,
                    info if theme['shell']=='industrial' else QFontMetricsF(p.font()).elidedText(info, Qt.ElideRight, caption_rect.width()))

@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
 )
 
 from astra_watch import model_label, clock_text, effort_text, new_question, visible_watch, watch_turn
-from dot_monitor import scope
 from skin_art import dialog_edge
 from qt_controls import apply_skin_controls, TabButton, ChoiceBox, Disclosure, HelpDot, Summary, Switch, control_styles, setting_row
 from accounts import auth_signature
@@ -199,11 +198,10 @@ class ModelPanel(QDialog):
         self.close_btn.setToolTip('收起面板，点击浮窗或桌面快捷方式可重新打开')
         body.addLayout(horizontal(label('模型指纹', 'title'), self.identity, None, self.close_btn))
         self.probe_tab = button('数字指纹', lambda: self.select(), 'tab')
-        self.dot_tab = button('Dot 对话指纹', lambda: self.select(dot=True), 'tab')
         self.config_tab = button('抽检设置', lambda: self.select(config=True), 'tab')
-        for tab in (self.probe_tab, self.dot_tab, self.config_tab):
+        for tab in (self.probe_tab, self.config_tab):
             tab.setCheckable(True)
-        tab_row = horizontal(self.probe_tab, self.dot_tab, self.config_tab)
+        tab_row = horizontal(self.probe_tab, self.config_tab)
         tab_row.setSpacing(0)
         body.addLayout(tab_row)
 
@@ -229,8 +227,6 @@ class ModelPanel(QDialog):
         self.stack.addWidget(self.digital)
         self.config_scroll = self.scroll_page(self.config_page())
         self.stack.addWidget(self.config_scroll)
-        self.dot_scroll = self.scroll_page(self.dot_page())
-        self.stack.addWidget(self.dot_scroll)
         body.addWidget(self.stack, 1)
         self.poll = QTimer(self)
         self.poll.setInterval(450)
@@ -333,149 +329,12 @@ class ModelPanel(QDialog):
     def reset_copy(self):
         self.ui.set(self.copy_btn, '复制取样题')
 
-    def dot_page(self):
-        box, layout = page()
-        self.dot_switch = Switch(self.host, 'Dot 自动核对', self.host.toggle_dot_monitor)
-        self.dot_switch.setEnabled(not self.host._demo_mode)
-        self.dot_summary = label('', 'metric')
-        layout.addLayout(horizontal(label('Dot 自动核对', 'section'), self.dot_summary, None, self.dot_switch))
-        card = QFrame()
-        card.setObjectName('card')
-        grid = QGridLayout(card)
-        grid.setContentsMargins(14, 12, 14, 12)
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(11)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(2, 1)
-        self.dot_rows = []
-        for i, title in enumerate(('请求日志', '独立抽检', '对话取样')):
-            result, detail = label('', 'field', True), label('', 'note', True)
-            grid.addWidget(label(title, 'section'), i, 0)
-            grid.addWidget(result, i, 1)
-            grid.addWidget(detail, i, 2)
-            self.dot_rows.append((result, detail))
-        layout.addWidget(card)
-        self.dot_schedule = label('', 'sub', True)
-        layout.addWidget(self.dot_schedule)
-        self.dot_count = label('', 'metric')
-        self.dot_progress = QProgressBar()
-        self.dot_progress.setRange(0, PROBE_COUNT)
-        self.dot_progress.setTextVisible(False)
-        self.dot_progress.setFixedSize(128, 6)
-        layout.addLayout(horizontal(label('本批手动取样', 'section'), self.dot_count, None, self.dot_progress))
-        self.dot_slots = []
-        slots = QHBoxLayout()
-        for number in range(PROBE_COUNT):
-            cell = QFrame()
-            cell.setObjectName('card')
-            line = QHBoxLayout(cell)
-            line.setContentsMargins(10, 8, 10, 8)
-            line.addWidget(label(f'{number+1:02}', 'metric'))
-            value = label()
-            line.addWidget(value, 1)
-            slots.addWidget(cell, 1)
-            self.dot_slots.append(value)
-        layout.addLayout(slots)
-        self.dot_result = label('', 'field', True)
-        self.dot_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layout.addWidget(self.dot_result)
-        self.dot_hint = label('', 'note', True)
-        layout.addWidget(self.dot_hint)
-        self.dot_question = QPlainTextEdit()
-        self.dot_question.setReadOnly(True)
-        self.dot_question.setAccessibleName('当前取样题')
-        self.dot_question.setFixedHeight(64)
-        layout.addWidget(self.dot_question)
-        self.dot_copy = button('复制取样题', self.copy_dot, 'primary')
-        self.dot_reset = button('清空本批', self.reset_dot)
-        layout.addLayout(horizontal(self.dot_copy, self.dot_reset, None,
-                                    button('抽检设置', lambda: self.select(config=True))))
-        layout.addWidget(label('仅在本机计分。发题会消耗对话用量，独立抽检另计。排名不能证明后台身份。', 'sub', True))
-        layout.addStretch()
-        return box
-
-    def reset_dot(self):
-        self.host.dot_monitor.clear_batch()
-        self.refresh_dot()
-
-    def copy_dot(self):
-        monitor = self.host.dot_monitor
-        question = monitor.arm(self.host, visible_watch(self.host))
-        if question:
-            clipboard = QApplication.clipboard()
-            clipboard.setText(question)
-            monitor.batch_notice = ('已复制，请单独发送到锁定的对话。' if clipboard.text() == question
-                                    else '剪贴板忙，请手动复制下方题目。')
-        self.refresh_dot()
-
-    def refresh_dot(self):
-        host, ui = self.host, self.ui
-        monitor = host.dot_monitor
-        watch = visible_watch(host)
-        check = monitor.current(host.thread, watch)
-        self.dot_switch.setChecked(monitor.enabled)
-        self.dot_summary.setText(ui(check.get('summary', '等待日志') if monitor.enabled else '已关闭'))
-        target = monitor.bound[0] if monitor.bound else host.thread
-        paused = bool(monitor.bound and (host.thread, scope(watch)) != monitor.bound)
-        title = next((r.get('name') for r in host.sessions if r['id'] == target), '') or ''
-        self.identity.setText((title[:30] + ' · ' + target[-8:]) if target else ui('等待日志'))
-        self.identity.setToolTip(title)
-        if paused:
-            check = {}
-            self.dot_summary.setText(ui('已暂停'))
-        direct = check.get('direct', {})
-        def ranked(data):
-            winner = data.get('winner')
-            if winner and data.get('confidence') is not None and data.get('status') in ('match', 'mismatch'):
-                return winner + '  ·  ' + score_text(data['confidence']*100)
-            return winner or ui({'pending':'计分中', 'invalid':'样本无效', 'error':'计分失败'}.get(data.get('status'), '待直接取样'))
-        rows = (
-            ('  ·  '.join(filter(None, (check.get('actual'), check.get('effort')))),
-             '  ·  '.join(filter(None, (ui(check.get('log', '')), check.get('provider'))))),
-            ('  ·  '.join(filter(None, (check.get('prior'), check.get('prior_effort')))),
-             '  ·  '.join(filter(None, (ui(check.get('prior_verdict', '')), clock_text(check.get('prior_at'), True))))),
-            (ranked(direct), f"{check.get('count', 0)}/{PROBE_COUNT}  ·  " + clock_text(direct.get('at'), True)))
-        for (name, detail), (value, note) in zip(self.dot_rows, rows):
-            name.setText((value or '—') if check else '—')
-            detail.setText(note if check else '—')
-        self.dot_schedule.setText(ui('独立抽检') + '  ·  ' + ui(host.auto_probe.mode))
-        count = len(monitor.batch)
-        self.dot_count.setText(f'{count} / {PROBE_COUNT}')
-        self.dot_progress.setValue(count)
-        for index, slot in enumerate(self.dot_slots):
-            if index < count:
-                _, at, sample = monitor.batch[index]
-                slot.setText(f"{len(sample['text'].split())} / {sample['expected_count']}  ·  {clock_text(at)}")
-            else:
-                slot.setText(ui('等待回复' if monitor.pending and index == count else '待取样'))
-        result = monitor.batch_result
-        ranking = result.get('ranking', [])
-        self.dot_result.setText('     '.join([f'1   {ranked(result)}'] +
-            [f'{n}   {name}' for n, name in enumerate(ranking[1:], 2)]) if count else ui('尚未开始手动取样'))
-        can_copy = monitor.can_sample(host, watch)
-        pending = monitor.pending or ''
-        notice = monitor.batch_notice or '请单独发送取样题。切换对话时暂停收样，返回后继续。'
-        if paused:
-            notice = '对话、模型或档位已切换。返回原对话继续，或清空本批。'
-        elif count == PROBE_COUNT:
-            notice = '本批已完成。清空后可重新取样。'
-        elif not can_copy:
-            notice = '请开启自动跟随并等待当前对话与模型确认。'
-        self.dot_hint.setText(ui(notice))
-        if self.dot_question.toPlainText() != pending:
-            self.dot_question.setPlainText(pending)
-        self.dot_question.setVisible(bool(pending) and can_copy)
-        self.dot_copy.setEnabled(can_copy)
-        self.dot_copy.setText(ui('再次复制当前题' if pending else '复制取样题'))
-        self.dot_reset.setEnabled(bool(monitor.bound))
-
-    def select(self, *, config=False, dot=False):
-        page = self.dot_scroll if dot else self.config_scroll if config else self.digital
+    def select(self, *, config=False):
+        page = self.config_scroll if config else self.digital
         self.stack.setCurrentWidget(page)
         self.probe_tab.setChecked(page is self.digital)
-        self.dot_tab.setChecked(page is self.dot_scroll)
         self.config_tab.setChecked(page is self.config_scroll)
-        self.keep_visible = self.centered or dot or (page is self.digital and self.bank_choice.isChecked())
+        self.keep_visible = self.centered or (page is self.digital and self.bank_choice.isChecked())
         if page is self.digital:
             bank = self.bank_choice.isChecked()
             self.dubias_open.setVisible(not bank)
@@ -494,8 +353,6 @@ class ModelPanel(QDialog):
                 self.move(self.x(), area.bottom() - self.height() + 1)
 
     def page_height(self):
-        if self.dot_tab.isChecked():
-            return 536
         if self.config_tab.isChecked():
             return 550
         # 仅在主动开页时定高。后台新数据不改变窗口位置和大小。
@@ -528,14 +385,14 @@ class ModelPanel(QDialog):
             return
         super().mousePressEvent(event)
 
-    def present(self, probe=False, centered=False, *, dot=False):
+    def present(self, probe=False, centered=False):
         self.apply_theme()
         if not self.isVisible() and self.sample_source:
             self.sync_samples(force=True)
         self.centered = centered
         if centered:
             self.turn.setCurrentIndex(0)
-        self.select(config=not (probe or centered or dot), dot=dot)
+        self.select(config=not (probe or centered))
         g = self.host.frameGeometry()
         host = self.host.host
         if centered and host:
@@ -623,9 +480,6 @@ class ModelPanel(QDialog):
             self.refresh_comparison()
             return
         self.stop_replay()
-        if self.stack.currentWidget() is self.dot_scroll:
-            self.refresh_dot()
-            return
         host = self.host
         self.ui.set(self.identity, '独立抽测  ·  ' + self.effort_choice.currentText().split('（')[0])
         self.identity.setToolTip('')

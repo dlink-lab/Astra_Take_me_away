@@ -55,6 +55,47 @@ class SceneAdaptationTests(unittest.TestCase):
                 w.meter.db.close()
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_brief_capture_loss_and_single_bad_sample_do_not_hide_scene(self):
+        for scene, color, wrong in [('cosmos','#000003','#777777'),('ocean','#D5F7FC','#000003')]:
+            with self.subTest(scene=scene),tempfile.TemporaryDirectory() as folder:
+                w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+                try:
+                    w.set_global_view(scene)
+                    bounds=dict(x=0,y=0,width=1000,height=600)
+                    w.host=dict(hwnd=1,pid=2)
+                    w.visible=w.app_active=True
+                    view=w.global_view
+                    def sample(value):
+                        w._theme_check_at=float('inf')
+                        w._surface_task=Future()
+                        w._surface_task.set_result(value)
+                        w._sync_global_view()
+                    with patch('hud_qt.client_frame',return_value=bounds), patch.object(view,'sync'), \
+                            patch.object(view,'isVisible',return_value=True), patch.object(view,'follow'), \
+                            patch.object(view,'suspend') as suspend:
+                        w._scene_host=1
+                        sample(color)
+                        host=w.host
+                        w.host=None
+                        w.capture_diagnostic={'state':'uia'}
+                        w._park_scene()
+                        suspend.assert_not_called()
+                        self.assertTrue(w._scene_grace.isActive())
+                        w.host=host
+                        w.capture_diagnostic={'state':'connected'}
+                        sample(wrong)
+                        self.assertFalse(w._scene_grace.isActive())
+                        self.assertLess(w._theme_check_at,float('inf'))
+                        sample(color)
+                        sample(wrong)
+                        suspend.assert_not_called()
+                        sample(wrong)
+                        suspend.assert_called_once()
+                finally:
+                    w.close()
+                    w.meter.db.close()
+
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
     def test_stable_scenes_stop_desktop_reads_then_recheck_on_change(self):
         for scene, color in [('cosmos','#000003'),('ocean','#D5F7FC')]:
             with self.subTest(scene=scene),tempfile.TemporaryDirectory() as folder:

@@ -17,7 +17,7 @@ from backports import zstd
 from catalog import foreign_rollout_name, open_rollout, plain_path
 from astra_watch import QUESTION_PATTERN, capture_answer, provider_id, turn_model
 from costs import price_identity
-from turn_stats import TurnClock, context_snapshot, model_rate
+from turn_stats import TurnClock, context_snapshot, model_rate, usable_generation_window
 from context_mix import ContextMix, count_item
 
 FIELDS = (
@@ -145,7 +145,6 @@ class TurnRecord:
     fingerprints: set = field(default_factory=set)
     identity_conflict: bool = False
     number_sample: dict | bool | None = None
-    dot_tool: bool = False
     revision: int = 0
     performance_cache: dict | None = None
 
@@ -262,7 +261,6 @@ class SessionTelemetry:
         self.changed = False
         self.requests = {}
         self.turns = {}
-        self.dot_turns = set()
         self.snapshots = set()
         self.rejected_records = 0
         self.last_completed = None
@@ -610,13 +608,6 @@ class SessionTelemetry:
             self._on_usage_record(obj, p, at, context_turn)
 
     def _on_response_item(self, obj, p, at, context_turn):
-        if p.get('type') == 'web_search_call':
-            turn = p.get('turn_id') or context_turn or self.turn
-            if turn:
-                row = self._turn(turn)
-                row.dot_tool = True
-                if row.complete:
-                    self._touch(row)
         key = (p.get('type'), p.get('id') or p.get('call_id') or (at, obj.get('ordinal')))
         if at is not None and not obj.get('_skip_mix'):
             self._mix_event(self._observe, at, key, p)
@@ -630,7 +621,6 @@ class SessionTelemetry:
             turn = p.get('turn_id') or meta.get('turn_id') or context_turn or self.turn
             if turn:
                 row = self._turn(turn)
-                row.dot_tool = True
                 row.clock.call(p['type'], p.get('call_id'), at, meta.get('create_time'), p.get('name'))
                 if row.complete:
                     self._touch(row)
@@ -725,7 +715,6 @@ class SessionTelemetry:
                         if isinstance(part, dict) and isinstance(part.get('text'), str)
                     )
                     if answer and capture_answer(row, answer):
-                        self.dot_turns.add(ident)
                         self._touch(row)
             return
         if kind == 'thread_settings_applied':
@@ -760,8 +749,8 @@ class SessionTelemetry:
             row = self._turn(ident)
             row.complete = True
             row.failed |= kind == 'turn_aborted' or p.get('error') is not None
-            if not row.failed and capture_answer(row, p.get('last_agent_message')):
-                self.dot_turns.add(ident)
+            if not row.failed:
+                capture_answer(row, p.get('last_agent_message'))
             if at is not None:
                 row.end = max(row.end, at) if row.end is not None else at
             duration = p.get('duration_ms')
@@ -967,13 +956,30 @@ class SessionTelemetry:
 
     @staticmethod
     def _model_speed(result, row, timing):
-        # 用同一批可计时输出及其时长求加权均速。旧日志缺少分段时沿用非工具耗时。
+        # 进行中和已完成轮次共用判断。只改变估算方式，不改用量和整轮吞吐。
         tokens, duration = row.clock.output_windows(row)
-        if duration and tokens <= result['output_tokens']:
-            result.update(timed_output=tokens, generation_ms=duration,
+        output = result['output_tokens']
+        if usable_generation_window(tokens, duration, output, timing):
+            result.update(rate_method='generation', timed_output=tokens, generation_ms=duration,
                           model_tokens_per_second=tokens * 1000 / duration)
-        else:
-            result['model_tokens_per_second'] = model_rate(result['output_tokens'], timing)
+            return
+        # 集中落盘时等待足够长的增量区间，不从几个毫秒推算速度。
+        elapsed = timing.get('model_ms')
+        if elapsed and duration * 4 < elapsed and row.clock.first_seen is not None:
+            increment = row.clock.output_increment(row, output)
+            if increment and increment[1] >= 2000:
+                delta, span = increment
+                result.update(rate_method='non_tool', estimate_tokens=delta, estimate_ms=span,
+                              model_tokens_per_second=delta * 1000 / span)
+                return
+            if increment is not None and not row.complete:
+                result.update(rate_method='calibrating', model_tokens_per_second=None)
+                return
+        rate = model_rate(output, timing)
+        result['model_tokens_per_second'] = rate
+        result['rate_method'] = 'non_tool' if rate is not None else 'total'
+        if rate is not None:
+            result['estimate_ms'] = timing['model_ms']
 
     def performance(self, now=None):
         explicit_now = now

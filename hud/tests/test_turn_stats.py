@@ -19,6 +19,117 @@ class TurnStatsTests(unittest.TestCase):
         self.t = SessionTelemetry('unused', 's1')
         self.t.consume(start())
 
+    def message(self, begin_ms, end_ms):
+        base = round(self.t.turns['t1'].start * 1000)
+        self.t.consume(obj('event_msg', dict(type='item_completed',item=dict(type='AgentMessage'),
+                          started_at_ms=base+begin_ms,completed_at_ms=base+end_ms),end_ms/1000))
+
+    def test_batched_tool_arguments_do_not_inflate_the_first_live_sample(self):
+        base = self.t.turns['t1'].start
+        self.t.consume(obj('response_item',dict(type='function_call',call_id='cmd',
+            internal_chat_message_metadata_passthrough=dict(create_time=base+6.982)),7.154))
+        self.message(7081,7147)
+        self.t.consume(raw(s=7.155,a=amount(o=160)))
+        for now in (8,38):
+            perf = self.t.performance(now=base+now)
+            self.assertIsNone(perf['model_tokens_per_second'])
+            self.assertEqual(perf['rate_method'],'calibrating')
+            self.assertNotIn('generation_ms',perf)
+        # 工具结束时间缺失时，已完成轮次不再借用残缺的生成区间。
+        self.t.consume(end(ms=40000,s=40))
+        done = self.t.completed_performance('t1')
+        self.assertEqual(done['rate_method'],'total')
+        self.assertIsNone(done['model_tokens_per_second'])
+        self.assertEqual(done['tokens_per_second'],4)
+
+    def test_batched_answer_falls_back_for_display_and_cached_history(self):
+        from hud_model import build_hud_snapshot, recent_turn_history
+        base = self.t.turns['t1'].start
+        self.message(28248,28714)
+        self.t.consume(raw(s=28.719,a=amount(o=1008)))
+        perf = self.t.performance(now=base+42)
+        self.assertEqual(perf['rate_method'],'calibrating')
+        self.t.consume(end(ms=29000,s=29))
+        for _ in range(2):
+            point = recent_turn_history(self.t)[0][0]
+            self.assertEqual(point['rate_method'],'non_tool')
+            self.assertAlmostEqual(point['rate'],1008/29)
+        perf = self.t.performance()
+        snap = build_hud_snapshot(thread='s1',tail=self.t,rate=perf['model_tokens_per_second'],
+                                  performance=perf)
+        self.assertEqual(snap['header']['status_label'],'耗时估算')
+        self.assertEqual(snap['turn']['speed_value'],'~34.8')
+        self.assertEqual(snap['turn']['estimate_ms'],29000)
+        total = build_hud_snapshot(thread='s1',tail=self.t,rate=perf['tokens_per_second'],
+                                   rate_mode='total',performance=perf)
+        self.assertEqual(total['turn']['speed_value'],'34.8')
+        self.assertEqual(total['turn']['sparkline'][0]['basis'],'total')
+
+    def test_delayed_first_batch_uses_matching_increment_and_tool_boundaries(self):
+        from hud_model import recent_turn_history, build_hud_snapshot
+        from runtime import RuntimeEngine
+        from rate_filter import StableRate
+        base = self.t.turns['t1'].start
+        w = RuntimeEngine()
+        w.thread, w.epoch, w.rate_filter, w.display_options = 's1', 1, StableRate(), {}
+        self.message(51410,51565)
+        self.t.consume(obj('response_item',dict(type='function_call',call_id='cmd'),51.565))
+        self.t.consume(raw(s=52.402,a=amount(o=155)))
+        w.performance = self.t.performance(now=base+53)
+        w.select_rate()
+        self.assertIsNone(w.rate)
+        snap = build_hud_snapshot(thread='s1',tail=self.t,rate=w.rate,performance=w.performance)
+        self.assertEqual(snap['header']['status_label'],'测速校准中')
+        self.t.consume(obj('response_item',dict(type='function_call_output',call_id='cmd'),55.378))
+        self.message(61700,61900)
+        self.t.consume(raw('next',s=62,a=amount(o=152)))
+        self.message(85653,85924)
+        self.t.consume(raw('last',s=85.966,a=amount(o=611)))
+        w.performance = self.t.performance(now=base+94)
+        w.select_rate()
+        self.assertAlmostEqual(w.rate,763000/30588)
+        self.assertEqual(w.performance['estimate_tokens'],763)
+        self.assertEqual(w.performance['output_tokens'],918)
+        self.t.consume(end(ms=96000,s=96))
+        self.assertAlmostEqual(recent_turn_history(self.t)[0][0]['rate'],w.rate)
+        self.assertEqual(self.t.performance()['tokens_per_second'],918/96)
+
+    def test_short_but_well_observed_high_speed_is_not_capped(self):
+        self.message(20,420)
+        self.t.consume(raw(s=.425,a=amount(o=480)))
+        self.t.consume(end(ms=430,s=.43))
+        perf = self.t.completed_performance('t1')
+        self.assertEqual(perf['model_tokens_per_second'],1200)
+        self.assertEqual(perf['rate_method'],'generation')
+
+    def test_tiny_paired_subset_cannot_represent_an_entire_turn(self):
+        self.message(2000,6000)
+        self.t.consume(raw(s=6,a=amount(o=40)))
+        self.t.consume(raw('next',s=10,a=amount(o=460)))
+        self.t.consume(end(ms=10000,s=10))
+        self.assertEqual(self.t.performance()['model_tokens_per_second'],50)
+
+    def test_long_tool_wait_does_not_invalidate_well_timed_output(self):
+        self.message(0,2000)
+        self.t.consume(raw(s=2,a=amount(o=200)))
+        self.t.consume(obj('response_item',dict(type='function_call',call_id='cmd'),2))
+        self.t.consume(obj('response_item',dict(type='function_call_output',call_id='cmd'),120))
+        self.t.consume(end(ms=120000,s=120))
+        perf=self.t.performance()
+        self.assertEqual(perf['rate_method'],'generation')
+        self.assertEqual(perf['model_tokens_per_second'],100)
+
+    def test_parallel_tool_arguments_can_outlast_non_tool_estimate(self):
+        base = self.t.turns['t1'].start
+        for key,begin,finish in [('a',0,3),('b',3,9)]:
+            self.t.consume(obj('response_item',dict(type='function_call',call_id=key,
+                           internal_chat_message_metadata_passthrough=dict(create_time=base+begin)),finish))
+            self.t.consume(raw(key,s=finish,a=amount(o=(finish-begin)*50)))
+        for key in ('a','b'):
+            self.t.consume(obj('response_item',dict(type='function_call_output',call_id=key),10))
+        self.t.consume(end(ms=10000,s=10))
+        self.assertEqual(self.t.performance()['model_tokens_per_second'],50)
+
     def test_call_spans_and_nested_events_count_once(self):
         events = [start(), obj('response_item', dict(type='custom_tool_call', call_id='cmd'), 1),
                   obj('response_item', dict(type='function_call', call_id='mcp'), 3),

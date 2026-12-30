@@ -1,13 +1,14 @@
 """The real Codex process and user settings are never touched in these tests."""
 from concurrent.futures import Future
 import json
+import ctypes
 import os
 from pathlib import Path
 import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QEvent
@@ -15,7 +16,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from hud_qt import QtHUDWindow
-from scene_restart import BACKUP, PaletteChange
+from scene_restart import APP_ID, BACKUP, CodexProcess, PaletteChange, UnsafeFocus
 
 
 SOURCE = (b'\xef\xbb\xbf[desktop]\r\nappearanceTheme = "system" # original\r\n'
@@ -126,6 +127,102 @@ class PaletteTests(unittest.TestCase):
             self.assertFalse(self.backup.exists())
 
 
+@unittest.skipUnless(os.name=='nt','Windows quit request')
+class QuitCommandTests(unittest.TestCase):
+    def setUp(self):
+        # Never send input or window messages to the live desktop.
+        self.process = CodexProcess.__new__(CodexProcess)
+        self.process.hwnd = ctypes.c_void_p(123)
+        self.process.pid = 456
+        self.process.handle = 789
+        self.process.kernel = Mock()
+        self.process.kernel.WaitForSingleObject.return_value = 258
+        user = self.user = self.process.user = Mock()
+        def owner(hwnd, pid):
+            pid._obj.value = 456
+            return 42
+        def focus(thread, info):
+            info._obj.hwndActive = 123
+            info._obj.hwndFocus = 124
+            return True
+        user.GetWindowThreadProcessId.side_effect = owner
+        user.GetGUIThreadInfo.side_effect = focus
+        user.GetAncestor.return_value = 123
+        user.GetForegroundWindow.return_value = 123
+        user.IsIconic.return_value = False
+        user.GetAsyncKeyState.return_value = 0
+        user.SendInput.return_value = 4
+        api = self.enterContext(patch('scene_restart.windows_dll')).return_value
+        api.SHParseDisplayName.return_value = 0
+
+    def test_quit_is_one_ctrl_q_chord_never_window_close(self):
+        self.process.request_exit()
+        self.user.PostMessageW.assert_not_called()
+        self.user.SendInput.assert_called_once()
+        count, events, size = self.user.SendInput.call_args.args
+        self.assertEqual((count,size),(4,40 if ctypes.sizeof(ctypes.c_void_p)==8 else 28))
+        self.assertEqual([(e.type,e.ki.wVk,e.ki.dwFlags) for e in events],
+                         [(1,17,0),(1,81,0),(1,81,2),(1,17,2)])
+
+    def test_only_the_clicked_dialog_can_return_focus_to_codex(self):
+        self.user.GetForegroundWindow.side_effect = [999, 123]
+        self.process.request_exit(999)
+        self.user.SetForegroundWindow.assert_called_once_with(self.process.hwnd)
+        self.user.SendMessageTimeoutW.assert_called_once_with(self.process.hwnd,0,0,0,2,150,None)
+        self.user.SendInput.assert_called_once()
+
+    def test_slow_activation_or_missing_keyboard_focus_cancels_quit(self):
+        self.user.GetForegroundWindow.return_value = 999
+        self.user.SendMessageTimeoutW.return_value = 0
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit(999)
+        self.user.GetForegroundWindow.return_value = 123
+        self.user.GetGUIThreadInfo.side_effect = None
+        self.user.GetGUIThreadInfo.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.SendInput.assert_not_called()
+
+    def test_focus_stolen_before_or_after_activation_cancels_quit(self):
+        for sequence in ([555], [999,555], [123,555]):
+            self.user.GetForegroundWindow.side_effect = sequence
+            with self.assertRaises(UnsafeFocus):
+                self.process.request_exit(999)
+            self.user.SendInput.assert_not_called()
+        self.user.SetForegroundWindow.assert_called_once()
+
+    def test_foreign_child_or_disabled_host_never_receives_keys(self):
+        self.user.GetAncestor.return_value = 333
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.GetAncestor.return_value = 123
+        self.user.IsWindowEnabled.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit()
+        self.user.SendInput.assert_not_called()
+
+    def test_pressed_keys_or_refused_activation_abort_without_input(self):
+        self.user.GetForegroundWindow.return_value = 999
+        for held in (16,17,18,81,91,92,1,2):
+            self.user.GetAsyncKeyState.side_effect = lambda key: 0x8000 if held == key else 0
+            with self.assertRaises(UnsafeFocus):
+                self.process.request_exit(999)
+        self.user.SetForegroundWindow.assert_not_called()
+        self.user.GetAsyncKeyState.side_effect = None
+        self.user.SetForegroundWindow.return_value = False
+        with self.assertRaises(UnsafeFocus):
+            self.process.request_exit(999)
+        self.user.SendInput.assert_not_called()
+
+    def test_partial_input_only_releases_keys_never_retries_quit(self):
+        self.user.SendInput.side_effect = [2,2]
+        with self.assertRaises(OSError):
+            self.process.request_exit()
+        self.assertEqual(self.user.SendInput.call_count,2)
+        releases = self.user.SendInput.call_args.args[1]
+        self.assertEqual([(e.ki.wVk,e.ki.dwFlags) for e in releases],[(81,2),(17,2)])
+
+
 @unittest.skipUnless(os.name=='nt','Windows global themes')
 class RestartTests(unittest.TestCase):
     def setUp(self):
@@ -140,6 +237,7 @@ class RestartTests(unittest.TestCase):
         self.backup = w.meter.data/BACKUP
         w.resident = True
         w.host = dict(hwnd=1,pid=1)
+        self.proc = self.enterContext(patch('scene_restart.CodexProcess')).return_value
         self.launch = self.enterContext(patch('scene_restart.os.startfile'))
         self.job = w.scene_restart
 
@@ -170,6 +268,81 @@ class RestartTests(unittest.TestCase):
         labels = [a.text() for a in scenes.actions() if not a.isEnabled()]
         menu.deleteLater()
         return labels
+
+    def select_theme(self, label):
+        menu = self.w._build_context_menu()
+        themes = next(a.menu() for a in menu.actions() if a.text()==self.w.ui('外观主题'))
+        scenes = next(a.menu() for a in themes.actions() if a.text()==self.w.ui('Codex 全局主题'))
+        next(a for a in scenes.actions() if a.text()==self.w.ui(label)).trigger()
+        menu.deleteLater()
+
+    def press_restart_dialog(self, label):
+        dialog = self.w.restart_dialog
+        self.assertTrue(dialog.isVisible())
+        buttons = {b.text():b for b in dialog.findChildren(QPushButton)}
+        self.assertEqual(set(buttons),{self.w.ui('稍后'),self.w.ui('重启 Codex')})
+        QTest.mouseClick(buttons[self.w.ui(label)],Qt.LeftButton)
+
+    def test_both_menu_choices_and_reselect_offer_once_but_never_auto_quit(self):
+        for label in ('星空典藏','星空典藏','海洋世界','海洋世界'):
+            self.select_theme(label)
+            self.press_restart_dialog('稍后')
+            self.sample('#FFFFFF')
+            self.assertFalse(self.w.restart_dialog.isVisible())
+            self.assertIsNone(self.w.palette_dialog)
+        self.select_theme('关闭')
+        self.assertIsNone(self.w.restart_dialog)
+        self.assertEqual(self.config.read_bytes(),SOURCE)
+        self.proc.request_exit.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_confirm_waits_for_exit_then_reopens_once_and_stays_silent(self):
+        self.select_theme('星空典藏')
+        dialog = self.w.restart_dialog
+        handle = int(dialog.winId())  # Qt 在 accept 后可能重建 HWND。
+        self.proc.exited.return_value = False
+        self.press_restart_dialog('重启 Codex')
+        self.proc.request_exit.assert_called_once_with(handle)
+        self.assertFalse(dialog.isVisible())
+        self.job.poll()
+        self.launch.assert_not_called()
+        self.select_theme('海洋世界')
+        self.assertEqual(self.w.global_theme,'cosmos')
+        self.config.write_bytes(SOURCE.replace(b'private',b'edited'))
+        self.proc.exited.return_value = True
+        self.job.poll()
+        self.job.poll()
+        self.launch.assert_called_once_with('shell:AppsFolder\\'+APP_ID)
+        self.assertIn(b'#000003',self.config.read_bytes())
+        self.assertIn(b'edited',self.config.read_bytes())
+        self.w.host = dict(pid=2,hwnd=2)
+        self.job.follow(2)
+        self.job.check_started -= 46
+        self.sample('#000003',顶部=None)
+        self.assertIsNone(self.w.palette_dialog)
+        self.assertFalse(dialog.isVisible())
+
+    def test_restart_never_targets_a_different_window_or_multiple_windows(self):
+        self.select_theme('海洋世界')
+        self.w.host = dict(pid=2,hwnd=2)
+        self.press_restart_dialog('重启 Codex')
+        self.w.host = dict(pid=1,hwnd=1)
+        self.w.capture_diagnostic['targets'] = 2
+        self.press_restart_dialog('重启 Codex')
+        self.proc.request_exit.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_restart_timeout_does_not_repeat_request_or_dialog(self):
+        self.select_theme('海洋世界')
+        self.proc.exited.return_value = False
+        self.press_restart_dialog('重启 Codex')
+        self.job.deadline = 0
+        self.job.poll()
+        self.proc.request_exit.assert_called_once()
+        self.assertFalse(self.job.timer.isActive())
+        self.assertIsNone(self.w.palette_dialog)
+        self.assertFalse(self.w.restart_dialog.isVisible())
+        self.launch.assert_not_called()
 
     def test_switch_and_restore_show_restart_only_in_menu(self):
         for scene,previous,target in [('cosmos','#D5F7FC','#000003'),('ocean','#000003','#D5F7FC')]:
@@ -376,4 +549,5 @@ class RestartTests(unittest.TestCase):
             self.w.host=dict(pid=1,hwnd=i+1)
             self.sample('#000003')
             self.assertIsNone(self.w.palette_dialog)
+            self.assertIsNone(self.w.restart_dialog)
         self.launch.assert_not_called()
