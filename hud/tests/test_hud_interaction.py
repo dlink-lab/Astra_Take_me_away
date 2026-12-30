@@ -3357,10 +3357,26 @@ class HUDInteractionTests(unittest.TestCase):
         run_menu('显示设置…')
         self.assertEqual(menus[0], menus[1])
         self.assertEqual(menus[0], [
-            '模型指纹…', '额度守护…', '',
+            '模型指纹…', 'Dot 对话指纹…', 'Dot 自动核对', '额度守护…', '',
             '显示设置…', '外观主题', '视图', '',
             '切换或跟随对话…', '刷新对话与额度', '',
             '设置与更新 · v' + release.VERSION, '关于本插件', '加入内测', '', '退出 Astra'])
+        with patch('subprocess.Popen') as launch:
+            run_menu('Dot 对话指纹')
+            panel = w._watch_dialog
+            self.assertTrue(panel.isVisible())
+            self.assertIs(panel.stack.currentWidget(), panel.dot_scroll)
+            run_menu('Dot 对话指纹', gear=True)
+            self.assertIs(w._watch_dialog, panel)
+            panel.reject()
+            launch.assert_not_called()
+        self.assertTrue(w.dot_monitor.enabled)
+        run_menu('Dot 自动核对')
+        self.assertFalse(w.dot_monitor.enabled)
+        self.assertFalse(read_preferences(w.preferences_path)['display']['dot_auto'])
+        run_menu('Dot 自动核对', gear=True)
+        self.assertTrue(w.dot_monitor.enabled)
+        self.assertTrue(read_preferences(w.preferences_path)['display']['dot_auto'])
         toggle = w.display_dialog.pin_toggle
         self.assertFalse(toggle.isChecked())
         QTest.mouseClick(toggle, Qt.LeftButton)
@@ -3620,8 +3636,10 @@ class HUDInteractionTests(unittest.TestCase):
                 menu = w._build_context_menu()
                 try:
                     actions = [a for a in menu.actions() if not a.isSeparator()]
-                    self.assertEqual(len(actions), 11)
+                    self.assertEqual(len(actions), 13)
                     self.assertEqual(actions[0].text(), w.ui('模型指纹…'))
+                    self.assertEqual(actions[1].text(), w.ui('Dot 对话指纹…'))
+                    self.assertNotIn('dot_palette', w.build_status_payload())
                     self.assertEqual(actions[-2].text(), w.ui('已加入内测' if w.beta_updates else '加入内测'))
                     if lang == 'en':
                         self.assertTrue(all(not any('一' <= ch <= '龥' for ch in a.text()) for a in actions), [a.text() for a in actions])

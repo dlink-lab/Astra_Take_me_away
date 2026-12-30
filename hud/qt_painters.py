@@ -1542,6 +1542,18 @@ class HUDPainting:
             info = self.ui(info)
         offset = 46 if self.ui.en else 56
         caption_rect = QRectF(left+offset, bar.top()+23, available-offset, 19)
+        check = snap.get('dot_check') or {}
+        if check and not (testing or reviewing or self.install_reason):
+            summary = check['summary']
+            if summary in ('日志有变化', '抽检有差异', '取样有差异', '取样待核对'):
+                p.setPen(QColor(theme['warn']))
+            if check['count'] or summary not in ('待直接取样', '等待日志') or not latest:
+                info = 'Dot · ' + self.ui(summary)
+            detail = 'Dot · ' + self.ui(summary) + '  ·  ' + str(check['count']) + '/3'
+            if check['direct'].get('winner'):
+                detail += '\n' + check['direct']['winner']
+            if info.startswith('Dot · '):
+                self._hit_regions.append((caption_rect, 'dot-check', detail))
         p.setFont(self._fit_font(info, caption_rect.width(), 12, medium=True))
         self._stat_text(p, caption_rect, Qt.AlignLeft | Qt.AlignVCenter,
                    info if theme['shell']=='industrial' else QFontMetricsF(p.font()).elidedText(info, Qt.ElideRight, caption_rect.width()))

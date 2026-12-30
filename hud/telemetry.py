@@ -145,6 +145,7 @@ class TurnRecord:
     fingerprints: set = field(default_factory=set)
     identity_conflict: bool = False
     number_sample: dict | bool | None = None
+    dot_tool: bool = False
     revision: int = 0
     performance_cache: dict | None = None
 
@@ -261,6 +262,7 @@ class SessionTelemetry:
         self.changed = False
         self.requests = {}
         self.turns = {}
+        self.dot_turns = set()
         self.snapshots = set()
         self.rejected_records = 0
         self.last_completed = None
@@ -608,6 +610,13 @@ class SessionTelemetry:
             self._on_usage_record(obj, p, at, context_turn)
 
     def _on_response_item(self, obj, p, at, context_turn):
+        if p.get('type') == 'web_search_call':
+            turn = p.get('turn_id') or context_turn or self.turn
+            if turn:
+                row = self._turn(turn)
+                row.dot_tool = True
+                if row.complete:
+                    self._touch(row)
         key = (p.get('type'), p.get('id') or p.get('call_id') or (at, obj.get('ordinal')))
         if at is not None and not obj.get('_skip_mix'):
             self._mix_event(self._observe, at, key, p)
@@ -621,6 +630,7 @@ class SessionTelemetry:
             turn = p.get('turn_id') or meta.get('turn_id') or context_turn or self.turn
             if turn:
                 row = self._turn(turn)
+                row.dot_tool = True
                 row.clock.call(p['type'], p.get('call_id'), at, meta.get('create_time'), p.get('name'))
                 if row.complete:
                     self._touch(row)
@@ -715,6 +725,7 @@ class SessionTelemetry:
                         if isinstance(part, dict) and isinstance(part.get('text'), str)
                     )
                     if answer and capture_answer(row, answer):
+                        self.dot_turns.add(ident)
                         self._touch(row)
             return
         if kind == 'thread_settings_applied':
@@ -749,8 +760,8 @@ class SessionTelemetry:
             row = self._turn(ident)
             row.complete = True
             row.failed |= kind == 'turn_aborted' or p.get('error') is not None
-            if not row.failed:
-                capture_answer(row, p.get('last_agent_message'))
+            if not row.failed and capture_answer(row, p.get('last_agent_message')):
+                self.dot_turns.add(ident)
             if at is not None:
                 row.end = max(row.end, at) if row.end is not None else at
             duration = p.get('duration_ms')

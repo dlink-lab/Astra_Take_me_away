@@ -325,6 +325,8 @@ def display_options(raw=None):
             options[key] = color.lower()
     if raw.get('rate_mode') == 'total':
         options['rate_mode'] = 'total'
+    if type(raw.get('dot_auto')) is bool:
+        options['dot_auto'] = raw['dot_auto']
     if raw.get('sky_labels') is True:
         options['sky_labels'] = True
     if raw.get('scene_quality') in ('quality','eco'):

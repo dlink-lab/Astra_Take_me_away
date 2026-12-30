@@ -1300,6 +1300,21 @@ class DialogActions:
         if not QDesktopServices.openUrl(QUrl(release.HOMEPAGE)):
             self._show_toast('无法打开浏览器，请从使用说明访问项目主页')
 
+    def show_dot_panel(self):
+        self.show_model_watch(dot=True)
+
+    def toggle_dot_monitor(self, enabled):
+        if self._demo_mode:
+            return
+        self.display_options['dot_auto'] = enabled
+        if not self.save_preferences():
+            self.display_options['dot_auto'] = self.dot_monitor.enabled
+            self._show_toast('无法保存自动核对设置', seconds=4)
+            return
+        self.dot_monitor.configure(enabled)
+        self._idle_frame = None
+        self.draw()
+
     def show_quota_guard(self):
         self._tooltip.hide()
         if self.guard_dialog is None:
@@ -1332,6 +1347,13 @@ class DialogActions:
                 probe = self._latest_probe()
                 state = probe.lamp if probe else 'idle'
                 self._paint_probe_lamp(p, QPointF(), state, theme, self._lamp_color(state, theme))
+            elif kind == 'dot':
+                p.drawRoundedRect(QRectF(2, 3, 16, 13), 4, 4)
+                p.drawLine(QPointF(6, 16), QPointF(5, 18))
+                p.setBrush(ink)
+                p.setPen(Qt.NoPen)
+                for x in (6, 10, 14):
+                    p.drawEllipse(QPointF(x, 9.5), 1.15, 1.15)
             elif kind == 'guard':
                 self._draw_guard_icon(p, center, theme, theme['accent'])
             elif kind in ('settings', 'theme'):
@@ -1514,6 +1536,11 @@ class DialogActions:
             return action
 
         add('probe', '模型指纹…', lambda: self.show_model_watch(probe=True))
+        add('dot', 'Dot 对话指纹…', self.show_dot_panel)
+        check = add('dot', 'Dot 自动核对', self.toggle_dot_monitor)
+        check.setCheckable(True)
+        check.setChecked(self.dot_monitor.enabled)
+        check.setEnabled(not self._demo_mode)
         add('guard', '额度守护…', self.show_quota_guard)
         menu.addSeparator()
         add('settings', '显示设置…', self.show_display_options)

@@ -34,6 +34,7 @@ from accounts import auth_signature, windows as quota_windows
 from astra_watch import visible_watch
 from composer import pace_ink
 from dubias_local import PROBE_COUNT, TurnRanking, guard_subscription, native_codex
+from dot_monitor import DotMonitor
 from auto_probe import AutoProbe, INSTALL_REASONS, REVIEW
 from hud_model import (
     DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_detail_layout,
@@ -281,6 +282,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.update_available = None
         self.context_open = False
         self._turn_rank = TurnRanking()
+        self.dot_monitor = DotMonitor(self.meter.data, self._demo_mode, self.display_options.get('dot_auto'))
         self._install_settings = None
         self.install_reason = ''
         self.auto_probe = AutoProbe(self.meter.home, self.meter.data, demo=self._demo_mode)
@@ -616,6 +618,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def hud_snapshot(self):
         snap = super().hud_snapshot()
+        snap['dot_check'] = self.dot_monitor.current(self.thread, snap['watch'])
         if not self.ui.en:
             return snap
         for data, fields in ((snap, ['quota_caption', 'quota_empty_text']),
@@ -1303,7 +1306,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             latest = self._latest_probe(snap['watch'])
             key = (self.thread, snap['header'], snap['turn'], snap['session'], snap['watch'], snap['cost'],
                    snap['context_window'], snap['context_mix'], snap['mix_pending'], snap['compactions'],
-                   snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running,
+                   snap['feedback'], snap['quota_caption'], quota_key, latest, self.auto_probe.running, snap['dot_check'],
                    self.auto_probe.guard.enabled, self.auto_probe.guard.error, self.auto_probe.guard_batch,
                    self.update_available, self.composer_strip, host.get('width'), host.get('height'), host.get('work'))
             # The regular UI heartbeat wakes a due meteor without animating between flights.
@@ -1667,6 +1670,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._show_context_menu(self.mapToGlobal((rect.bottomLeft()*self.render_scale).toPoint()))
         elif action == 'quota-guard':
             self.show_quota_guard()
+        elif action == 'dot-check':
+            self.show_dot_panel()
         elif action == 'anttrail':
             self._show_anttrail()
         elif action.startswith('context-'):
@@ -1706,6 +1711,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.set_view_mode('floating' if self.view_mode == 'floating' else 'auto')
 
     def reset_account(self):
+        self.dot_monitor.reset()
         if self._scene:
             self._scene = type(self._scene)()
         self._idle_frame = None
@@ -1727,12 +1733,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def show_centered_panel(self):
         self.show_model_watch(centered=True)
 
-    def show_model_watch(self, probe=False, centered=False):
+    def show_model_watch(self, probe=False, centered=False, *, dot=False):
         from astra_panel import ModelPanel
         self._tooltip.hide()
         if self._watch_dialog is None:
             self._watch_dialog = ModelPanel(self)
-        self._watch_dialog.present(probe, centered)
+        self._watch_dialog.present(probe, centered, dot=dot)
 
     def build_status_payload(self, geometry_str='', *, watch=None):
         if watch is None:
@@ -1740,6 +1746,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         value = super().build_status_payload(geometry_str, watch=watch)
         auto = self.auto_probe
         latest = self._latest_probe(watch)
+        self.dot_monitor.poll(self, watch, latest)
+        value['dot_check'] = dict(self.dot_monitor.current(self.thread, watch), enabled=self.dot_monitor.enabled)
         value['available_version'] = self.update_available['version'] if self.update_available else None
         value['auto_probe'] = dict(mode=auto.mode, retries=0, rejected_retries_per_sample=1,
                                    samples_per_probe=PROBE_COUNT,
@@ -1975,6 +1983,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self.guard_dialog.close()
         self.guard_poller.close()
         self.auto_probe.close()
+        self.dot_monitor.close()
         self._turn_rank.close()
         if self._watch_dialog:
             self._watch_dialog.shutdown()
