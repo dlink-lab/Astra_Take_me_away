@@ -342,6 +342,36 @@ class RestartTests(unittest.TestCase):
             self.assertEqual(self.config.read_bytes(),SOURCE)
         self.launch.assert_not_called()
 
+    def test_saved_sky_on_light_and_ocean_on_dark_keep_one_scene_while_waiting(self):
+        from global_ocean import OceanFrame
+        from global_cosmos import SkyFrame
+        bounds = dict(x=-3800,y=0,width=960,height=610)
+        self.w.host.update(bounds)
+        for scene,previous,target,layer in (('cosmos','#D5F7FC','#000003',OceanFrame),
+                                             ('ocean','#000003','#C5F2FA',SkyFrame)):
+            self.w.visible = self.w.app_active = False
+            self.w.set_global_view(scene)
+            self.w.resume_scene_palette()
+            self.assertIn(target.encode(), self.config.read_bytes())
+            self.assertTrue(self.job.managed)
+            self.w.visible = self.w.app_active = True
+            self.sample(previous)
+            self.click('稍后')
+            with patch('hud_qt.client_frame',return_value=bounds), \
+                    patch.object(layer,'sync',autospec=True) as old, \
+                    patch.object(self.w.global_view,'sync') as new:
+                self.w._sync_global_view()
+                self.assertIsInstance(self.w._waiting_view,layer)
+                old.assert_called_once()
+                new.assert_not_called()
+                self.assertEqual(self.w.global_theme,scene)
+                self.sample(target)
+                self.w._sync_global_view()
+                self.assertIsNone(self.w._waiting_view)
+                new.assert_called_once()
+            self.w.release_scene_palette()
+            self.assertEqual(self.config.read_bytes(),SOURCE)
+
     def test_profile_change_and_invalid_config_fail_without_switching(self):
         self.w.desktop_profile=lambda: (self.w.meter.home.parent,self.w.meter.data)
         self.w.set_global_view('cosmos',interactive=True)

@@ -264,6 +264,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
         self._scene_mutex = None
+        self._waiting_view = None
         self._scene_services = start_services and not demo and not release.TEST
         self.global_view = self._create_global_view() if os.name == 'nt' and not demo else None
         self._theme_check_at = 0
@@ -469,8 +470,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _park_scene(self):
         # 输入栏短暂消失或切到别的应用时，只保留原窗口上的静态层。
         # 不在后台重绘、采样或唤起隐藏窗口。窗口失效或最小化时立即隐藏。
-        view = self.global_view
-        native = (client_frame(self.host) if view.isVisible() and self._scene_ready()
+        view = self._waiting_view or self.global_view
+        native = (client_frame(self.host) if view.isVisible() and (self._waiting_view or self._scene_ready())
                   and self.capture_diagnostic.get('state') == 'connected'
                   and self.host and self.host.get('hwnd') == self._scene_host else None)
         if not native or native['width'] < 460 or native['height'] < 320:
@@ -919,7 +920,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._sample_panel_background(allowed)
         else:
             if self.global_view:
-                self.global_view.suspend()
+                self._park_scene()
             self._set_hover(False)
 
     def _sampling_windows(self):
@@ -946,6 +947,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._theme_hint_timer.start(9000)
 
     def _reset_scene_check(self):
+        self._clear_waiting_view()
         self._offer_palette = False
         self._theme_hint.hide()
         self._theme_check_at = 0
@@ -1028,7 +1030,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                             self._theme_message(self._scene_guidance())
         if now >= self._theme_check_at:
             self._theme_check_at = now + (1.5 if self.scene_restart.checking else 8 if self._scene_ready() else 2)
-            if sky and all(size) and min(size) >= 100:
+            if self._waiting_view and not self.scene_restart.checking:
+                # 等客户端加载新底色期间只检测明暗，避免用旧场景做边缘校色。
+                self._theme_check_at = now + 8
+                self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
+            elif sky and all(size) and min(size) >= 100:
                 layer = sky.chart if sky.isVisible() else None
                 self._surface_task = sky.sampler.submit(global_cosmos.sample_sky, self.desktop_colors,
                                                         hwnd, native, layer, sky.balance)
@@ -1066,25 +1072,44 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         native = client_frame(self.host) if self.visible and self.app_active else None
         if not native or not self._claim_scene():
             self.global_view.suspend()
+            self._clear_waiting_view()
             return
         self._check_scene_background(native)
+        view = self.global_view
+        scene = self.global_theme
         if not self._scene_ready():
             self.global_view.suspend()
-            return
-        if periodic and not self.global_view.needs_sync(self.host['hwnd'],native):
+            # 原生窗口在重启前仍沿用上一套底色。保留与之匹配的场景，不叠两层。
+            if (not self.scene_restart.managed or self.scene_restart.checking or
+                    self._scene_style not in ('black','gray','light')):
+                self._clear_waiting_view()
+                return
+            scene = 'ocean' if self._scene_style == 'light' else 'cosmos'
+            if self._waiting_view is None:
+                self._waiting_view = OceanFrame() if scene == 'ocean' else global_cosmos.SkyFrame()
+            view = self._waiting_view
+        elif self._waiting_view:
+            self._clear_waiting_view()
+            self._theme_check_at = 0
+        if periodic and not view.needs_sync(self.host['hwnd'],native):
             return
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
-        self.global_view.quality = options.get('scene_quality','balanced')
+        view.quality = options.get('scene_quality','balanced')
         motion = options.get('global_motion', True)
-        if self.global_theme == 'ocean':
-            self.global_view.sync(area, self.host['hwnd'], motion)
+        if scene == 'ocean':
+            view.sync(area, self.host['hwnd'], motion)
             return
-        self.global_view.sync(area, self.host['hwnd'], motion,
+        view.sync(area, self.host['hwnd'], motion,
                              options.get('sky_location', global_cosmos.BEIJING),
                              options.get('sky_labels', False), self.ui.en, self._scene_style,
                              lines=options.get('sky_lines', True))
+
+    def _clear_waiting_view(self):
+        if self._waiting_view is not None:
+            self._waiting_view.dispose()
+            self._waiting_view = None
 
     def _claim_scene(self):
         # 测试安装不参与真实桌面。独立安装和源码运行共用同一把绘制锁。
@@ -1108,7 +1133,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         try:
             saved = json.loads(backup.read_bytes()) if backup.is_file() else {}
             pending = '_astra' in saved
-            enabled = self.global_view and self.display_options.get('manage_scene_palette')
+            # 星空不是默认值，旧版的海洋则需有用户主动应用过的浅色备份。
+            enabled = self.global_view and (self.display_options.get('manage_scene_palette')
+                                            or self.global_theme == 'cosmos'
+                                            or (not pending and 'appearanceLightChromeTheme' in saved))
             if not (pending or enabled or (self.global_view and saved)) or not self._claim_scene():
                 return
             if pending:
@@ -1116,6 +1144,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             if enabled:
                 self.scene_restart.apply(self.global_theme)
                 self._offer_palette = True
+                if not self.display_options.get('manage_scene_palette'):
+                    self.display_options['manage_scene_palette'] = True
+                    self.save_preferences()
             elif saved and not pending:
                 # 兼容旧客户端留下的备份。升级不改底色，关闭时仍可自动恢复。
                 self.scene_restart.managed = True
@@ -1747,12 +1778,14 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             signal='idle', last_at=None, used=None, grade='', confidence=None, source=None)
         value['global_theme'] = self.global_theme
         value['global_theme_ready'] = self._scene_ready()
-        if self.global_view and self.global_theme == 'ocean':
-            sea = self.global_view
+        view = self._waiting_view or self.global_view
+        value['global_theme_pending'] = self._waiting_view is not None
+        if isinstance(view, OceanFrame):
+            sea = view
             value['global_ocean'] = dict(visible=sea.isVisible(), bounds=sea.geometry().getRect(),
                                          animating=sea.school.isVisible(), night=sea.night)
-        elif self.global_view:
-            sky = self.global_view
+        elif view:
+            sky = view
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
                                        balanced_edges=bool(sky.balance),
                                        animating=sky.meteor.isVisible(), stars=sky.counts[0], style=sky.style_key,
@@ -1938,6 +1971,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.closed:
             return
         self.scene_restart.stop()
+        self._clear_waiting_view()
         if self.global_view:
             self.global_view.dispose()
             self.global_view = None
