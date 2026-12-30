@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import queue
 import sys
+import threading
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
@@ -60,6 +62,52 @@ class CaptureRecoveryTests(unittest.TestCase):
         self.assertTrue(Path(command[0]).is_absolute())
         self.assertEqual(Path(command[0]).name, 'AstraCapture.exe')
         self.assertEqual(command[1:], [str(os.getpid())])
+
+    def test_native_requires_opted_in_build_and_local_binary(self):
+        from runtime import capture_command
+        with tempfile.TemporaryDirectory() as directory, patch('runtime.ROOT', Path(directory)), \
+                patch.object(sys, 'frozen', True, create=True):
+            binary = Path(directory)/'AstraCaptureRust.exe'
+            with patch('runtime.RUST_CAPTURE', True):
+                self.assertEqual(capture_command()[0], 'bundled')
+                binary.touch()
+                self.assertEqual(capture_command(), ('rust', [str(binary), str(os.getpid())]))
+                self.assertEqual(capture_command(allow_rust=False)[0], 'bundled')
+            self.assertEqual(capture_command()[0], 'bundled')
+
+    def test_native_exit_bad_protocol_or_repeated_uia_failure_falls_back_only_once(self):
+        for payload in ('', 'bad frame\n', '{"frames":[],"failures":["uia"]}\n'*3):
+            w = self.widget()
+            w._composer_wake = threading.Event()
+            self.stop_after(w, 2)
+            def launch(*args, **kwargs):
+                child = Mock(stdout=io.StringIO(payload if args[0][0]=='native' else '{"frames":[]}\n'))
+                child.poll.return_value = 0
+                child.returncode = 1
+                return child
+            with patch('runtime.capture_command', side_effect=lambda allow_rust=True:
+                       ('rust',['native']) if allow_rust else ('bundled',['classic'])), \
+                    patch('runtime.subprocess.Popen', side_effect=launch) as popen:
+                w.capture_loop()
+            self.assertEqual([c.args[0][0] for c in popen.call_args_list], ['native','classic','classic'])
+            self.assertEqual([f['_backend'] for kind,f in w.q.queue if kind=='frames'][-2:], ['bundled']*2)
+
+    def test_native_mode_sender_only_writes_changes_and_explicit_wakes(self):
+        w = self.widget()
+        w._composer_wake = threading.Event()
+        done = threading.Event()
+        process = Mock()
+        def tick(_):
+            if wait.call_count == 2:
+                w.need_headers = w._watch_output = True
+            elif wait.call_count == 3:
+                w._composer_wake.set()
+            elif wait.call_count == 4:
+                done.set()
+        with patch.object(w._composer_wake, 'wait', side_effect=tick) as wait:
+            w._native_modes(process, done)
+        self.assertEqual([call.args[0] for call in process.stdin.write.call_args_list],
+                         ['basic composer\n','deep composer progress\n','now deep composer progress\n'])
 
     def test_policy_denial_and_crash_are_distinct_and_do_not_retain_output(self):
         for text, state in [('Private prompt SecurityError: PSSecurityException\n'

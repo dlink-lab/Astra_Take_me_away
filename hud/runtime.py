@@ -22,12 +22,14 @@ from hud_model import (
     build_hud_snapshot, display_options,
 )
 from live import visible_reply
+from message_match import MessageMatch
 from meter import Meter, ROOT
 from placement import OverlayPlacement
 from pricing import PriceCatalog
 from rate_filter import StableRate
+from release import RUST_CAPTURE
 from round_history import RoundBrowser
-from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
+from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, VISIBLE_MESSAGE, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
 from sizing import normalize_scale
 from skins import (
     DEFAULT_GLOBAL_THEME,
@@ -68,9 +70,12 @@ CAPTURE_FAILURES = {
 }
 
 
-def capture_command():
+def capture_command(*, allow_rust=True):
     if getattr(sys, 'frozen', False):
         # 安装版只使用同包的可执行文件，损坏或被限制时不改用脚本。
+        native = ROOT / 'AstraCaptureRust.exe'
+        if allow_rust and RUST_CAPTURE and native.is_file():
+            return 'rust', [str(native), str(os.getpid())]
         return 'bundled', [str(ROOT / 'AstraCapture.exe'), str(os.getpid())]
     return 'powershell', ['powershell.exe', '-NoProfile', '-NonInteractive', '-File',
                           str(ROOT / 'capture-visible.ps1'), '-OwnerPid', str(os.getpid()), '-Adaptive']
@@ -116,6 +121,8 @@ class RuntimeEngine:
         self.loading_since = None
         self.catalog_busy = False
         self.catalog_cache = CatalogRefresh(self.meter.home)
+        self.message_match = MessageMatch(self.meter.home)
+        self.ambiguous_ids = set()
         self.attached = False
         self.manual = False
         self.ever_matched = False
@@ -197,6 +204,10 @@ class RuntimeEngine:
         self.current_view = None
         self.no_hosts_since = None
         self.desktop_colors = DesktopColors()
+        self._tint_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-color')
+        self._tint_jobs = {}
+        self._tint_keys = {}
+        self._tint_due = {}
         self.hover = False
         self.drag_offset = None
         self.themes = {name: palette(DEFAULT_BG) for name in ('header', 'speed', 'usage', 'quota')}
@@ -423,11 +434,100 @@ class RuntimeEngine:
         self.composer_strip = (ComposerStrip.fit(self.host)
                                if self.host and self.host.get('composer_slot') and self.view_mode == 'auto' else None)
 
+    def _request_tint(self, role, bands, allowed, host, *, refresh=False):
+        """One outstanding sample per surface. Workers never touch UI objects."""
+        key = (host.get('hwnd'),host.get('pid'),self.skin,self.view_mode,
+               tuple((name,tuple(points)) for name,points in bands.items()))
+        now = time.monotonic()
+        if self._tint_keys.get(role) == key:
+            if role in self._tint_jobs or (not refresh and now < self._tint_due.get(role,0)):
+                return
+        old = self._tint_jobs.pop(role,None)
+        if old:
+            old.cancel()
+        self._tint_keys[role] = key
+        colors = self.desktop_colors
+        def read():
+            result = {}
+            for name,points in bands.items():
+                values = colors.sample(points,allowed)
+                result[name] = (background_color(values),len(values))
+            return result
+        job = self._tint_pool.submit(read)
+        self._tint_jobs[role] = job
+        def ready(future):
+            if not self.closed and not future.cancelled():
+                self._post_route_event('tint', (role,key,future))
+        job.add_done_callback(ready)
+
+    def _accept_tint(self, role, key, job):
+        if self._tint_jobs.get(role) is not job:
+            return False
+        del self._tint_jobs[role]
+        host = self.host or {}
+        if (self.closed or not self.app_active or
+                key[:4] != (host.get('hwnd'),host.get('pid'),self.skin,self.view_mode)):
+            return False
+        try:
+            result = job.result()
+        except (OSError,ValueError):
+            return False
+        valid = all(bg for bg,_ in result.values())
+        self._tint_due[role] = time.monotonic() + (8 if valid else 1)
+        if role == 'composer':
+            bg = result['composer'][0]
+            if not self.composer_strip or not bg or bg == self.composer_background:
+                return False
+            self.composer_background = bg
+            return True
+        if self.skin != 'transparent' or (self.composer_strip and not self.panel_open):
+            return False
+        self.sample_valid = valid
+        self.sample_count = sum(count for _,count in result.values())
+        changed = False
+        for name,(bg,_) in result.items():
+            if not bg:
+                continue
+            for area in self.themes if name == 'all' else (name,):
+                if self.themes[area]['bg'] != bg:
+                    self.themes[area] = palette(bg)
+                    changed = True
+        if changed and self.ui_backend == 'qt':
+            self.update()
+        return changed
+
+    def _capture_mode(self):
+        mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
+        if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
+            mode += ' composer'
+        if getattr(self, '_watch_output', False):
+            mode += ' progress'
+        return mode
+
+    def _native_modes(self, process, finished):
+        # Rust owns the timer. A collapse should wake it even while stdout is idle.
+        last = None
+        while not finished.is_set() and not self.closed:
+            immediate = self._composer_wake.is_set()
+            if immediate:
+                self._composer_wake.clear()
+            mode = self._capture_mode()
+            if immediate or mode != last:
+                try:
+                    process.stdin.write(('now ' if immediate else '') + mode + '\n')
+                    process.stdin.flush()
+                except (OSError, ValueError):
+                    return
+                last = mode
+            self._composer_wake.wait(.3)
+
     def capture_loop(self):
         backend, command = capture_command()
         delay = 1
         while not self.closed and not self.capture_stop.is_set():
             process = None
+            sender = None
+            uia_errors = 0
             state, winerror, denied, security = 'exited', None, False, False
             try:
                 process = subprocess.Popen(
@@ -441,22 +541,36 @@ class RuntimeEngine:
                 )
                 self.capture_heartbeat = time.monotonic()
                 self.capture = process
+                if backend == 'rust':
+                    finished = threading.Event()
+                    sender = threading.Thread(target=self._native_modes, args=(process, finished), daemon=True)
+                    sender.start()
                 for line in process.stdout:
                     if self.closed or self.capture_stop.is_set():
                         break
                     try:
                         value = json.loads(line)
                     except ValueError:
+                        if backend == 'rust':
+                            break
                         if backend == 'powershell':
                             # 各语言版本的错误正文不同，使用稳定标识，分行也可识别。
                             security |= 'SecurityError' in line or 'PSSecurityException' in line
                             denied |= 'UnauthorizedAccess' in line
                         continue
                     if not isinstance(value, dict) or not isinstance(value.get('frames'), list):
+                        if backend == 'rust':
+                            break
                         continue
                     self.capture_heartbeat = time.monotonic()
+                    value['_backend'] = backend
                     self._post_route_event('frames', value)
                     delay = 1
+                    if backend == 'rust':
+                        uia_errors = uia_errors + 1 if value.get('failures') and not value['frames'] else 0
+                        if uia_errors >= 3:
+                            break
+                        continue
                     # 原轮询间隔只等待一次。收起时唤醒现有线程，按最新视图请求下一帧。
                     interval = value.get('next_ms')
                     paced = type(interval) is int and 0 < interval <= 1500
@@ -466,11 +580,7 @@ class RuntimeEngine:
                         if self.closed or self.capture_stop.is_set():
                             break
                     # 采集器只需要模式标记，不传回对话标题、正文或 ID。
-                    mode = 'deep' if getattr(self, 'need_headers', False) else 'basic'
-                    if getattr(self, 'view_mode', 'auto') == 'auto' and not self.composer_clicked:
-                        mode += ' composer'
-                    if getattr(self, '_watch_output', False):
-                        mode += ' progress'
+                    mode = self._capture_mode()
                     process.stdin.write(('now ' if paced else '') + mode + '\n')
                     process.stdin.flush()
                 if not self.closed and process.poll() is None:
@@ -489,6 +599,10 @@ class RuntimeEngine:
                     else:
                         state = 'launch'
             finally:
+                if sender:
+                    finished.set()
+                    self._composer_wake.set()
+                    sender.join(timeout=.5)
                 if process:
                     if process.stdin:
                         try:
@@ -516,6 +630,11 @@ class RuntimeEngine:
                     self.capture = None
             if self.closed or self.capture_stop.is_set():
                 break
+            if backend == 'rust':
+                # The old collector is already packaged. Do not loop between backends.
+                self.stalled_capture = None
+                backend, command = capture_command(allow_rust=False)
+                continue
             code = process.returncode if process is not None else None
             if denied and security:
                 state = 'script_blocked'
@@ -610,7 +729,7 @@ class RuntimeEngine:
         elif targets and targets == minimized:
             state = 'minimized'
         last = getattr(self, 'capture_diagnostic', {}).get('last_failure')
-        self.capture_diagnostic = dict(state=state, backend=capture_command()[0], targets=targets,
+        self.capture_diagnostic = dict(state=state, backend=data.get('_backend') or capture_command()[0], targets=targets,
                                        minimized=minimized, failures=failures,
                                        error='uia' if data.get('error') else None, last_failure=last)
         self.capture_info = [
@@ -702,12 +821,10 @@ class RuntimeEngine:
                 # Chromium 流式刷新期间 UIA 偶发短暂读不到锚点，窗口未变时短时沿用上次有效位置防闪烁
                 slot = self._last_composer_slot
             frame = dict(frame, composer_slot=slot)
-            if frame['composer_slot'] and self.view_mode == 'auto':
+            if frame['composer_slot'] and self.view_mode == 'auto' and not self.composer_clicked:
                 left, top, right, bottom = frame['composer_slot']
                 points = sample_points(left, top, right-left, 0, bottom-top)
-                background = background_color(self.desktop_colors.sample(points, {frame['hwnd']}))
-                if background:
-                    self.composer_background = background
+                self._request_tint('composer', {'composer':points}, {frame['hwnd']}, frame)
         frame = self._ui_frame(frame)
         if host_changed:
             self.drag_end()
@@ -862,7 +979,13 @@ class RuntimeEngine:
                 and not (self.ipc.get('ids') or self.ipc.get('durable_ids'))
                 and chat_document_title(frame) in ('', self._remote_title)):
             return
-        ident, reason = resolve_thread(frame, self.sessions, self.ipc)
+        self.ambiguous_ids = set()
+
+        def evidence(candidates, lines):
+            self.ambiguous_ids = {row['id'] for row in candidates}
+            return self.message_match.match(candidates, lines, self.log_pool)
+
+        ident, reason = resolve_thread(frame, self.sessions, self.ipc, evidence=evidence)
         if reason in (DURABLE, AMBIGUOUS_HOST):
             self._unavailable_source(reason, frame)
             return
@@ -871,7 +994,8 @@ class RuntimeEngine:
             self.status = '正在识别当前对话'
         self.route_status = reason
         self.need_headers = reason != UNIQUE_DOCUMENT
-        self.route_source = 'ipc+header' if self.ipc.get('ids') else 'visible-header'
+        self.route_source = ('visible-message' if reason == VISIBLE_MESSAGE else
+                             'ipc+header' if self.ipc.get('ids') else 'visible-header')
         if (
             not ident
             and not frame.get('headers')
@@ -889,7 +1013,11 @@ class RuntimeEngine:
             elif ident or frame.get('headers') or chat_document_title(frame) or view != previous_view:
                 self.reconnecting_thread = None
         if ident:
-            if view:
+            self.ambiguous_ids.clear()
+            if reason == VISIBLE_MESSAGE and view:
+                self.views.pop(view, None)
+            # 相同窗口内的两个同名对话可能复用页面节点，不能把消息命中提升为永久映射。
+            if view and reason != VISIBLE_MESSAGE:
                 self.views.pop(view, None)
                 self.views[view] = ident
                 if len(self.views) > 64:
@@ -1169,6 +1297,8 @@ class RuntimeEngine:
         self.ipc = {'connected': False, 'ids': []}
         self.notice = None
         self.catalog_cache = CatalogRefresh(self.meter.home)
+        self.message_match = MessageMatch(self.meter.home)
+        self.ambiguous_ids = set()
         self.catalog_busy = False
         self.start_catalog_refresh()
 
@@ -1217,6 +1347,9 @@ class RuntimeEngine:
                     continue
                 if kind == 'catalog' and (self.notice or '').startswith('目录读取失败'):
                     self.notice = None
+            if kind == 'tint':
+                changed |= self._accept_tint(*value)
+                continue
             if kind not in ('catalog_done', 'poll_done'):
                 changed = True
             if kind == 'frames':
@@ -1589,6 +1722,7 @@ class RuntimeEngine:
     def shutdown_background(self, manual=False):
         self.exit_code = 10 if manual else 0
         self.closed = True
+        self._tint_pool.shutdown(wait=False, cancel_futures=True)
         self.log_pool.shutdown(wait=False, cancel_futures=True)
         self.capture_stop.set()
         self.capture_wake.set()

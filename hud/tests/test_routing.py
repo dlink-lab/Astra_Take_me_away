@@ -48,6 +48,21 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(resolve_thread(dict(headers=['甲']),[dict(id=A,name='甲')],self.r.snapshot())[0],A)
     def test_duplicate_titles_are_ambiguous(self):
         self.assertIsNone(resolve_thread(dict(headers=['相同']),[dict(id=A,name='相同'),dict(id=B,name='相同')],dict(ids=[]))[0])
+
+    def test_title_alone_is_not_a_visible_message(self):
+        rows = [dict(id=A, name='同名讨论', anchors=['同名讨论']), dict(id=B, name='同名讨论')]
+        frame = dict(document_title='同名讨论', text='同名讨论')
+        self.assertIsNone(resolve_thread(frame, rows, {})[0])
+
+    def test_unique_later_message_can_resolve_when_opening_is_offscreen(self):
+        rows = [dict(id=A, name='同名讨论', anchors=['共同的首条提问']),
+                dict(id=B, name='同名讨论', anchors=['共同的首条提问'])]
+        frame = dict(document_title='同名讨论', text='同名讨论\n请给出冰水交界面区域的独立复算结果')
+        self.assertEqual(resolve_thread(frame, rows, {}, evidence=lambda candidates, lines: {B})[0], B)
+        frame['mapped_thread'] = A
+        self.assertIsNone(resolve_thread(frame, rows, {}, evidence=lambda candidates, lines: {A, B})[0])
+        self.assertIsNone(resolve_thread(frame, rows, dict(connected=True, durable_ids=[A]),
+                                         evidence=lambda candidates, lines: {B})[0])
     def test_duplicate_generated_title_uses_native_id(self):
         sessions=[dict(id=A,name='sample topic'),dict(id=B,name='sample topic')]
         self.assertEqual(resolve_thread(dict(headers=['sample topic']),sessions,dict(connected=True,ids=[B]))[0],B)

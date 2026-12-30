@@ -6,6 +6,7 @@ __pycache__/
 /dubias/NODE-LICENSE.txt
 /context-runtime/
 /installer/dist/
+/native/target/
 
 # 个人状态、对话日志和本机安装记录
 .data/

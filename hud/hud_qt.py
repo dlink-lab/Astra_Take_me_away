@@ -40,7 +40,7 @@ from hud_model import (
     DETAIL_WIDTH, HUD_NAME, SPEED_HEIGHT, METRICS_HEIGHT, VIEW_MODES, DISPLAY_GROUPS, context_rows, cost_detail_layout,
     detail_layout, hud_dimensions,
 )
-from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate
+from native_window import apply_acrylic, configure_hwnd, show_hwnd_noactivate, create_mutex, windows_dll
 from placement import OverlayPlacement
 from sizing import compute_drag_resize, effective_scale
 from skins import GLOBAL_THEMES, SKINS, hud_theme
@@ -53,9 +53,9 @@ import skin_cosmos
 import global_cosmos
 from global_ocean import OceanFrame
 from global_view import client_frame, sample_regions, sample_surface, surface_matches, surface_style
-from scene_restart import SceneRestart
+from scene_restart import BACKUP, SceneRestart
 from hud_model import QUOTA_ROW_HEIGHT
-from transparent import DEFAULT_BG, background_color, mix, palette, sample_points
+from transparent import DEFAULT_BG, mix, palette, sample_points
 from runtime import RuntimeEngine
 from qt_dialogs import DialogActions, _TooltipBubble
 from ui_language import Language
@@ -264,8 +264,13 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._hover_tooltip: str = ''
         self._tooltip = _TooltipBubble()
         self._watch_dialog = None
+        self._scene_mutex = None
+        self._waiting_view = None
+        self._scene_services = start_services and not demo and not release.TEST
         self.global_view = self._create_global_view() if os.name == 'nt' and not demo else None
         self._theme_check_at = 0
+        self._scene_config_at = 0
+        self._scene_config_stamp = None
         self._surface_task = None
         self._scene_host = self._scene_color = self._scene_style = None
         self._scene_hints = set()
@@ -411,7 +416,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self.setWindowTitle(self.ui(title))
 
     def _ui_show(self):
-        self.show_overlay()
+        # 回环安装测试只显示自己的设置窗口，不挂到正在使用的 Codex 上。
+        if not release.TEST:
+            self.show_overlay()
 
     def show_overlay(self):
         if not self._appear_timer.isActive():
@@ -435,9 +442,12 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._appear_timer.stop()
         if not self.scene_restart.process:
             self._theme_hint.hide()
-        self._theme_check_at = 0
+        if self._surface_task is not None:
+            self._surface_task.cancel()
+            self._surface_task = None
+            self._theme_check_at = 0
         if self.global_view:
-            self.global_view.suspend()
+            self._park_scene()
         if self._watch_dialog and not self._watch_dialog.keep_visible and self._watch_dialog.isVisible():
             self._watch_dialog.hide()
         self._expand_timer.stop()
@@ -458,6 +468,20 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _ui_pos(self):
         p = self.pos()
         return (p.x(), p.y())
+
+    def _park_scene(self):
+        # 输入栏短暂消失或切到别的应用时，只保留原窗口上的静态层。
+        # 不在后台重绘、采样或唤起隐藏窗口。窗口失效或最小化时立即隐藏。
+        view = self._waiting_view or self.global_view
+        native = (client_frame(self.host) if view.isVisible() and (self._waiting_view or self._scene_ready())
+                  and self.capture_diagnostic.get('state') == 'connected'
+                  and self.host and self.host.get('hwnd') == self._scene_host else None)
+        if not native or native['width'] < 460 or native['height'] < 320:
+            view.suspend()
+            return
+        frame = _qt_host_frame(native, QApplication.screens())
+        view.pause_motion()
+        view.follow(QRect(frame['x'],frame['y'],frame['width'],frame['height']),self._scene_host)
 
     def _ui_frame(self, frame):
         return _qt_host_frame(frame, QApplication.screens()) if os.name == 'nt' else frame
@@ -727,7 +751,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if not self.isVisible() or self.composer_strip:
             self.setGeometry(target)
             if self.composer_strip and new_state == 'expanded' and self.skin == 'transparent':
-                # 在第一帧前按展开后的实际位置取色，不沿用输入栏背景。
+                # 展开后按实际位置异步取色，首帧先用上次面板颜色。
                 self._sample_panel_background(self._sampling_windows())
             self._refresh_acrylic()
             self.update()
@@ -875,7 +899,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._ui_hide()
                 return
             if self.global_view:
-                self._sync_global_view()
+                self._sync_global_view(periodic=True)
             if self.composer_strip and self._display_state == 'pill':
                 self.update_composer_dots(self._paint_snapshot['composer'][2])
             allowed = self._sampling_windows()
@@ -899,7 +923,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 self._sample_panel_background(allowed)
         else:
             if self.global_view:
-                self.global_view.suspend()
+                self._park_scene()
             self._set_hover(False)
 
     def _sampling_windows(self):
@@ -909,6 +933,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return allowed
 
     def _sample_panel_background(self, allowed):
+        refresh = self.color_sample_at == 0
         self.color_sample_at = time.monotonic()
         g = self.geometry()
         origin = self.screen().geometry().topLeft()
@@ -916,13 +941,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         points = sample_points(g.x()-7, g.y(), g.width()+14, 4, max(12, g.height()-4))
         native_points = [(origin.x() + round((x-origin.x())*ratio),
                           origin.y() + round((y-origin.y())*ratio)) for x, y in points]
-        colors = self.desktop_colors.sample(native_points, allowed)
-        self.sample_count = len(colors)
-        bg = background_color(colors)
-        self.sample_valid = bool(bg)
-        if bg and self.themes['header']['bg'] != bg:
-            self.themes = {name: palette(bg) for name in self.themes}
-            self.update()
+        self._request_tint('panel', {'all':native_points}, allowed, self.host or {}, refresh=refresh)
 
     # --- Preference actions ---
     def _theme_message(self, message):
@@ -931,10 +950,13 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._theme_hint_timer.start(9000)
 
     def _reset_scene_check(self):
+        self._clear_waiting_view()
         self._offer_palette = False
         self._theme_hint.hide()
         self._theme_check_at = 0
-        self._surface_task = None
+        if self._surface_task is not None:
+            self._surface_task.cancel()
+            self._surface_task = None
         self._scene_color = self._scene_style = None
         self._scene_hints.clear()
         if self.palette_dialog:
@@ -945,17 +967,41 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _check_scene_background(self, native):
         # 仅在宿主可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
         hwnd = self.host['hwnd']
+        now = time.monotonic()
+        size = native.get('width'),native.get('height')
+        sky = self.global_view if self.global_theme == 'cosmos' else None
+        resized = self.global_view.sample_size not in (None,size)
+        self.global_view.sample_size = size
+        # 只检查文件时间，不反复读屏。配置改变时等窗口重绘后复核一次。
+        changed = False
+        if now >= self._scene_config_at:
+            self._scene_config_at = now + 8
+            try:
+                stamp = (self.meter.home/'config.toml').stat().st_mtime_ns
+            except OSError:
+                stamp = 0
+            changed = self._scene_config_stamp not in (None,stamp)
+            self._scene_config_stamp = stamp
+        if self._scene_host != hwnd or resized or changed:
+            if sky:
+                sky.balance = None
+            if self._surface_task is not None:
+                self._surface_task.cancel()
+            self._surface_task = None
+            self._theme_check_at = now + .4 if resized or changed else 0
         if self._scene_host != hwnd:
             self._scene_host = hwnd
             self._scene_color = self._scene_style = None
             self._scene_hints.clear()
-            self._surface_task = None
-            self._theme_check_at = 0
         if self._surface_task is not None:
             if not self._surface_task.done():
                 return
             sample = self._surface_task.result()
             self._surface_task = None
+            if sky and isinstance(sample,tuple):
+                sample,balance = sample
+                if all(sample.values()):
+                    sky.set_balance(balance)
             color = sample.get('正文') if isinstance(sample,dict) else sample
             if color:
                 self._scene_color = color
@@ -967,6 +1013,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 if self.scene_restart.deferred:
                     self._show_scene_palette()
                     return
+                if self._scene_ready() and (not isinstance(sample,dict) or all(sample.values())):
+                    # 边界需要补偿时低频检查侧栏宽度。已正常显示的两套主题停止定时取色。
+                    recheck = (sky and sky.balance) or not self._scene_matched()
+                    self._theme_check_at = now + 60 if recheck else float('inf')
                 if self.palette_dialog and self.palette_dialog.isVisible():
                     self.palette_dialog.update_background(color)
                 offer, self._offer_palette = self._offer_palette, False
@@ -978,17 +1028,26 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                     self._scene_hints.add(self.global_theme)
                     if self.global_theme not in self.display_options.get('hidden_scene_tips', []):
                         if offer:
-                            self._show_scene_palette()
+                            self._show_scene_palette(simple=True)
                         else:
                             self._theme_message(self._scene_guidance())
-        now = time.monotonic()
         if now >= self._theme_check_at:
             self._theme_check_at = now + (1.5 if self.scene_restart.checking else 8 if self._scene_ready() else 2)
-            if self.scene_restart.checking:
-                layer = None
-                if self.global_view.isVisible():
-                    layer = self.global_view.water if self.global_theme == 'ocean' else self.global_view.chart
-                self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd, native, layer)
+            if self._waiting_view and not self.scene_restart.checking:
+                # 等客户端加载新底色期间只检测明暗，避免用旧场景做边缘校色。
+                self._theme_check_at = now + 8
+                self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
+            elif sky and all(size) and min(size) >= 100:
+                layer = sky.chart if sky.isVisible() else None
+                self._surface_task = sky.sampler.submit(global_cosmos.sample_sky, self.desktop_colors,
+                                                        hwnd, native, layer, sky.balance)
+            elif not sky:
+                layer = self.global_view.water if self.global_view.isVisible() else None
+                if self.scene_restart.checking:
+                    self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd,
+                                                              native, layer, native_body=True)
+                else:
+                    self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native, layer)
             else:
                 self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
 
@@ -1012,36 +1071,108 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
 
     def _scene_guidance(self):
-        if self.global_theme == 'cosmos':
-            if self._scene_ready():
-                return '星空已开启。在「Codex 全局主题 → 全局主题配色」可应用近黑色背景。'
-            return '星空需要深色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。'
-        if self._scene_ready():
-            return '海洋已开启。在「Codex 全局主题 → 全局主题配色」可应用浅海蓝背景。'
-        return '海洋需要浅色背景。请在「Codex 全局主题 → 全局主题配色」应用配色并重启。'
+        if self.scene_restart.applied and self.scene_restart.managed:
+            return '保存工作后重启 Codex，即可看到新配色。'
+        return '在「Codex 全局主题」中选择主题即可应用配色。'
 
-    def _sync_global_view(self):
+    def _sync_global_view(self, *, periodic=False):
         native = client_frame(self.host) if self.visible and self.app_active else None
-        if not native:
+        if not native or not self._claim_scene():
             self.global_view.suspend()
+            self._clear_waiting_view()
             return
         self._check_scene_background(native)
+        view = self.global_view
+        scene = self.global_theme
         if not self._scene_ready():
             self.global_view.suspend()
+            # 原生窗口在重启前仍沿用上一套底色。保留与之匹配的场景，不叠两层。
+            if (not self.scene_restart.managed or self.scene_restart.checking or
+                    self._scene_style not in ('black','gray','light')):
+                self._clear_waiting_view()
+                return
+            scene = 'ocean' if self._scene_style == 'light' else 'cosmos'
+            if self._waiting_view is None:
+                self._waiting_view = OceanFrame() if scene == 'ocean' else global_cosmos.SkyFrame()
+            view = self._waiting_view
+        elif self._waiting_view:
+            self._clear_waiting_view()
+            self._theme_check_at = 0
+        if periodic and not view.needs_sync(self.host['hwnd'],native):
             return
         frame = _qt_host_frame(native, QApplication.screens())
         area = QRect(frame['x'], frame['y'], frame['width'], frame['height'])
         options = self.display_options
+        view.quality = options.get('scene_quality','balanced')
         motion = options.get('global_motion', True)
-        if self.global_theme == 'ocean':
-            self.global_view.sync(area, self.host['hwnd'], motion)
+        if scene == 'ocean':
+            view.sync(area, self.host['hwnd'], motion)
             return
-        self.global_view.sync(area, self.host['hwnd'], motion,
+        view.sync(area, self.host['hwnd'], motion,
                              options.get('sky_location', global_cosmos.BEIJING),
                              options.get('sky_labels', False), self.ui.en, self._scene_style,
                              lines=options.get('sky_lines', True))
 
+    def _clear_waiting_view(self):
+        if self._waiting_view is not None:
+            self._waiting_view.dispose()
+            self._waiting_view = None
+
+    def _claim_scene(self):
+        # 测试安装不参与真实桌面。独立安装和源码运行共用同一把绘制锁。
+        if release.TEST:
+            return False
+        if self._scene_services and self._scene_mutex is None:
+            self._scene_mutex = create_mutex('Astra-Codex-Global-Scene')
+            return bool(self._scene_mutex)
+        return True
+
+    def _release_scene(self):
+        if self._scene_mutex:
+            windows_dll('kernel32').CloseHandle(self._scene_mutex)
+            self._scene_mutex = None
+
+    def resume_scene_palette(self):
+        # 只续用主动选过的配色。默认主题和旧版单纯的显示偏好不触发写入。
+        if release.TEST or self._demo_mode:
+            return
+        backup = self.meter.data / BACKUP
+        try:
+            saved = json.loads(backup.read_bytes()) if backup.is_file() else {}
+            pending = '_astra' in saved
+            # 星空不是默认值，旧版的海洋则需有用户主动应用过的浅色备份。
+            enabled = self.global_view and (self.display_options.get('manage_scene_palette')
+                                            or self.global_theme == 'cosmos'
+                                            or (not pending and 'appearanceLightChromeTheme' in saved))
+            if not (pending or enabled or (self.global_view and saved)) or not self._claim_scene():
+                return
+            if pending:
+                self.scene_restart.apply(None)
+            if enabled:
+                self.scene_restart.apply(self.global_theme)
+                self._offer_palette = True
+                if not self.display_options.get('manage_scene_palette'):
+                    self.display_options['manage_scene_palette'] = True
+                    self.save_preferences()
+            elif saved and not pending:
+                # 兼容旧客户端留下的备份。升级不改底色，关闭时仍可自动恢复。
+                self.scene_restart.managed = True
+            else:
+                self._release_scene()
+        except (OSError, ValueError, TypeError):
+            self._theme_message('未能同步 Codex 配色，原备份已保留。')
+
+    def release_scene_palette(self):
+        try:
+            self.scene_restart.restore()
+        except (OSError, ValueError):
+            self._theme_message('未能同步 Codex 配色，原备份已保留。')
+        finally:
+            self._release_scene()
+
     def _create_global_view(self):
+        if release.TEST:
+            return None
         if self.global_theme == 'ocean':
             return OceanFrame()
         if self.global_theme == 'cosmos':
@@ -1049,28 +1180,48 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return None
 
     def set_global_view(self, scene, *, interactive=False):
-        if self.closed or self._demo_mode or os.name != 'nt' or scene not in GLOBAL_THEMES:
+        if self.closed or self._demo_mode or release.TEST or os.name != 'nt' or scene not in GLOBAL_THEMES:
             return
         if self.scene_restart.process:
             self._theme_message('正在等待 Codex 退出。')
             return
-        if scene == self.global_theme:
-            if interactive and self.global_view and (self.scene_restart.problem or not self._scene_matched()):
-                self._show_scene_palette()
+        if scene == self.global_theme and not interactive:
             return
+        changed = False
+        if interactive or (scene == 'off' and self.scene_restart.managed):
+            if not self._claim_scene():
+                self._theme_message('另一实例正在使用全局主题。')
+                return
+            try:
+                if scene == 'off':
+                    changed = self.scene_restart.restore()
+                    self.display_options.pop('manage_scene_palette', None)
+                else:
+                    changed = self.scene_restart.apply(scene)
+                    self.display_options['manage_scene_palette'] = True
+            except (OSError, ValueError):
+                self._theme_message('未能同步 Codex 配色，原备份已保留。')
+                if self.global_theme == 'off':
+                    self._release_scene()
+                return
         # 全局场景和浮窗各自保留选择，切换其中一个不重建另一个。
         self.scene_restart.stop()
         self.scene_restart.problem = ''
         self._reset_scene_check()
-        if self.global_view:
-            self.global_view.dispose()
-        self.global_theme = scene
-        self.global_view = self._create_global_view()
+        if scene != self.global_theme:
+            if self.global_view:
+                self.global_view.dispose()
+            self.global_theme = scene
+            self.global_view = self._create_global_view()
         if not self.save_preferences():
             self._theme_message('本次选择已应用，但未能保存。')
         if self.global_view:
-            self._offer_palette = interactive
+            self._offer_palette = interactive and not changed
             self._sync_global_view()
+        else:
+            self._release_scene()
+        if interactive and changed:
+            self._show_scene_palette(restore=scene=='off', simple=True)
 
     def apply_skin(self):
         if self._scene:
@@ -1643,13 +1794,16 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         value['dot_palette'] = {k: theme[k] for k in (
             'bg', 'surface', 'tile', 'fg', 'muted', 'accent', 'warn', 'track')}
         value['global_theme_ready'] = self._scene_ready()
-        if self.global_view and self.global_theme == 'ocean':
-            sea = self.global_view
+        view = self._waiting_view or self.global_view
+        value['global_theme_pending'] = self._waiting_view is not None
+        if isinstance(view, OceanFrame):
+            sea = view
             value['global_ocean'] = dict(visible=sea.isVisible(), bounds=sea.geometry().getRect(),
                                          animating=sea.school.isVisible(), night=sea.night)
-        elif self.global_view:
-            sky = self.global_view
+        elif view:
+            sky = view
             value['global_sky'] = dict(visible=sky.isVisible(), bounds=sky.geometry().getRect(),
+                                       balanced_edges=bool(sky.balance),
                                        animating=sky.meteor.isVisible(), stars=sky.counts[0], style=sky.style_key,
                                        figures=sky.counts[1], chart_time=sky.chart_key[2] if sky.chart_key else None)
         # 标记窗口的实际可见性，避免把“已设为展开”误当成“可见”。
@@ -1833,9 +1987,11 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         if self.closed:
             return
         self.scene_restart.stop()
+        self._clear_waiting_view()
         if self.global_view:
             self.global_view.dispose()
             self.global_view = None
+        self.release_scene_palette()
         self.shutdown_background(manual=manual)
         if getattr(self, '_demo_tick_timer', None):
             self._demo_tick_timer.stop()

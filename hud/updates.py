@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import time
+from email.utils import parsedate_to_datetime
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -14,6 +16,8 @@ from nacl.exceptions import BadSignatureError as InvalidSignature
 from nacl.signing import VerifyKey
 
 import release
+from local_io import write_json_atomic
+from packaging.version import Version
 
 
 def canonical(payload):
@@ -21,10 +25,11 @@ def canonical(payload):
 
 
 def verify(raw, *, beta_version=None, assets=None):
-    from packaging.version import Version
     try:
         manifest = json.loads(raw)
         item = manifest['release']
+        if not isinstance(item, dict):
+            raise ValueError
         key = VerifyKey(base64.b64decode(release.PUBLIC_KEY))
         signature = base64.b64decode(manifest['signature'], validate=True)
         if len(signature) != 64:
@@ -79,17 +84,20 @@ def _read(url, limit):
 
 def _stable():
     try:
-        return verify(_read(f'{release.BASE}/latest/download/{release.MANIFEST}', 16384))
-    except HTTPError as exc:
-        if exc.code == 404:
-            raise ValueError('尚未发布公开版本，或更新地址不可用') from exc
-        raise
+        raw = _read(f'{release.BASE}/latest/download/{release.MANIFEST}', 16384)
+    except (OSError, HTTPException) as exc:
+        try:
+            raw = _read(f'{release.CHANNEL_BASE}/stable.json', 16384)
+        except (OSError, HTTPException):
+            if isinstance(exc, HTTPError) and exc.code == 404:
+                raise ValueError('尚未发布公开版本，或更新地址不可用') from exc
+            raise exc
+    return verify(raw), raw
 
 
-def _beta(current):
-    from packaging.version import Version
+def _beta(current, cache=None):
     # GitHub discovery is advisory. Only our signed manifest can authorize a download.
-    rows = json.loads(_read(release.RELEASES_API + '?per_page=30', 2 * 1024**2))
+    rows = _release_list(cache)
     if not isinstance(rows, list):
         raise ValueError('发布清单或平台不匹配')
     minimum = Version(current)
@@ -116,27 +124,130 @@ def _beta(current):
         raw = _read(f'{release.BASE}/download/v{candidate}/{release.MANIFEST}', 16384)
         item = verify(raw, beta_version=candidate, assets=names)
         if item:
-            return item
-    return None
+            return item, raw
+    return None, None
 
 
-def check(beta=False):
-    if not beta:
-        return _stable()
-    # A missing channel must not suppress a verified update from the other channel.
+def _save(path, value):
+    if path is None:
+        return
     try:
-        stable = _stable()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json_atomic(path, value)
+    except OSError:
+        # 缓存不可写时仍允许本次已验签的更新。
+        pass
+
+
+def _release_list(cache):
+    # 限流只影响 API，不阻挡静态清单或用户手动重查。
+    path = cache / 'api-retry.json' if cache else None
+    now = time.time()
+    if path and path.is_file():
+        try:
+            until = json.loads(path.read_bytes())
+        except (ValueError, OSError):
+            until = None
+        if type(until) in (int, float) and until > now:
+            raise ValueError('GitHub 暂时限流，请稍后重试')
+    try:
+        return json.loads(_read(release.RELEASES_API+'?per_page=30', 2*1024**2))
+    except HTTPError as exc:
+        if exc.code in (403, 429):
+            headers = exc.headers or {}
+            retry = headers.get('Retry-After', '')
+            reset = headers.get('X-RateLimit-Reset', '')
+            until = now + 120
+            if reset.isdigit() and headers.get('X-RateLimit-Remaining') == '0':
+                until = max(until, int(reset))
+            if retry.isdigit():
+                until = max(until, now + int(retry))
+            elif retry:
+                try:
+                    until = max(until, parsedate_to_datetime(retry).timestamp())
+                except (TypeError, ValueError, OverflowError):
+                    pass
+            _save(path, until)
+            raise ValueError('GitHub 暂时限流，请稍后重试') from exc
+        raise
+
+
+def _signed_beta(raw):
+    # 文件中的版本只用于核对签名，未通过验证前不拼接下载地址。
+    try:
+        version = json.loads(raw)['release']['version']
+        if not isinstance(version, str) or not release.BETA_VERSION.fullmatch(version):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError('发布清单或平台不匹配') from exc
+    return verify(raw, beta_version=version), version
+
+
+def _discover_beta(minimum, cache):
+    try:
+        raw = _read(f'{release.CHANNEL_BASE}/beta.json', 16384)
+    except (OSError, HTTPException):
+        pass
+    else:
+        item, version = _signed_beta(raw)
+        if Version(version) <= Version(minimum):
+            return None, None
+        if item:
+            return item, raw
+    # 最新内测缺少当前基线时，再找其他已发布的适用版本。
+    return _beta(minimum, cache)
+
+
+def _channel(beta, minimum, cache):
+    path = cache / ('beta.json' if beta else 'stable.json') if cache else None
+    previous = None
+    if path and path.is_file():
+        try:
+            raw = path.read_bytes()
+            previous = _signed_beta(raw)[0] if beta else verify(raw)
+        except (OSError, ValueError):
+            pass
+    error = None
+    try:
+        item, raw = _discover_beta(minimum, cache) if beta else _stable()
+    except (OSError, HTTPException, ValueError) as exc:
+        error, item = exc, None
+    if previous and (not item or Version(previous['version']) > Version(item['version'])):
+        # 列表过期或网络失败时，用已验签的版本号直查对应 Release。
+        version = previous['version']
+        try:
+            direct = _read(f'{release.BASE}/download/v{version}/{release.MANIFEST}', 16384)
+            confirmed = verify(direct, beta_version=version if beta else None)
+            if confirmed and confirmed['version'] == version:
+                return dict(confirmed, _cached=True)
+        except (OSError, HTTPException, ValueError):
+            pass
+        return dict(previous, _cached=True)
+    if error:
+        raise error
+    if item and previous != item:
+        _save(path, json.loads(raw))
+    return item
+
+
+def check(beta=False, *, cache_dir=None):
+    cache = Path(cache_dir) / 'update-channel' if cache_dir else None
+    if not beta:
+        return _channel(False, release.VERSION, cache)
+    try:
+        stable = _channel(False, release.VERSION, cache)
     except (OSError, HTTPException, ValueError):
-        candidate = _beta(release.VERSION)
+        candidate = _channel(True, release.VERSION, cache)
         if candidate:
             return candidate
         raise
     try:
-        return _beta(stable['version'] if stable else release.VERSION) or stable
+        candidate = _channel(True, stable['version'] if stable else release.VERSION, cache)
     except (OSError, HTTPException, ValueError):
         if stable:
             return stable
         raise
+    return max((x for x in (stable,candidate) if x), key=lambda x: Version(x['version']), default=None)
 
 
 def download(item, progress):

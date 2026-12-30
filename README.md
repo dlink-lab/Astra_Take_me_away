@@ -5,7 +5,7 @@
 
 # Astra Take Me Away
 
-**Windows x64** · Codex Desktop · v1.4.0
+**Windows x64** · Codex Desktop · v1.4.1
 
 ---
 
@@ -13,12 +13,14 @@
 
 在 Codex 桌面版对话旁实时查看生成速度、上下文占用、剩余额度和模型指纹。
 
-**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[精选主题](#精选主题) · [三种视图](#三种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**Windows 正式版** · [让鱼群游过代码，或把整个 Codex 窗口变成星图。](#codex-全局主题)
+
+**目录导航：** [快速开始](#快速开始) · [界面预览](#界面预览)（[Codex 全局主题](#codex-全局主题) · [精选主题](#精选主题) · [三种视图](#三种视图) · [额度守护](#额度守护) · [面板自定义](#面板自定义) · [模型指纹](#模型指纹)）· [注意事项](#注意事项) · [转载与署名](#转载与署名) · [使用说明](使用说明.md) · [版本记录](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [反馈问题](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### 快速开始
 
 > [!IMPORTANT]
-> **需要代理时**，v1.4.1-beta.1 起可在「设置与更新 → 抽检代理」选择 Windows 系统代理或自定义 HTTP 代理，无需开启 TUN。v1.4.0 稳定版可沿用进程代理环境变量或 TUN。能直连可跳过。
+> **需要代理时**，v1.4.1 可在「设置与更新 → 抽检代理」选择 Windows 系统代理或自定义 HTTP 代理，无需开启 TUN。能直连可跳过。
 
 1. **[下载已发布的 Windows 安装包 · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**：在 **Assets** 里选不带 `delta` 的 Windows x64 安装包。
 2. **安装**：在浏览器按 `Ctrl + J` 找到 `.exe`，双击运行，按默认选项点「安装」→「完成」。
@@ -36,18 +38,41 @@
 <details>
 <summary>抽检连接超时，或者看不到浮窗？</summary>
 
-- **使用内网 VPN** 时可保留原有路由。加入内测并升级后，先试「Windows 系统代理」。如果 CLI 不支持或仍然超时，选择「自定义 HTTP 代理」并填写代理客户端实际的 HTTP 或混合端口。[抽检代理说明](使用说明.md#抽检代理)
+- **使用内网 VPN** 时可保留原有路由。先试「Windows 系统代理」。如果 CLI 不支持或仍然超时，选择「自定义 HTTP 代理」并填写代理客户端实际的 HTTP 或混合端口。[抽检代理说明](使用说明.md#抽检代理)
 - **只看到设置窗口？**：双击桌面快捷方式，按「设置与更新」中的连接提示操作，遇到采集故障可点「重试采集」。浮窗收起时，单击 Codex 输入栏统计条即可展开。
 
 </details>
 
 ### 界面预览
 
+#### Codex 全局主题
+
+**Windows 正式版** · [查看 v1.4.1 更新说明](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1)
+
+右键浮窗，打开 **外观主题 → Codex 全局主题**。全局主题和浮窗皮肤分别保存，你可以让鱼群游过代码，也可以在星空下放一个海洋浮窗。两种场景都不阻挡点击。下图截自 Windows 版 Codex 的新聊天页，已遮挡个人信息。
+
+**海洋世界** · 选用浅色底，阳光从窗口上沿穿过水面。小鱼从窗边游入，在对话区渐渐淡出。看看两个底角的珊瑚、海草和细沙。
+
+![海洋世界实机截图，水面和阳光横跨窗口顶部，气泡和珊瑚分布在浅蓝色背景中](docs/images/astra-global-ocean.png)
+
+**星空典藏** · 选用深色底，星图随时间和观测地变化。默认观测地为北京，可手动输入经纬度。**显示星座连线** 和 **显示星座名称** 可以分别切换。想只看星点和流星？关闭这两项，保留 **全局动效** 即可。
+
+![星空典藏实机截图，深色的 Codex 新聊天页上可见星点和星座连线](docs/images/astra-global-cosmos.png)
+
+**已知问题**　部分设备上星空的左侧栏和顶部仍比正文偏灰。边缘校色只能减轻色差，无法保证全窗一致。
+
+<details>
+<summary>如何切换或恢复配色？</summary>
+
+1. 首次安装请下载[最新正式版](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)。已有安装可在 **设置与更新** 中检查更新。
+2. 主动选择全局主题后，Astra 会备份并应用配色。如果需要重启，请先保存工作，点 **重启 Codex** 或 **稍后**。
+3. 选择 **关闭** 或正常退出 Astra 会自动恢复原配色。若窗口未立即变色，下次打开 Codex 时生效。
+
+</details>
+
 #### 精选主题
 
 右键浮窗选择 **外观主题 → UI 界面主题**，或点击主题图标快速轮换。未设置时默认使用海洋世界，升级保留你的选择。下方动图使用演示数据，背景插画仅用于展示。
-
-**Windows 开发版 · Codex 全局主题**　右键浮窗 → 外观主题 → Codex 全局主题，选择关闭、海洋世界（默认）或星空典藏。全局主题和浮窗皮肤分别保存。底色不匹配时，保存工作后可点「应用配色并重启 Codex」，或选「稍后」保留当前配色。原配色可从同一菜单恢复，详见[使用说明](使用说明.md)。
 
 **海洋世界**　气泡从浮窗两侧升起。读数为 **57.8 tok/s** 时，5 是小丑鱼，7 是鲨鱼，8 是章鱼。冲浪手标记最新速率，生成加速时鲨鱼现身。水族箱显示上下文构成，小海龟沿潮汐环倒计时。
 
@@ -124,12 +149,14 @@
 
 Monitor live generation speed, context window usage, remaining quota, and model fingerprints right beside Codex Desktop on Windows x64.
 
-**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Featured themes](#featured-themes) · [Three views](#three-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
+**Windows v1.4.1** · [Watch fish swim past your code or turn the whole Codex window into a star map.](#codex-global-themes)
+
+**Contents:** [Quick Start](#quick-start) · [UI Preview](#ui-preview) ([Codex global themes](#codex-global-themes) · [Featured themes](#featured-themes) · [Three views](#three-views) · [Quota Guard](#quota-guard) · [Panel Customization](#panel-customization) · [Model Fingerprints](#model-fingerprints)) · [Notes](#notes) · [Attribution & License](#attribution--license) · [User Guide (ZH)](使用说明.md) · [Releases](https://github.com/zhaotingding/Astra_Take_me_away/releases) · [Issues](https://github.com/zhaotingding/Astra_Take_me_away/issues)
 
 ### Quick Start
 
 > [!IMPORTANT]
-> **Using a proxy?** Starting in v1.4.1-beta.1, open **Settings & updates → Probe proxy** to use the Windows system proxy or a custom HTTP proxy without TUN. On stable v1.4.0, use process proxy environment variables or TUN. Skip this if you connect directly.
+> **Using a proxy?** In v1.4.1, open **Settings & updates → Probe proxy** to use the Windows system proxy or a custom HTTP proxy without TUN. Skip this if you connect directly.
 
 1. **[Download the published Windows installer · EXE](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)**: Under **Assets**, choose the Windows x64 installer without `delta` in its name.
 2. **Install**: Press `Ctrl + J` in your browser to locate the `.exe`, double-click it, and keep the default options (**安装 / Install** → **完成 / Finish**).
@@ -147,18 +174,41 @@ Open the [latest release page](https://github.com/zhaotingding/Astra_Take_me_awa
 <details>
 <summary>Probes timing out or the HUD missing?</summary>
 
-- **Using an intranet VPN?** Keep your current routing rules. After opting into the beta and updating, try **Windows system proxy**. If the CLI lacks support or probes still time out, choose **Custom HTTP proxy** and enter your proxy client's HTTP or mixed port.
+- **Using an intranet VPN?** Keep your current routing rules. Try **Windows system proxy**. If the CLI lacks support or probes still time out, choose **Custom HTTP proxy** and enter your proxy client's HTTP or mixed port.
 - **Only the Settings window opened?**: Double-click the desktop shortcut and check the capture status message under Settings & Updates; click **Retry capture** (`重试采集`) if needed. When the HUD is collapsed, click the compact strip on the Codex input bar to expand it.
 
 </details>
 
 ### UI Preview
 
+#### Codex global themes
+
+**Windows stable release** · [See what’s new in v1.4.1](https://github.com/zhaotingding/Astra_Take_me_away/releases/tag/v1.4.1)
+
+Right-click the HUD and open **Theme → Codex global theme**. Astra saves the window and HUD themes separately, so you can pair an Ocean panel with a starry sky. Click through either scene as you work. These screenshots show the new chat screen in Codex for Windows with the interface set to Chinese. Personal details are masked.
+
+**Ocean** · Sunlight filters through the surface at the top of the light window. A school of fish swims in from the edge and fades as it reaches the conversation. Look for coral and seagrass in the lower corners.
+
+![Ocean in Codex for Windows with sunlight streaming down from the surface, bubbles and coral](docs/images/astra-global-ocean.png)
+
+**Deep Cosmos** · On a dark background, the star map follows the time and your observing location. It starts in Beijing, or you can enter your own coordinates. Toggle **Show constellation lines** and **Show constellation names** independently. For stars and meteors alone, turn both off and leave **Global effects** on.
+
+![Deep Cosmos in Codex for Windows with stars and constellation lines across the dark window](docs/images/astra-global-cosmos.png)
+
+**Known issue**　In Deep Cosmos, the sidebar and title bar can still look grayer than the chat on some devices. Edge correction may only partially reduce the difference.
+
+<details>
+<summary>How do I switch colors or restore my original palette?</summary>
+
+1. For a new installation, start with the [latest stable release](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest). Existing users can check for updates in **Settings & updates**.
+2. Selecting a global theme backs up your original colors and applies the new palette. If prompted, save your work and choose **Restart Codex** or **Later**.
+3. Choose **Off** or quit Astra normally to restore your original colors. If the window stays unchanged, reopen Codex to load them.
+
+</details>
+
 #### Featured themes
 
 Right-click the HUD and choose **Theme → HUD theme**, or click the theme icon to cycle through the options. Ocean is the default. Updates keep your choice. The animations below use demo data. The illustrated backdrops are for the preview only.
-
-**Codex global theme in Windows development builds** — Under **Theme → Codex global theme**, choose Off, Ocean (default) or Deep Cosmos. Astra remembers this choice separately from the HUD theme. If the background does not match, save your work and choose **Apply colors and restart Codex**, or choose **Later** to leave Codex unchanged. **Restore original colors** is available in the same menu after a backup is made.
 
 **Ocean** — Bubbles rise along the edges of the HUD. At **57.8 tok/s**, a clownfish forms the 5, a shark the 7, and an octopus the 8. A shark joins the surfer on the chart as generation speeds up. The aquarium shows what fills your context window, and a turtle circles each reset timer.
 

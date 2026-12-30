@@ -143,6 +143,9 @@ def main():
     if not hud.mutex:
         return 0
     hud.resident = True
+    if not release.TEST:
+        hud.resume_scene_palette()
+        app.aboutToQuit.connect(hud.release_scene_palette)
     if getattr(sys, 'frozen', False):
         key = rf'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\{release.APP_ID}'
         hud.arm_install_probe(QSettings(key, QSettings.Registry32Format))

@@ -20,12 +20,18 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint, trace_surface
+from skins import OCEAN_WATER
 
 TAU = math.tau
 COST_INSET = 4
 MARINE_INK = '#104756'
 OUTLINE_SCALE = .9
 NAVY, BLUE, AQUA, CORAL = '#0d2a3f', '#07699e', '#3ea9d1', '#e86642'
+# 入水位置、浮窗参考宽度及向左偏移量。全局海洋也沿用这六束阳光。
+SUNLIGHT_BANDS = (
+    (.06,25,94), (.29,8,104), (.44,49,111),
+    (.62,15,91), (.76,31,90), (.95,9,47),
+)
 
 
 def stroke(ink, width=1.4):
@@ -229,16 +235,17 @@ def shell(p, w, h, t, pill, compact, stops):
         def depth(y):
             return min(0.99, max(0.01, (y - 34) / max(8, bed - 34)))
 
-        sea.setColorAt(0, QColor('#77d9ed'))
-        sea.setColorAt(depth(min(106, middle - 6)), QColor('#d5f7fc'))
+        crest_color, shallows, midwater, reef_color, deep = OCEAN_WATER
+        sea.setColorAt(0, QColor(crest_color))
+        sea.setColorAt(depth(min(106, middle - 6)), QColor(shallows))
         if compact or bed - reef <= 5:
             # 隐藏额度时没有礁石区的浅色衬底，保持读数下方的浅海色。
             sea.setColorAt(depth(middle), QColor('#baeaf5'))
             sea.setColorAt(1, QColor('#c4f1f8'))
         else:
-            sea.setColorAt(depth(middle), QColor('#8eddea'))
-            sea.setColorAt(depth(reef), QColor('#53b3d3'))
-            sea.setColorAt(1, QColor('#287da8'))
+            sea.setColorAt(depth(middle), QColor(midwater))
+            sea.setColorAt(depth(reef), QColor(reef_color))
+            sea.setColorAt(1, QColor(deep))
         crest = wave(w, 2.4, 60).translated(0, 36)
         below(p, w, h, crest, sea)
         p.strokePath(crest, stroke('#ffffff', 2.7))
@@ -251,14 +258,7 @@ def shell(p, w, h, t, pill, compact, stops):
             light.setColorAt(0, tint('white', 142))
             light.setColorAt(0.45, tint('white', 89))
             light.setColorAt(1, tint('white', 0))
-            for x, width, slant in (
-                (0.06, 25, 94),
-                (0.29, 8, 104),
-                (0.44, 49, 111),
-                (0.62, 15, 91),
-                (0.76, 31, 90),
-                (0.95, 9, 47),
-            ):
+            for x, width, slant in SUNLIGHT_BANDS:
                 start = x * w
                 beam = QPainterPath()
                 beam.addPolygon(

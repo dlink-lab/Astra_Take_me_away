@@ -1,4 +1,4 @@
-"""Opt-in Windows desktop palette switch. No writes until the selected host exits."""
+"""Reversible desktop colors and an independent, user-triggered Codex restart."""
 from copy import deepcopy
 import ctypes
 from ctypes import wintypes as W
@@ -102,7 +102,7 @@ def _render(raw, document, changes):
 class PaletteChange:
     """Keep the original mode and each affected palette across repeated switches."""
 
-    def __init__(self, home, data, scene):
+    def __init__(self, home, data, scene, *, automatic=False):
         self.path = home / 'config.toml'
         self.backup = data / BACKUP
         self.scene = scene  # None restores the previous appearance.
@@ -111,11 +111,54 @@ class PaletteChange:
             raise ValueError
         self.original = self.backup.read_bytes() if self.backup.exists() else None
         self.saved = json.loads(self.original) if self.original is not None else {}
+        self.automatic = automatic
+        self.last = {}
         if self.original is not None:
+            if not isinstance(self.saved, dict):
+                raise ValueError
+            if '_astra' in self.saved:
+                session = self.saved.pop('_astra')
+                if not isinstance(session, dict) or session.get('path') != str(self.path.resolve()):
+                    raise ValueError
+                self.last = session.get('applied')
+                _check_fields(self.last)
+                self.automatic = True
             _check_fields(self.saved)
         if scene is None and not self.saved:
             raise ValueError
+        if self.automatic and self.saved and not self.last:
+            # 旧版备份没有写后快照。只恢复仍等于旧预设的字段。
+            desktop = tomllib.loads(self.path.read_text('utf-8-sig')).get('desktop', {})
+            if not isinstance(desktop, dict):
+                raise ValueError
+            for table, name in zip(TABLES, ('cosmos','ocean')):
+                if table not in self.saved:
+                    continue
+                colors = PALETTES[name].copy()
+                mode = colors.pop('variant')
+                colors.update(accentSource='custom', opaqueWindows=True)
+                if name == 'ocean':
+                    colors.update(surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C')
+                self.last[table] = colors
+                if desktop.get(MODE) == mode:
+                    self.last[MODE] = mode
+            self.last.setdefault(MODE, self.saved[MODE])
         self._prepare(self.path.read_bytes())
+
+    def _retain_edits(self, desktop):
+        # 只接管上次由 Astra 写入的字段。用户后来修改的值成为新的恢复值。
+        if not self.last:
+            return
+        if desktop.get(MODE) != self.last[MODE]:
+            self.saved[MODE] = desktop.get(MODE)
+        for name in TABLES:
+            current = desktop.get(name, {})
+            if not isinstance(current, dict):
+                raise ValueError
+            for field, value in self.last.get(name, {}).items():
+                if current.get(field) != value and field in self.saved.get(name, {}):
+                    self.saved[name][field] = current.get(field)
+        _check_fields(self.saved)
 
     def differences(self):
         """Read back only affected fields. Never include config values or parser errors in notices."""
@@ -142,6 +185,7 @@ class PaletteChange:
         desktop = document.get('desktop', {})
         if not isinstance(desktop, dict):
             raise ValueError
+        self._retain_edits(desktop)
         if self.scene is None:
             self.expected = self.saved
             return _render(raw, document, self.expected)
@@ -168,7 +212,24 @@ class PaletteChange:
         if self.path.is_symlink() or (self.backup.read_bytes() if self.backup.exists() else None) != self.original:
             raise ValueError
         if self.scene is not None:
-            write_json_atomic(self.backup, self.saved)
+            backup = self.saved.copy()
+            if self.automatic:
+                backup['_astra'] = dict(path=str(self.path.resolve()), applied={**self.last, **self.expected})
+            write_json_atomic(self.backup, backup)
+        self._write(raw, result)
+        if self.scene is None and not self.differences():
+            self.backup.unlink()
+        return raw != result
+
+    def reassert(self):
+        # 客户端退出时可能将旧颜色写回。只重放刚确认的颜色，不改最初备份。
+        raw = self.path.read_bytes()
+        document = tomllib.loads(raw.decode('utf-8-sig'))
+        self._write(raw, _render(raw, document, self.expected))
+
+    def _write(self, raw, result):
+        if self.path.is_symlink():
+            raise ValueError
         if raw != result:
             output = QSaveFile(str(self.path))
             if not output.open(QIODevice.WriteOnly):
@@ -178,8 +239,6 @@ class PaletteChange:
                 raise OSError
             if not output.commit():
                 raise OSError
-        if self.scene is None and not self.differences():
-            self.backup.unlink()
 
 
 class _KeyboardInput(ctypes.Structure):
@@ -310,6 +369,25 @@ class SceneRestart:
         self.problem = ''
         self.new_host = None
         self.deferred = False
+        self.managed = False
+        self.applied = None
+
+    def apply(self, scene):
+        """立即写入或恢复，退出 Codex 始终需要单独点击。"""
+        if not self.profile_matches():
+            raise ValueError
+        change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene, automatic=True)
+        changed = change.commit()
+        self.applied = change
+        self.managed = scene is not None
+        if change.differences():
+            raise ValueError
+        return changed
+
+    def restore(self):
+        if not self.managed:
+            return False
+        return self.apply(None)
 
     def profile_matches(self):
         # The standalone launcher resolves CODEX_HOME or the migrated profile. Never guess
@@ -322,7 +400,7 @@ class SceneRestart:
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    def start(self, scene, source=None):
+    def start(self, scene, source=None, *, already_applied=False):
         if self.process:
             return '正在等待 Codex 退出。'
         if self.checking:
@@ -335,7 +413,13 @@ class SceneRestart:
         if not self.profile_matches():
             return '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
         try:
-            self.change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene)
+            if already_applied:
+                self.change = self.applied
+                if not self.change or self.change.scene != scene or self.change.differences():
+                    raise ValueError
+            else:
+                self.change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene,
+                                            automatic=scene is not None)
         except (ValueError, OSError):
             return '无法安全读取配色或备份。请在 Codex 设置 → 外观中手动切换。'
         try:
@@ -381,12 +465,17 @@ class SceneRestart:
             exited = False
         self.stop()
         if not exited:
-            self._fail('未确认 Codex 退出，配色未改。请检查退出快捷键后重试。')
+            self._fail('未确认 Codex 退出。请检查退出快捷键后重试。')
             return
         error = ''
         try:
             if self.profile_matches():
-                self.change.commit()
+                if self.change is self.applied:
+                    self.change.reassert()
+                else:
+                    self.change.commit()
+                    self.applied = self.change
+                self.managed = self.change.scene is not None
                 error = self._config_error(reopened=False)
             else:
                 error = '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
@@ -480,5 +569,5 @@ class SceneRestart:
             self._fail(reason + '\n' + detail + '\n目标底色 ' + PALETTES[scene]['surface'])
         else:
             self.stop()
-            self.hud._theme_check_at = time.monotonic() + 8
+            self.hud._theme_check_at = float('inf')
             self.hud._theme_message('Codex 已重启，配色验证通过。')

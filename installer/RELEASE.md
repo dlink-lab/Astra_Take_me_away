@@ -75,7 +75,11 @@ Copy-Item -LiteralPath ./tools/hooks/pre-push -Destination $hook -ErrorAction St
 
 **自 v1.4.1-beta.2 起，内测只发布增量 EXE 和签名清单。** 完整包可在本地用来生成清单、对照文件和隔离测试，禁止作为内测附件上传。发布前按来源版本核对每一份增量包，有效增量为空时暂停发布。正式版仍提供完整安装包。
 
-用户明确加入后才查询仓库最近 30 个 Release，同时保留 Latest 检查。只接受公开的预发布版，目标分支字段为 `Beta`，标签格式为 `vX.Y.Z-beta.N`，N 从 1 递增。客户端核对清单签名、仓库、`channel=Beta`、标签版本和文件名，按版本高低选取。相同主次补丁号下正式版高于所有内测版。退出内测不自动降级。
+从 v1.4.2-beta.3 起，加入内测后优先读取 `update-channel` 分支的 `beta.json`，无法访问或缺少当前版本的增量时再查询最近 30 个 Release。正式版仍先查 Latest，网络故障时改读 `stable.json`。两份静态文件均为同次发布的原始签名清单。内测预发布必须指向 `Beta`，标签格式为 `vX.Y.Z-beta.N`。同一主次补丁号下正式版高于所有内测版，退出内测不自动降级。
+
+**发布及同步入口**　上传并核对草稿附件后，在对应发布提交上运行 `python -s installer/publish_channel.py --publish-draft <草稿数字ID> <版本号>`，版本号不带 v。脚本使用已登录的 GitHub CLI 核对附件、公开草稿、确认标签，再从公开下载地址读取并验签，单独快进 `update-channel` 分支，无需切换工作区。该分支仅含公开清单，不合入主线。
+
+若发布已完成但索引或下载尚未就绪，确认公开版本后用 `python -s installer/publish_channel.py --sync` 补同步。手动从网页发布也需执行此命令。核对两个静态地址的字节、签名及旧版选包，确认 Latest 及 Beta 标签正确。脚本会拒绝版本回退、同版本清单变化和意外文件，不能覆盖新提交。客户端每次复用本地清单都会重新验签，API 限流仅暂停列表请求。
 
 1. 将已验证的体验版代码同步到 `Beta`，核对本地和远程提交一致。推送分支不会触发更新。
 2. 在对应提交上用 `conda run -n codex-usage-astra python -s installer/build.py --beta-version 1.4.1-beta.3 --delta-from 1.4.0 --delta-from 1.4.1-beta.1 --delta-from 1.4.1-beta.2` 构建。版本仅为示例。沿用本机发布密钥，输出在 `installer/dist/beta/<版本>/`。正式版版本文件保持不变。
