@@ -20,6 +20,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 from skin_scene import LayerScene, remaining_arcs as tide_fractions, tint, trace_surface
+from skins import OCEAN_WATER
 
 TAU = math.tau
 COST_INSET = 4
@@ -234,16 +235,17 @@ def shell(p, w, h, t, pill, compact, stops):
         def depth(y):
             return min(0.99, max(0.01, (y - 34) / max(8, bed - 34)))
 
-        sea.setColorAt(0, QColor('#77d9ed'))
-        sea.setColorAt(depth(min(106, middle - 6)), QColor('#d5f7fc'))
+        crest_color, shallows, midwater, reef_color, deep = OCEAN_WATER
+        sea.setColorAt(0, QColor(crest_color))
+        sea.setColorAt(depth(min(106, middle - 6)), QColor(shallows))
         if compact or bed - reef <= 5:
             # 隐藏额度时没有礁石区的浅色衬底，保持读数下方的浅海色。
             sea.setColorAt(depth(middle), QColor('#baeaf5'))
             sea.setColorAt(1, QColor('#c4f1f8'))
         else:
-            sea.setColorAt(depth(middle), QColor('#8eddea'))
-            sea.setColorAt(depth(reef), QColor('#53b3d3'))
-            sea.setColorAt(1, QColor('#287da8'))
+            sea.setColorAt(depth(middle), QColor(midwater))
+            sea.setColorAt(depth(reef), QColor(reef_color))
+            sea.setColorAt(1, QColor(deep))
         crest = wave(w, 2.4, 60).translated(0, 36)
         below(p, w, h, crest, sea)
         p.strokePath(crest, stroke('#ffffff', 2.7))

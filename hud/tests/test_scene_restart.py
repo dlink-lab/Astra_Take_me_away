@@ -38,7 +38,7 @@ class PaletteTests(unittest.TestCase):
         return PaletteChange(self.root, self.root, theme)
 
     def test_round_trip_both_palettes_preserves_original_and_unrelated_edits(self):
-        for scene, mode, surface in [('cosmos','dark','#000003'),('ocean','light','#C5F2FA'),('cosmos','dark','#000003')]:
+        for scene, mode, surface in [('cosmos','dark','#000003'),('ocean','light','#D5F7FC'),('cosmos','dark','#000003')]:
             self.change(scene).commit()
             raw = self.config.read_bytes()
             desktop = tomllib.loads(raw.decode('utf-8-sig'))['desktop']
@@ -84,11 +84,11 @@ class PaletteTests(unittest.TestCase):
 
     def test_ocean_replaces_legacy_blue_accent_and_restores_original(self):
         self.change('ocean').commit()
-        old = self.config.read_bytes().replace(b'#C5F2FA',b'#D5F7FC').replace(
+        old = self.config.read_bytes().replace(
             b'#0B3E64',b'#0D2A3F').replace(b'#006747',b'#065C8C')
         self.config.write_bytes(old)
         PaletteChange(self.root,self.root,'ocean',automatic=True).commit()
-        for color in (b'#C5F2FA',b'#0B3E64',b'#006747'):
+        for color in (b'#D5F7FC',b'#0B3E64',b'#006747'):
             self.assertIn(color,self.config.read_bytes())
         self.change(None).commit()
         self.assertEqual(self.config.read_bytes(),SOURCE)
@@ -275,7 +275,7 @@ class RestartTests(unittest.TestCase):
         self.sample('#d5f7fc')
         self.assertFalse(self.w.palette_dialog.isVisible())
         self.w.set_global_view('ocean',interactive=True)
-        self.assertIn(b'#C5F2FA',self.config.read_bytes())
+        self.assertIn(b'#D5F7FC',self.config.read_bytes())
         self.click('稍后')
         self.w.set_global_view('off',interactive=True)
         self.click('稍后')
@@ -306,7 +306,7 @@ class RestartTests(unittest.TestCase):
         self.w.release_scene_palette()
         self.assertEqual(self.config.read_bytes(),SOURCE)
         self.w.resume_scene_palette()
-        self.assertIn(b'#C5F2FA',self.config.read_bytes())
+        self.assertIn(b'#D5F7FC',self.config.read_bytes())
         self.job.managed=False
         self.w.display_options.pop('manage_scene_palette')
         self.w.resume_scene_palette()
@@ -359,7 +359,7 @@ class RestartTests(unittest.TestCase):
         bounds = dict(x=-3800,y=0,width=960,height=610)
         self.w.host.update(bounds)
         for scene,previous,target,layer in (('cosmos','#D5F7FC','#000003',OceanFrame),
-                                             ('ocean','#000003','#C5F2FA',SkyFrame)):
+                                             ('ocean','#000003','#D5F7FC',SkyFrame)):
             self.w.visible = self.w.app_active = False
             self.w.set_global_view(scene)
             self.w.resume_scene_palette()
@@ -399,7 +399,7 @@ class RestartTests(unittest.TestCase):
     def test_visible_scenes_distinguish_wrong_tint_from_matching_surface(self):
         for scene,wrong,correct,painted,opposite in (
                 ('cosmos','#0C0C0C','#000003','#010105','#FFFFFF'),
-                ('ocean','#FFFFFF','#C5F2FA','#BAEDF6','#000003')):
+                ('ocean','#FFFFFF','#D5F7FC','#CCF3FA','#000003')):
             self.w.set_global_view(scene,interactive=True)
             self.sample(wrong)
             self.assertTrue(self.w._scene_ready())
@@ -468,7 +468,7 @@ class RestartTests(unittest.TestCase):
         self.job.connected_at -= 12
 
     def test_restart_requires_fresh_process_and_stable_samples(self):
-        for scene,color in [('cosmos','#010105'),('ocean','#c7f2f9')]:
+        for scene,color in [('cosmos','#010105'),('ocean','#d3f6fa')]:
             self.w.host = dict(pid=1,hwnd=1)
             self.restart_for_verification(scene)
             self.sample('#181819')
@@ -482,7 +482,7 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(self.launch.call_count,2)
 
     def test_report_actual_gray_or_white_then_retry_only_on_explicit_click(self):
-        for scene,color,target in [('cosmos','#181819','#000003'),('ocean','#ECF9FC','#C5F2FA')]:
+        for scene,color,target in [('cosmos','#181819','#000003'),('ocean','#ECF9FC','#D5F7FC')]:
             self.w.host = dict(pid=1,hwnd=1)
             self.restart_for_verification(scene)
             self.proc.request_exit.reset_mock()
@@ -522,7 +522,7 @@ class RestartTests(unittest.TestCase):
     def test_occluded_area_cannot_pass_and_failure_is_deferred_when_hidden(self):
         self.restart_for_verification('ocean')
         for _ in range(3):
-            self.sample('#C5F2FA',左侧=None)
+            self.sample('#D5F7FC',左侧=None)
         self.assertTrue(self.job.checking)
         self.w.visible = False
         self.job.deadline = 0
@@ -530,9 +530,9 @@ class RestartTests(unittest.TestCase):
         self.assertTrue(self.job.deferred)
         self.assertIn('样本',self.job.problem)
         self.w.visible = True
-        self.sample('#C5F2FA')
+        self.sample('#D5F7FC')
         self.click('稍后')
-        self.sample('#C5F2FA')
+        self.sample('#D5F7FC')
         self.assertFalse(self.w.palette_dialog.isVisible())
 
     def test_changed_profile_blocks_exit_and_wrong_readback_is_not_success(self):

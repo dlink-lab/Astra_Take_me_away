@@ -56,8 +56,10 @@ class OceanTests(unittest.TestCase):
                 layer = render_ocean(w,h)
                 self.assertEqual(layer, render_ocean(w,h))
                 # 保留轻微的水深变化，但不让光束和波峰洗白标题、正文或输入框。
-                centre = layer.copy(w//4,40,w//2,h-60)
+                centre = layer.copy(w//4,40,w//2,int(.84*h)-40)
                 self.assertLessEqual(max(bytes(centre.constBits())[3::4]), 50)
+                seabed = layer.copy(w//4,int(.84*h),w//2,h-int(.84*h)-20)
+                self.assertLessEqual(max(bytes(seabed.constBits())[3::4]), 58)
                 tabs = layer.copy(int(w*.09),44,int(w*.82),52)
                 self.assertLessEqual(max(bytes(tabs.constBits())[3::4]), 20)
                 edge = layer.copy(0,70,int(w*.08),h//2)
@@ -78,10 +80,16 @@ class OceanTests(unittest.TestCase):
                     return sum(canvas.pixelColor(round(w*x/100),round(h*y)).red()
                                for x in range(25,75))/50
                 shallow, middle, deep = map(row_red,(.20,.52,.90))
-                self.assertGreater(shallow-middle, 4)
-                self.assertGreater(middle-deep, 12)
+                self.assertGreater(shallow-middle, 7)
+                self.assertGreater(middle-deep, 19)
+                self.assertGreater(shallow-deep, 35)
                 self.assertGreater(canvas.pixelColor(w//3,round(h*.90)).blue()-deep,60)
-                self.assertLess(canvas.pixelColor(w//10,round(h*.90)).red(),deep)
+                self.assertLess(canvas.pixelColor(5,round(h*.90)).red(),deep)
+                # 取光束之间的浅水和两侧水色，校验与完整浮窗的三个参考色一致。
+                for x,depth,ink in ((w//3,.16,'#D5F7FC'),(w-8,.47,'#8EDDEA'),(5,.83,'#53B3D3')):
+                    actual = canvas.pixelColor(x,round(40+(h-40)*depth))
+                    for a,b in zip(actual.getRgb(),QColor(ink).getRgb()):
+                        self.assertAlmostEqual(a,b,delta=2)
                 # 宽光带向左下方移动，接近海床时淡出。
                 def sunlight(depth):
                     y = round(40+(h-40)*depth)
@@ -112,13 +120,50 @@ class OceanTests(unittest.TestCase):
         from transparent import contrast
         sea = PALETTES['ocean']
         hud = hud_theme('ocean')
-        self.assertEqual(sea['surface'],'#C5F2FA')
+        self.assertEqual(sea['surface'],'#D5F7FC')
         self.assertEqual((sea['ink'],sea['accent']),(hud['fg'],hud['accent']))
         blue, green = QColor(sea['ink']), QColor(sea['accent'])
         self.assertGreater(blue.blue(),blue.green()+25)
         self.assertGreater(green.green(),green.blue()+25)
         for ink in (sea['ink'],sea['accent']):
             self.assertGreater(contrast(ink,sea['surface']),5)
+
+    def test_fish_cross_each_way_and_hold_their_formation(self):
+        sea = OceanFrame()
+        school = sea.school
+        school.rng.seed(31)
+        directions, sizes, durations = set(), set(), set()
+        try:
+            for width,height in ((460,320),(1920,1032)):
+                area = school.host_area = QRect(-width,-58,width,height)
+                for _ in range(12):
+                    school._start_pass(100)
+                    school.timeline.setPaused(True)
+                    directions.add(school.rightward)
+                    sizes.add(len(school.fish))
+                    duration = school.timeline.duration()
+                    durations.add(duration)
+                    self.assertTrue(16 <= school.next_at-100-duration/1000 <= 32)
+                    fish = list(school.fish)
+                    for step in range(21):
+                        frame = school._area(step/20)
+                        self.assertTrue(area.contains(frame))
+                        if step == 0:
+                            self.assertEqual(frame.left() if school.rightward else frame.right(),
+                                             area.left() if school.rightward else area.right())
+                        if step == 20:
+                            self.assertEqual(frame.right() if school.rightward else frame.left(),
+                                             area.right() if school.rightward else area.left())
+                        school._advance(step/20)
+                    self.assertEqual(school.fish,fish)
+                    self.assertEqual(school.windowOpacity(),0)
+                    school.stop()
+            self.assertEqual(directions,{True,False})
+            self.assertEqual(sizes,{2,3,4,5})
+            self.assertGreater(len(durations),3)
+        finally:
+            sea.dispose()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
     @unittest.skipUnless(os.name=='nt', 'Windows preview menu')
     def test_global_themes_have_their_own_menu_and_relevant_controls(self):
@@ -211,6 +256,11 @@ class OceanTests(unittest.TestCase):
                         self.assertEqual(timeline.currentTime(),timeline.duration()//2)
                         self.assertNotEqual(sea.school.geometry(),start)
                         self.assertTrue(area.contains(sea.school.geometry()))
+                        self.assertLessEqual(abs(sea.school.geometry().center().x()-area.center().x()),1)
+                        self.assertLessEqual(sea.school.windowOpacity(),.28)
+                        timeline.setCurrentTime(round(timeline.duration()*.90))
+                        self.assertGreater(sea.school.windowOpacity(),.50)
+                        self.assertGreater(abs(sea.school.x()-start.x()),area.width()*.60)
                         redraw.assert_not_called()
                     self.assertEqual(foreground_window(),initial)
                     for layer in (sea,sea.school):

@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPat
 from global_view import CachedScene, Decoration, SCENE_TIMING
 from skin_scene import motion_allowed, tint
 import skin_ocean as ocean
-from skins import hud_theme
+from skins import OCEAN_WATER, hud_theme
 
 
 SUN_X = .495
@@ -72,18 +72,39 @@ def _wave_strip(p, w, night):
     p.restore()
 
 
-def _sunlit_water(p, w, depth, night):
+def _sunlit_water(p, w, depth, night, full_width):
     # 水面保持原生浅海蓝，越靠近海床和两侧，蓝色越深。
     water = QRectF(0,0,w,depth)
-    sea = QLinearGradient(0,0,0,depth)
-    for y,alpha in ((0,0),(.19,10),(.45,24),(.70,41),(.93,57),(1,58)):
-        sea.setColorAt(y,tint('#062955' if night else '#00368D', alpha))
-    p.fillRect(water,sea)
+    # 按完整浮窗的水面、浅水、中层、礁石和海床位置归一化。原生浅水底色
+    # 已经贡献一部分颜色，按红通道的衰减反推最少需要叠加的青蓝色。
+    base = QColor(OCEAN_WATER[1])
+    centre = QLinearGradient(0,0,0,depth)
+    edges = QLinearGradient(0,0,0,depth)
+    for y,ink,limit in zip((0,.16,.47,.83,1),OCEAN_WATER,(.035,0,.11,.167,.194)):
+        target = QColor(ink)
+        alpha = 1-target.redF()/base.redF()
+        color = QColor(0,0,0,0)
+        if alpha:
+            green = base.greenF()+(target.greenF()-base.greenF())/alpha
+            blue = base.blueF()+(target.blueF()-base.blueF())/alpha
+            color = QColor('#062955') if night else QColor.fromRgbF(0,green,blue)
+        # 文字区像面板上的浅色卡片，浓水色留在两侧，标题行单独限亮。
+        color.setAlphaF(limit)
+        centre.setColorAt(y,color)
+        color.setAlphaF((alpha-limit)/(1-limit) if y else .04)
+        edges.setColorAt(y,color)
+    p.fillRect(water,edges)
     sides = QLinearGradient(0,0,w,0)
-    for x,alpha in ((0,255),(.12,240),(.29,202),(.74,202),(.92,247),(1,255)):
+    # 左栏通常紧贴窗口边缘。按逻辑像素收窄深色带，避免宽屏时盖住对话标题。
+    left = min(.18,92/full_width)
+    right = min(.18,162/full_width)
+    for x,alpha in ((0,255),(.14*left,255),(.46*left,22),(left,0),
+                    (1-right,0),(1-.5*right,43),(1-.16*right,255),(1,255)):
         sides.setColorAt(x,QColor(0,0,0,alpha))
     p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
     p.fillRect(water,sides)
+    p.setCompositionMode(QPainter.CompositionMode_DestinationOver)
+    p.fillRect(water,centre)
 
     # 按浮窗的六个入水点绘制向左下方散开的斜光。主要用透出底色的方式
     # 提亮光路，浅水中的亮边只轻叠一层，避免同时冲淡标题和正文。
@@ -192,7 +213,7 @@ def render_ocean(w,h,night=False):
         light.fill(Qt.transparent)
         with QPainter(light) as q:
             q.setRenderHint(QPainter.Antialiasing)
-            _sunlit_water(q,light.width(),light.height(),night)
+            _sunlit_water(q,light.width(),light.height(),night,w)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawImage(QRectF(0,WAVE_HEIGHT,w,depth),light)
         _edge_water(p,w,h,night)
@@ -229,19 +250,23 @@ def _fish(p, x, y, size, ink, beat):
     p.restore()
 
 
-def paint_school(p, phase, rightward):
+SCHOOL_WIDTH, SCHOOL_HEIGHT = 176, 92
+_FORMATION = ((141,45,1.25),(98,26,.95),(91,68,.88),(42,52,1.02),(51,16,.70))
+_FISH_COLORS = ('#ff833c','#059a97','#ffb12b','#4389d6','#f56467')
+
+
+def paint_school(p, phase, rightward, fish):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     if not rightward:
-        p.translate(128,0)
+        p.translate(SCHOOL_WIDTH,0)
         p.scale(-1,1)
-    beat = phase*14*pi
-    _fish(p,94,36+4*sin(beat/4),1.16,'#ff8944',beat)
-    _fish(p,56,53+3*sin(beat/4+.8),.83,'#20b9ba',beat+1.6)
-    _fish(p,31,25+3*sin(beat/3),.68,'#ffb236',beat+.7)
+    for x,y,size,ink,offset in fish:
+        beat = phase*26*pi + offset
+        _fish(p,x+3*sin(beat*.22),y+4*sin(beat*.3+offset),size,ink,beat)
     for i in range(3):
         u = (phase*3+i/3)%1
-        ocean.bubble(p,116+4*sin(u*8)-30*u,34-u*30,1.7+u*1.5,sin(pi*u))
+        ocean.bubble(p,164+4*sin(u*8)-30*u,43-u*36,1.7+u*1.5,sin(pi*u))
     p.restore()
 
 
@@ -256,22 +281,40 @@ class _School(Decoration):
         self.timeline.finished.connect(self.hide)
         self.next_at = time.monotonic()+2
 
+    def _start_pass(self, now):
+        # 每次入场生成一次编队。游动期间每条鱼的大小、颜色和摆尾相位保持稳定。
+        rng = self.rng
+        colors = rng.sample(_FISH_COLORS,rng.randint(2,5))
+        self.fish = [(x,y,size*rng.uniform(.90,1.10),ink,rng.uniform(0,2*pi))
+                     for (x,y,size),ink in zip(_FORMATION,colors)]
+        self.rightward = rng.choice((True,False))
+        self.depth = rng.uniform(.34,.70)
+        self.swell = rng.uniform(0,2*pi)
+        travel = self.host_area.width()-SCHOOL_WIDTH
+        duration = round(1000*travel/rng.uniform(112,155))
+        self.timeline.setDuration(min(20000,max(5700,duration)))
+        self.next_at = now+self.timeline.duration()/1000+rng.uniform(16,32)
+        self.setWindowOpacity(0)
+        self.timeline.start()
+
     def stop(self):
         self.timeline.stop()
         self.hide()
 
     def _area(self, phase):
-        # 让鱼群沿缓弧入场，在阅读区边缘淡出。
+        # 在宿主内横穿，允许负屏幕坐标和途中调整窗口大小。
         w, h = self.host_area.width(), self.host_area.height()
-        x = 4+phase*max(12,min(190,w*.20-132))
-        if not self.rightward:
-            x = w-128-x
-        y = h*self.depth + min(30,h*.05)*sin(phase*2*pi)
-        return QRect(self.host_area.x()+round(x),self.host_area.y()+round(y)-36,128,72)
+        x = (phase if self.rightward else 1-phase)*(w-SCHOOL_WIDTH)
+        y = h*self.depth + min(42,h*.055)*sin(phase*2*pi+self.swell)
+        return QRect(self.host_area.x()+round(x),self.host_area.y()+round(y)-SCHOOL_HEIGHT//2,
+                     SCHOOL_WIDTH,SCHOOL_HEIGHT)
 
     def _advance(self, phase):
         self.move(self._area(phase).topLeft())
-        self.setWindowOpacity(min(1.,phase*7,(1-phase)*4)*(.38-.29*phase))
+        # 两端清晰，进入阅读区时平滑降低不透明度，离开后恢复。
+        edge = min(phase,1-phase)
+        t = min(1.,max(0.,(edge-.12)/.16))
+        self.setWindowOpacity(min(1.,edge/.07)*(.66-.42*t*t*(3-2*t)))
         self.update()
 
     def sync(self, frame):
@@ -280,17 +323,12 @@ class _School(Decoration):
         if not self.isVisible():
             if now < self.next_at:
                 return
-            self.rightward = self.rng.choice((True,False))
-            self.depth = self.rng.uniform(.58,.75)
-            self.timeline.setDuration(min(14000,max(5400,round(self.host_area.width()*6.8))))
-            self.next_at = now+self.timeline.duration()/1000+self.rng.uniform(16,32)
-            self.setWindowOpacity(0)
-            self.timeline.start()
+            self._start_pass(now)
         self.follow(self._area(self.timeline.currentValue()),int(frame.winId()))
 
     def paintEvent(self,event):
         with QPainter(self) as p:
-            paint_school(p,self.timeline.currentValue(),self.rightward)
+            paint_school(p,self.timeline.currentValue(),self.rightward,self.fish)
 
 
 class OceanFrame(CachedScene):

@@ -20,6 +20,8 @@ DEFAULT_SKIN = 'ocean'
 DEFAULT_GLOBAL_THEME = 'ocean'
 OCEAN_INK = '#0B3E64'
 OCEAN_ACCENT = '#006747'
+# 浪尖、浅水、中层、珊瑚礁和海床，浮窗与全局背景共用。
+OCEAN_WATER = ('#77D9ED', '#D5F7FC', '#8EDDEA', '#53B3D3', '#287DA8')
 GLOBAL_THEMES = ('off', 'ocean', 'cosmos')
 # Retired names can still appear in an imported theme selection.
 LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}

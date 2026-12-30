@@ -56,7 +56,7 @@ class SceneAdaptationTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
     def test_stable_scenes_stop_desktop_reads_then_recheck_on_change(self):
-        for scene, color in [('cosmos','#000003'),('ocean','#C5F2FA')]:
+        for scene, color in [('cosmos','#000003'),('ocean','#D5F7FC')]:
             with self.subTest(scene=scene),tempfile.TemporaryDirectory() as folder:
                 w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
                 try:

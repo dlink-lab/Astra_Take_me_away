@@ -11,14 +11,14 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
-from skins import OCEAN_ACCENT, OCEAN_INK
+from skins import OCEAN_ACCENT, OCEAN_INK, OCEAN_WATER
 from transparent import background_color, hex_color, rgb
 
 
 # 手动导入与用户确认的本机切换共用同一套色值。
 PALETTES = {
     'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF', contrast=60),
-    'ocean': dict(variant='light', surface='#C5F2FA', ink=OCEAN_INK, accent=OCEAN_ACCENT, contrast=45),
+    'ocean': dict(variant='light', surface=OCEAN_WATER[1], ink=OCEAN_INK, accent=OCEAN_ACCENT, contrast=45),
 }
 
 # 星位间隔（秒）、流星与鱼群帧间隔（毫秒）。所有档位沿用同一份全尺寸绘制代码。
