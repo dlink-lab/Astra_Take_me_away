@@ -239,7 +239,7 @@ EN = {
     "正在等待 Codex 退出。": "Waiting for Codex to quit.",
     "请先打开 Codex 主窗口，再重试。": "Open the main Codex window and try again.",
     "请先保存工作并关闭其他 Codex 窗口。": "Save your work and close other Codex windows first.",
-    "未发送 Ctrl+Q。请松开按键，保持 Codex 在前台，再点一次。": "Ctrl+Q was not sent. Release the keys, keep Codex in front and try again.",
+    "未找到 Codex 的退出菜单。请保持 Codex 窗口可见，再点一次。": "Could not find Codex’s Quit menu. Keep its window visible and try again.",
     "无法请求 Codex 正常退出。请在 Codex 设置 → 外观中手动切换。": "Could not ask Codex to quit. Use Codex Settings → Appearance.",
     "无法重新打开 Codex，请从开始菜单启动。": "Could not reopen Codex. Launch it from the Start menu.",
     "配色已变更，请重新选择主题。": "Colors have changed. Select the theme again.",
