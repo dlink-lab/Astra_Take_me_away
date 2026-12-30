@@ -77,7 +77,9 @@ class Channel(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps([dict(tag_name='v'+NEW, prerelease=True, draft=False,
                 target_commitish='Beta', assets=[dict(name=name) for name in self.assets])]).encode())
             return
-        stable = self.path == '/releases/latest/download/'+MANIFEST
+        stable = self.path in ('/releases/latest/download/'+MANIFEST, '/releases/channel/stable.json')
+        if beta and self.path == '/releases/channel/beta.json':
+            self.path = f'/releases/download/v{NEW}/'+MANIFEST
         if stable or (beta and self.path == f'/releases/download/v{NEW}/'+MANIFEST):
             data = json.loads((DIST / (self.stable_version if stable and beta else NEW) / MANIFEST).read_text())
             if self.mode == 'bad_signature':

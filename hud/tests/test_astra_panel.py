@@ -1086,6 +1086,7 @@ class PanelTests(unittest.TestCase):
             self.assertFalse(dialog.isVisible())
             advance(20000+CHECK_SECONDS, 5)
             self.assertEqual(win.update_available, item)
+            self.assertIn('上次已验证的更新',dialog.status.text())
             advance(20000+CHECK_SECONDS+RETRY_SECONDS, 6)
             self.assertEqual(win.update_available['version'], NEXT_MINOR)
             self.assertFalse(dialog.isVisible())
@@ -1169,12 +1170,12 @@ class PanelTests(unittest.TestCase):
             self.assertFalse(read_preferences(w.preferences_path).get('beta_updates'))
             with patch('updates.check',return_value=dict(version=NEXT_MINOR+'-beta.1',channel='Beta')) as fetch:
                 old_check()
-                fetch.assert_called_once_with(beta=True)
+                fetch.assert_called_once_with(beta=True,cache_dir=w.meter.data)
             self.assertIsNone(w.update_available)
             self.assertTrue(dialog.checking)
             with patch('updates.check',return_value=None) as fetch:
                 thread.call_args.kwargs['target']()
-                fetch.assert_called_once_with(beta=False)
+                fetch.assert_called_once_with(beta=False,cache_dir=w.meter.data)
             self.assertFalse(dialog.working)
             self.assertEqual(dialog.status.text(),'Up to date')
             with patch('skins.write_json_atomic', side_effect=OSError('denied')):

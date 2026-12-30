@@ -117,7 +117,7 @@ def freeze(work, version, test, pub, *, rust_capture=False):
             channel, count = re.subn(rf'^{name} = .*$', f'{name} = {value!r}', channel, flags=re.M)
             if count != 1:
                 raise ValueError(f'Missing or duplicate release assignment: {name}')
-        channel += "\nBASE = 'http://127.0.0.1:49261/releases'\nRELEASES_API = BASE\n"
+        channel += "\nBASE = 'http://127.0.0.1:49261/releases'\nRELEASES_API = BASE\nCHANNEL_BASE = BASE + '/channel'\n"
     (src/'release.py').write_text(channel, encoding='utf-8')
     capture = build_capture(work)
     native = build_rust_capture(work) if rust_capture else None

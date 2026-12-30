@@ -55,7 +55,7 @@ class ReleaseTests(unittest.TestCase):
         ]).encode()
         signed = self.manifest(version, channel='Beta')
         with patch('updates.urlopen', side_effect=[BytesIO(self.manifest(release.VERSION)),
-                                                  BytesIO(listing), BytesIO(signed)]) as fetch:
+                                                  TimeoutError(), BytesIO(listing), BytesIO(signed)]) as fetch:
             item = updates.check(beta=True)
         self.assertEqual(item['version'], version)
         self.assertEqual(item['channel'], 'Beta')
@@ -90,17 +90,17 @@ class ReleaseTests(unittest.TestCase):
         rows = [row(newer, delta('1.0.0', newer)['file']), row(version, wanted['file'], other['file'])]
         with patch.object(release, 'VERSION', old):
             with patch('updates._read', side_effect=[json.dumps(rows), signed]) as read:
-                result = updates._beta(old)
+                result, _ = updates._beta(old)
                 self.assertEqual(read.call_count, 2)
                 self.assertEqual(result['delta'], wanted)
                 self.assertTrue(result['delta_only'])
                 self.assertEqual(download_label(result), '增量更新 4.30 MB')
             with patch('updates._read', return_value=json.dumps([row(version, other['file'])])):
-                self.assertIsNone(updates._beta(old))
+                self.assertIsNone(updates._beta(old)[0])
             wrong = self.manifest(newer, channel='Beta', delta_only=True, deltas=[delta('1.0.0', newer)])
             rows[0] = row(newer, delta(old,newer)['file'])
             with patch('updates._read', side_effect=[json.dumps(rows), wrong, signed]):
-                self.assertEqual(updates._beta(old)['delta'], wanted)
+                self.assertEqual(updates._beta(old)[0]['delta'], wanted)
             with patch('updates._read', side_effect=[json.dumps(rows[1:]), signed.replace(b'4300000', b'4300001')]):
                 with self.assertRaisesRegex(ValueError, '签名'):
                     updates._beta(old)
@@ -109,10 +109,13 @@ class ReleaseTests(unittest.TestCase):
         version = NEXT_PATCH+'-beta.3'
         row = dict(tag_name='v'+version, prerelease=True, draft=False, target_commitish='Beta',
                    assets=[dict(name=release.MANIFEST), dict(name=release.filename(version))])
-        for response in (BytesIO(json.dumps([row]).encode()), TimeoutError()):
-            with patch('updates.urlopen',side_effect=[BytesIO(self.manifest(NEXT_PATCH)),response]) as fetch:
+        for response in (BytesIO(self.manifest(version,channel='Beta')), TimeoutError()):
+            requests = [BytesIO(self.manifest(NEXT_PATCH)),response]
+            if isinstance(response,TimeoutError):
+                requests.append(BytesIO(json.dumps([row]).encode()))
+            with patch('updates.urlopen',side_effect=requests) as fetch:
                 self.assertEqual(updates.check(beta=True)['version'],NEXT_PATCH)
-                self.assertEqual(fetch.call_count,2)
+                self.assertEqual(fetch.call_count,len(requests))
         with patch.object(release,'VERSION', version):
             self.assertIsNone(updates.verify(self.manifest(version,channel='Beta'),beta_version=version))
             self.assertEqual(updates.verify(self.manifest(NEXT_PATCH))['version'],NEXT_PATCH)
@@ -220,6 +223,92 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(error=error), patch('updates.urlopen', side_effect=error), self.assertRaises(type(error)) as failure:
                 updates.check()
             self.assertIs(failure.exception, error)
+
+
+class StaticChannelTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.sign = SignedChannel(self).manifest
+        self.current = self.sign(release.VERSION)
+        self.version = NEXT_PATCH+'-beta.3'
+        self.beta = self.delta(self.version)
+
+    def delta(self, version, source=None):
+        source = source or release.VERSION
+        part = dict(file=release.delta_filename(source,version),size=42,sha256='a'*64)
+        part['from'] = source
+        return self.sign(version,channel='Beta',delta_only=True,deltas=[part])
+
+    def check(self):
+        return updates.check(beta=True,cache_dir=self.root)
+
+    def test_normal_path_no_api_and_stable_fallback(self):
+        with patch('updates._read',side_effect=[self.current,self.beta]) as fetch:
+            item = self.check()
+            self.assertEqual(item['delta']['from'],release.VERSION)
+            self.assertEqual(fetch.call_args_list[1].args[0],release.CHANNEL_BASE+'/beta.json')
+            self.assertEqual(fetch.call_count,2)
+        with patch('updates._read',side_effect=[TimeoutError(),self.sign(NEXT_PATCH)]) as fetch:
+            self.assertEqual(updates.check()['version'],NEXT_PATCH)
+            self.assertEqual(fetch.call_args.args[0],release.CHANNEL_BASE+'/stable.json')
+        with patch('updates._read',return_value=self.current) as fetch:
+            self.assertIsNone(updates.check(cache_dir=self.root))
+            self.assertEqual(fetch.call_count,1)
+
+    def test_limits_survive_restart_and_do_not_block_static_checks(self):
+        for code,headers in ((403,{'X-RateLimit-Remaining':'0','X-RateLimit-Reset':'5000'}),
+                             (429,{'Retry-After':'4000'})):
+            with self.subTest(code=code),tempfile.TemporaryDirectory() as folder:
+                self.root=Path(folder)
+                limit=HTTPError('api',code,'limited',headers,None)
+                with patch('updates.time.time',return_value=1000), \
+                        patch('updates._read',side_effect=[self.current,TimeoutError(),limit]):
+                    with self.assertRaisesRegex(ValueError,'限流'):
+                        self.check()
+                with patch('updates.time.time',return_value=4999), \
+                        patch('updates._read',side_effect=[self.current,TimeoutError()]) as fetch:
+                    with self.assertRaisesRegex(ValueError,'限流'):
+                        self.check()
+                    self.assertEqual(fetch.call_count,2)
+                with patch('updates.time.time',return_value=4999), \
+                        patch('updates._read',side_effect=[self.current,self.beta]):
+                    self.assertEqual(self.check()['version'],self.version)
+                with patch('updates.time.time',return_value=5001), \
+                        patch('updates._read',side_effect=[self.current,TimeoutError(),b'[]',self.beta]) as fetch:
+                    self.assertTrue(self.check()['_cached'])
+                    self.assertIn(release.RELEASES_API,fetch.call_args_list[2].args[0])
+                    self.assertIn('/download/v'+self.version+'/',fetch.call_args.args[0])
+
+    def test_offline_and_stale_sources_preserve_only_verified_newer_version(self):
+        with patch('updates._read',side_effect=[self.current,self.beta]):
+            self.check()
+        older=self.delta(NEXT_PATCH+'-beta.2')
+        for source in ([self.current,older,TimeoutError()], [TimeoutError()]*5):
+            with patch('updates._read',side_effect=source):
+                cached=self.check()
+                self.assertTrue(cached['_cached'])
+                self.assertEqual(cached['version'],self.version)
+        path=self.root/'update-channel'/'beta.json'
+        path.write_bytes(path.read_bytes().replace(b'a'*64,b'b'*64))
+        with patch('updates._read',side_effect=TimeoutError()):
+            with self.assertRaises(TimeoutError):
+                self.check()
+
+    def test_corrupt_static_data_cannot_offer_an_installer(self):
+        for raw in (self.beta.replace(b'a'*64,b'b'*64),self.sign(NEXT_PATCH),b'[]'):
+            with patch('updates._read',side_effect=[self.current,raw]),self.assertRaises(ValueError):
+                self.check()
+        self.assertFalse((self.root/'update-channel'/'beta.json').exists())
+
+    def test_missing_source_uses_compatible_api_release(self):
+        older=NEXT_PATCH+'-beta.2'
+        row=dict(tag_name='v'+older,prerelease=True,draft=False,target_commitish='Beta',
+                 assets=[dict(name=release.MANIFEST),dict(name=release.delta_filename(release.VERSION,older))])
+        with patch('updates._read',side_effect=[self.current,self.delta(self.version,'1.0.0'),
+                                              json.dumps([row]),self.delta(older)]):
+            self.assertEqual(self.check()['version'],older)
 
 
 class DownloadTests(unittest.TestCase):

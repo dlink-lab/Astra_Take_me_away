@@ -473,7 +473,8 @@ class Settings(QDialog):
 
         def work():
             try:
-                value = updates.download(item, progress) if item else updates.check(beta=beta)
+                value = updates.download(item, progress) if item else updates.check(
+                    beta=beta, cache_dir=self.hud.meter.data)
                 error = ''
             except (OSError, HTTPException, ValueError) as exc:
                 reason = str(exc) if isinstance(exc, (ValueError, HTTPError)) else '网络或文件不可用，请稍后重试'
@@ -504,8 +505,11 @@ class Settings(QDialog):
                 self.working = self.checking = False
                 self.check()
                 return
-            self.next_check = time.time() + (RETRY_SECONDS if error else CHECK_SECONDS)
+            cached = isinstance(value, dict) and value.get('_cached')
+            self.next_check = time.time() + (RETRY_SECONDS if error or cached else CHECK_SECONDS)
             self.checking = False
+            if error and self.hud.update_available:
+                error += '\n' + self.ui('上次已验证的更新') + ' v' + self.hud.update_available['version']
         if error:
             if self.full_fallback:
                 self.use_full()
@@ -520,6 +524,8 @@ class Settings(QDialog):
             if value:
                 label = '发现内测版 v' if value.get('channel') == release.BETA_BRANCH else '发现新版 v'
                 summary = f"{label}{value['version']} · 签名已验证"
+                if value.get('_cached'):
+                    summary = self.ui('未确认最新版本，保留上次已验证的更新') + ' v' + value['version']
             else:
                 if self.hud.beta_updates:
                     summary = '暂无更新的稳定版或内测版'
