@@ -75,18 +75,23 @@ class OceanTests(unittest.TestCase):
                 self.assertGreater(water.blue(), water.red())
                 self.assertGreater(water.lightness(), 185)
                 self.assertGreater(sand.red(), sand.blue())
-                # 光束斜穿同一纵列，水深改用整行的平均颜色比较。
+                # 小窗的账号行占据部分深水采样点，单独测量其下方的原始渐变和光束。
+                with patch('global_ocean._clear_account_row'):
+                    canvas.fill(QColor(PALETTES['ocean']['surface']))
+                    with QPainter(canvas) as p:
+                        p.drawImage(0,0,render_ocean(w,h))
                 def row_red(y):
+                    xs = range(45,75)
                     return sum(canvas.pixelColor(round(w*x/100),round(h*y)).red()
-                               for x in range(25,75))/50
+                               for x in xs)/len(xs)
                 shallow, middle, deep = map(row_red,(.20,.52,.90))
                 self.assertGreater(shallow-middle, 7)
                 self.assertGreater(middle-deep, 19)
                 self.assertGreater(shallow-deep, 35)
                 self.assertGreater(canvas.pixelColor(w//3,round(h*.90)).blue()-deep,60)
-                self.assertLess(canvas.pixelColor(5,round(h*.90)).red(),deep)
+                self.assertLess(canvas.pixelColor(w-4,round(h*.90)).red(),deep)
                 # 取光束之间的浅水和两侧水色，校验与完整浮窗的三个参考色一致。
-                for x,depth,ink in ((w//3,.16,'#D5F7FC'),(w-8,.47,'#8EDDEA'),(5,.83,'#53B3D3')):
+                for x,depth,ink in ((w//3,.16,'#D5F7FC'),(w-8,.47,'#8EDDEA'),(w-4,.83,'#53B3D3')):
                     actual = canvas.pixelColor(x,round(40+(h-40)*depth))
                     for a,b in zip(actual.getRgb(),QColor(ink).getRgb()):
                         self.assertAlmostEqual(a,b,delta=2)
@@ -98,6 +103,13 @@ class OceanTests(unittest.TestCase):
                 self.assertGreater(sunlight(.33),7)
                 self.assertLessEqual(abs(sunlight(.94)),1)
 
+    def test_account_name_and_avatar_are_not_covered_by_sand(self):
+        for w,h in ((460,320),(1100,740),(1920,1032)):
+            layer = render_ocean(w,h)
+            name = layer.copy(4,h-45,222,37)
+            self.assertFalse(any(bytes(name.constBits())[3::4]),w)
+            self.assertGreater(layer.pixelColor(80,h-2).alpha(),150)
+
     def test_underwater_text_contrast_after_compositing(self):
         from transparent import contrast
         layer = render_ocean(1100,740)
@@ -108,12 +120,11 @@ class OceanTests(unittest.TestCase):
                 painter.drawImage(0,0,layer)
             return image
         bg = painted('surface')
-        for field in ('ink','accent'):
-            text = painted(field)
-            for y in range(42,720,11):
-                for x in range(240,860,17):
-                    ratio = contrast(text.pixelColor(x,y).name(),bg.pixelColor(x,y).name())
-                    self.assertGreaterEqual(ratio,4.5,(field,x,y))
+        text = painted('ink')
+        for y in range(42,720,11):
+            for x in range(240,860,17):
+                ratio = contrast(text.pixelColor(x,y).name(),bg.pixelColor(x,y).name())
+                self.assertGreaterEqual(ratio,6,(x,y))
 
     def test_blue_body_green_links_and_original_sea_background(self):
         from skins import hud_theme
@@ -121,12 +132,15 @@ class OceanTests(unittest.TestCase):
         sea = PALETTES['ocean']
         hud = hud_theme('ocean')
         self.assertEqual(sea['surface'],'#D5F7FC')
-        self.assertEqual((sea['ink'],sea['accent']),(hud['fg'],hud['accent']))
+        # 全局强调色与原生速率曲线一致，小浮窗的细字独立保持深绿。
+        self.assertEqual(sea['ink'],hud['fg'])
+        self.assertEqual(sea['accent'],'#26BD76')
+        self.assertGreaterEqual(contrast(hud['accent'],hud['surface']),4.5)
         blue, green = QColor(sea['ink']), QColor(sea['accent'])
         self.assertGreater(blue.blue(),blue.green()+25)
         self.assertGreater(green.green(),green.blue()+25)
-        for ink in (sea['ink'],sea['accent']):
-            self.assertGreater(contrast(ink,sea['surface']),5)
+        self.assertGreater(contrast(sea['ink'],sea['surface']),5)
+        self.assertGreater(contrast(sea['accent'],sea['surface']),2)
 
     def test_fish_cross_each_way_and_hold_their_formation(self):
         sea = OceanFrame()

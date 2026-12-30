@@ -19,7 +19,6 @@ SKIN_GROUPS = (
 DEFAULT_SKIN = 'ocean'
 DEFAULT_GLOBAL_THEME = 'ocean'
 OCEAN_INK = '#0B3E64'
-OCEAN_ACCENT = '#006747'
 # 浪尖、浅水、中层、珊瑚礁和海床，浮窗与全局背景共用。
 OCEAN_WATER = ('#77D9ED', '#D5F7FC', '#8EDDEA', '#53B3D3', '#287DA8')
 GLOBAL_THEMES = ('off', 'ocean', 'cosmos')
@@ -207,7 +206,7 @@ HUD_THEMES = {
         gauge_style='ocean', chip_style='pebble', icon_style='ocean', numeric='rounded',
         bg='#e3f2f9', surface='#f2fafd', surface_alpha=255, tile='#d4ebf5', tile_alpha=235,
         border='#0d2a3f', border_alpha=45, fg=OCEAN_INK, muted='#285571', faint='#365771', dim='#b5d7e7',
-        accent=OCEAN_ACCENT, live='#08633f', ok='#08633f', warn='#754500', danger='#a02627',
+        accent='#006d32', live='#08633f', ok='#08633f', warn='#754500', danger='#a02627',
         green='#14825b', series2='#ce5023', series3='#7d4fc0', track='#cfe6f0',
         hover_bg='#0b6fa8', hover_alpha=18, tooltip_bg='#0d2a3f', pixel_digits=False,
         tide_ring='#10774f', tide_water='#b1e3f5', bubble='#57b7de', sand='#fae6bd',
