@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QWidget
 
 from global_ocean import OceanFrame, render_ocean
-from global_view import client_frame
+from global_view import PALETTES, client_frame
 from native_window import foreground_window, windows_dll
 
 
@@ -55,23 +55,37 @@ class OceanTests(unittest.TestCase):
             with self.subTest(width=w):
                 layer = render_ocean(w,h)
                 self.assertEqual(layer, render_ocean(w,h))
-                # 文字区的水光叠加后仍有限亮，输入区不能被沙床覆盖。
-                for y, height in ((.26,.43), (.78,.15)):
-                    crop = layer.copy(w//4, int(h*y), w//2, int(h*height))
-                    alpha = bytes(crop.constBits())[3::4]
-                    self.assertGreater(min(alpha), 0)
-                    self.assertLessEqual(max(alpha), 70)
+                # 标签、正文和输入区中央必须完全透出原生背景。
+                centre = layer.copy(w//4,40,w//2,h-60)
+                self.assertFalse(any(bytes(centre.constBits())[3::4]))
+                tabs = layer.copy(int(w*.09),44,int(w*.82),52)
+                self.assertFalse(any(bytes(tabs.constBits())[3::4]))
+                edge = layer.copy(0,70,int(w*.08),h//2)
+                self.assertTrue(any(bytes(edge.constBits())[3::4]))
                 canvas = QImage(w,h,QImage.Format_RGB32)
-                canvas.fill(QColor('#c5f2fa'))
+                canvas.fill(QColor(PALETTES['ocean']['surface']))
                 with QPainter(canvas) as p:
                     p.drawImage(0,0,layer)
-                sun = canvas.pixelColor(round(w*.714),min(76,max(52,round(h*.07)))-8)
+                sun = canvas.pixelColor(round(w*.622),21)
                 water = canvas.pixelColor(w//2,h//2)
                 sand = canvas.pixelColor(w//2,h-3)
                 self.assertGreater(sun.red(), sun.blue())
                 self.assertGreater(water.blue(), water.red())
                 self.assertGreater(water.lightness(), 185)
                 self.assertGreater(sand.red(), sand.blue())
+
+    def test_blue_body_green_links_and_original_sea_background(self):
+        from skins import hud_theme
+        from transparent import contrast
+        sea = PALETTES['ocean']
+        hud = hud_theme('ocean')
+        self.assertEqual(sea['surface'],'#C5F2FA')
+        self.assertEqual((sea['ink'],sea['accent']),(hud['fg'],hud['accent']))
+        blue, green = QColor(sea['ink']), QColor(sea['accent'])
+        self.assertGreater(blue.blue(),blue.green()+25)
+        self.assertGreater(green.green(),green.blue()+25)
+        for ink in (sea['ink'],sea['accent']):
+            self.assertGreater(contrast(ink,sea['surface']),5)
 
     @unittest.skipUnless(os.name=='nt', 'Windows preview menu')
     def test_global_themes_have_their_own_menu_and_relevant_controls(self):

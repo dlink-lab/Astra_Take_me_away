@@ -82,6 +82,17 @@ class PaletteTests(unittest.TestCase):
                 self.change('cosmos')
             self.assertFalse(self.backup.exists())
 
+    def test_ocean_replaces_legacy_blue_accent_and_restores_original(self):
+        self.change('ocean').commit()
+        old = self.config.read_bytes().replace(b'#C5F2FA',b'#D5F7FC').replace(
+            b'#0B3E64',b'#0D2A3F').replace(b'#006747',b'#065C8C')
+        self.config.write_bytes(old)
+        PaletteChange(self.root,self.root,'ocean',automatic=True).commit()
+        for color in (b'#C5F2FA',b'#0B3E64',b'#006747'):
+            self.assertIn(color,self.config.read_bytes())
+        self.change(None).commit()
+        self.assertEqual(self.config.read_bytes(),SOURCE)
+
     def test_new_sections_and_missing_mode_are_reversible(self):
         self.config.write_bytes(b'example = 1')
         self.change('cosmos').commit()

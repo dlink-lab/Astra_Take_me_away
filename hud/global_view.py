@@ -11,13 +11,14 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
+from skins import OCEAN_ACCENT, OCEAN_INK
 from transparent import background_color, hex_color, rgb
 
 
 # 手动导入与用户确认的本机切换共用同一套色值。
 PALETTES = {
     'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF', contrast=60),
-    'ocean': dict(variant='light', surface='#C5F2FA', ink='#0D2A3F', accent='#065C8C', contrast=45),
+    'ocean': dict(variant='light', surface='#C5F2FA', ink=OCEAN_INK, accent=OCEAN_ACCENT, contrast=45),
 }
 
 # 星位间隔（秒）、流星与鱼群帧间隔（毫秒）。所有档位沿用同一份全尺寸绘制代码。
@@ -80,8 +81,8 @@ def surface_matches(scene, color):
         return False
     r,g,b = (sample-target for sample,target in zip(rgb(color), rgb(PALETTES[scene]['surface'])))
     if scene == 'ocean':
-        # 浅海水光叠加后，推荐底色的红通道实测下降约 14–15，白底则会偏高。
-        return -20 <= r <= 10 and abs(g) <= 10 and abs(b) <= 10
+        # 正文不再覆盖水色，直接比对原生底色。
+        return max(abs(r),abs(g),abs(b)) <= 12
     return max(abs(r),abs(g),abs(b)) <= 8
 
 

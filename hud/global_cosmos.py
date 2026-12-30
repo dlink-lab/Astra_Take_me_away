@@ -79,13 +79,7 @@ def sample_sky(desktop, hwnd, bounds, layer, previous=None):
 
 def _balance_sky(p,w,h,balance):
     if not balance:
-        # 不再把浮窗的蓝色辉光放大到整个标题栏，星点和流星单独绘制。
-        tint_band = QLinearGradient(0,0,0,h)
-        tint_band.setColorAt(0,QColor(0,0,3,4))
-        tint_band.setColorAt(.10,QColor(0,0,3,4))
-        tint_band.setColorAt(.25,QColor(51,102,204,5))
-        tint_band.setColorAt(.55,QColor(0,0,3,4))
-        p.fillRect(QRectF(w*.22,0,w*.78,h),tint_band)
+        # 原生底色一致时只画星图，不再给阅读列叠色。
         return
     left,top,body,side,bar = balance
     # 选择在不透明度上限内能达到的最暗公共底色。尽量保留正文和按钮的原始亮度。

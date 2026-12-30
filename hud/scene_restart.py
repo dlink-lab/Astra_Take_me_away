@@ -138,7 +138,7 @@ class PaletteChange:
                 mode = colors.pop('variant')
                 colors.update(accentSource='custom', opaqueWindows=True)
                 if name == 'ocean':
-                    colors['surface'] = '#D5F7FC'
+                    colors.update(surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C')
                 self.last[table] = colors
                 if desktop.get(MODE) == mode:
                     self.last[MODE] = mode

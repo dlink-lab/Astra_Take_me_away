@@ -18,6 +18,8 @@ SKIN_GROUPS = (
 
 DEFAULT_SKIN = 'ocean'
 DEFAULT_GLOBAL_THEME = 'ocean'
+OCEAN_INK = '#0B3E64'
+OCEAN_ACCENT = '#006747'
 GLOBAL_THEMES = ('off', 'ocean', 'cosmos')
 # Retired names can still appear in an imported theme selection.
 LEGACY_SKINS = {'system':'obsidian', 'sumi':'obsidian', 'celadon':'frosted'}
@@ -202,8 +204,8 @@ HUD_THEMES = {
         shell='ocean', tile_style='bubble_glass', digit_style='sealife', chart_style='wave',
         gauge_style='ocean', chip_style='pebble', icon_style='ocean', numeric='rounded',
         bg='#e3f2f9', surface='#f2fafd', surface_alpha=255, tile='#d4ebf5', tile_alpha=235,
-        border='#0d2a3f', border_alpha=45, fg='#0d2a3f', muted='#294e66', faint='#365771', dim='#b5d7e7',
-        accent='#065c8c', live='#08633f', ok='#08633f', warn='#754500', danger='#a02627',
+        border='#0d2a3f', border_alpha=45, fg=OCEAN_INK, muted='#285571', faint='#365771', dim='#b5d7e7',
+        accent=OCEAN_ACCENT, live='#08633f', ok='#08633f', warn='#754500', danger='#a02627',
         green='#14825b', series2='#ce5023', series3='#7d4fc0', track='#cfe6f0',
         hover_bg='#0b6fa8', hover_alpha=18, tooltip_bg='#0d2a3f', pixel_digits=False,
         tide_ring='#10774f', tide_water='#b1e3f5', bubble='#57b7de', sand='#fae6bd',

@@ -25,7 +25,7 @@ def _surface(p, w, horizon, night):
         for dx,dy,size in ((-1.5,0,.68),(-.6,-.32,1.),(.5,0,.81),(1.42,.12,.55)):
             ocean.disk(p, x+dx*r, y+dy*r, r*size, tint('white', 135))
 
-    x, y = w*.714, horizon-8
+    x, y = w*.622, horizon-5
     radius = min(30.,horizon*.39)
     halo = QRadialGradient(P(x,y), radius*3.6)
     halo.setColorAt(0, tint('#9cdeff' if night else '#fffba8', 204))
@@ -42,70 +42,59 @@ def _surface(p, w, horizon, night):
             ocean.curve(p, a,b, a+side*size*.32,b-3, a+side*size*.60,b-3, a+side*size,b-2)
 
 
-def _water(p, w, h, y, night):
-    # 顶部双层波峰。沿海面向下拉出长短不一、逐渐消散的透光带。
-    back = ocean.wave(w, 3.5, 114).translated(0, y-4)
-    ocean.below(p, w, h, back, tint('#07699e' if night else '#70d6ea', 68 if night else 18))
-    p.strokePath(back, ocean.stroke(tint('white', 210), 2.2))
-    crest = ocean.wave(w, 4.4, 166).translated(0, y)
-    sea = QLinearGradient(0, y, 0, h)
-    # 深色背景用青蓝浪缘和透光带，水下不叠大面积的浅白色。
-    stops = ((0,'#28e3db',218),(.045,'#1388c3',170),(.28,'#06487d',95),
-             (.80,'#072c55',100),(1,'#07979d',160)) if night else (
-             (0,'#26b6db',218),(.028,'#67e1eb',148),(.13,'#edffff',116),
-             (.36,'#bff4fc',44),(.62,'#24acdc',120),(.80,'#036aa0',200),
-             (.94,'#087dad',213),(1,'#87daed',74))
-    for k, ink, opacity in stops:
-        sea.setColorAt(k, tint(ink,opacity))
-    ocean.below(p,w,h,crest,sea)
-    p.strokePath(crest, ocean.stroke('#ffffff', 3.2))
-    p.strokePath(crest.translated(0,1.9), ocean.stroke('#369fc3', 1.2))
+def _wave_strip(p, w, night):
+    # 窗口顶部只占 40 个逻辑像素，避开第二行标签。两侧菜单和窗口按钮下渐隐。
+    height = 40
+    horizon = 26
     p.save()
-    p.setClipRect(QRectF(0,y+5,w,h-y-5),Qt.IntersectClip)
-    rng = Random(702)
-    for i in range(14):
-        x = (i+rng.random())*w/12
-        width = rng.uniform(.012,.061)*w
-        length = (h-y)*rng.uniform(.38,.92)
-        dx = length*(x/w-.714)*.62
-        beam = QPainterPath()
-        beam.addPolygon(ocean.poly((x,y),(x+width,y),(x+width*1.6+dx,y+length),
-                                   (x+dx-width*.5,y+length)))
-        light = QLinearGradient(0,y,0,y+length)
-        # 主要水色由原生底色承载，光束不再用亮白覆盖文字。
-        light.setColorAt(0,tint('#51b1e5' if night else '#e1ffff',
-                                rng.uniform(70,172) if night else rng.uniform(42,110)))
-        light.setColorAt(1,tint('white',0))
-        p.fillPath(beam, light)
-    for j in range(3):
-        ripple = ocean.wave(w+52,3,74+j*19).translated(-j*21,y+7+6*j)
-        p.strokePath(ripple, ocean.stroke(tint('#ffffff', 165-35*j), 1.2))
-    # 细小的折光碎片集中在日光下，正文中的气泡疏而淡。
-    for _ in range(int(w/11)):
-        x = rng.uniform(0,w)
-        dy = rng.random()**2 * min(112,h*.17)
-        p.setPen(ocean.stroke(tint('white',rng.uniform(60,160)), rng.uniform(.7,2.1)))
-        ocean.line(p,x,y+dy,x+rng.uniform(2,19),y+dy)
-    # 两簇透过涟漪的弧形折光，错开接缝以免水下出现整齐的网格。
-    p.setBrush(Qt.NoBrush)
-    for offset in (.19, .78):
-        for row in range(4):
-            x = w*offset - 147 + rng.uniform(-30,30)
-            base = y + 19 + row*16
-            for _ in range(7):
-                length = rng.uniform(22,62)
-                dy = rng.uniform(-9,10)
-                p.setPen(ocean.stroke(tint('white',115-row*19),rng.uniform(.9,2.2)))
-                ocean.curve(p,x,base,x+length*.26,base+dy-6,x+length*.7,base-6,x+length,base+dy)
-                x,base = x+length,base+dy
-    groups = max(7,round(w/76))
-    for i in range(groups):
-        x = (i+rng.uniform(.12,.88))*w/groups
-        base = rng.uniform(y+52,h-38)
-        size = rng.uniform(3,7) if .2*w < x < .8*w else rng.uniform(4,10)
-        for j in range(rng.randint(2,4)):
-            ocean.bubble(p,x+sin(j*2)*size,base-j*size*2.4,size/(j+1))
+    band = QRectF(0,0,w,height)
+    p.setClipRect(band)
+    _surface(p, w, horizon, night)
+    crest = ocean.wave(w, 2.8, 152).translated(0,horizon)
+    sea = QLinearGradient(0,horizon-3,0,height)
+    sea.setColorAt(0,tint('#28e3db' if night else '#159fc4',205))
+    sea.setColorAt(.5,tint('#1388c3' if night else '#3bd1d5',100))
+    sea.setColorAt(1,Qt.transparent)
+    ocean.below(p,w,height,crest,sea)
+    p.strokePath(crest, ocean.stroke(tint('white',202),1.45))
+    ripple = ocean.wave(w,1.8,98).translated(0,horizon+4)
+    p.strokePath(ripple, ocean.stroke(tint('white',126),1.0))
+    fade = QLinearGradient(0,0,w,0)
+    for pos,alpha in ((0,8),(.23,14),(.36,50),(.56,98),(.622,158),
+                      (.69,81),(.79,19),(.90,12),(1,6)):
+        fade.setColorAt(pos,QColor(0,0,0,alpha))
+    p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+    p.fillRect(band,fade)
     p.restore()
+
+
+def _edge_water(p, w, h, night):
+    # 水光与气泡只占两侧窄边。中间直接露出原生底色，缩放时也不会盖住正文。
+    edge = min(74.,w*.07)
+    rng = Random(702)
+    for side in (1,-1):
+        p.save()
+        p.translate(0 if side==1 else w,0)
+        p.scale(side,1)
+        p.setClipRect(QRectF(0,40,edge,h-40))
+        for i in range(3):
+            x = edge*(.1+i*.24)
+            length = min(h*.45,360)*rng.uniform(.55,1.)
+            beam = QPainterPath()
+            beam.addPolygon(ocean.poly((x,40),(x+edge*.18,40),(x*.74,40+length),(x*.25,40+length)))
+            light = QLinearGradient(0,40,0,40+length)
+            light.setColorAt(0,tint('#51b1e5' if night else 'white',20))
+            light.setColorAt(1,Qt.transparent)
+            p.fillPath(beam,light)
+        groups = max(3,round(h/148))
+        p.setOpacity(.24)
+        for i in range(groups):
+            x = rng.uniform(.20,.80)*edge
+            base = 103+(i+rng.random()*.65)*(h-165)/groups
+            size = rng.uniform(4,8)
+            for j in range(rng.randint(2,4)):
+                ocean.bubble(p,x+sin(j*2)*size,base-j*size*2.4,size/(j+1))
+        p.restore()
 
 
 def _seafloor(p, w, h, theme, night):
@@ -165,33 +154,12 @@ def render_ocean(w,h,night=False):
     image.fill(Qt.transparent)
     with QPainter(image) as p:
         p.setRenderHint(QPainter.Antialiasing)
-        surface = min(76,max(52,h*.07))
-        _surface(p,w,surface,night)
-        _water(p,w,h,surface,night)
-        # 一次限亮同时约束重叠的水纹、气泡和光束，避免原生文本被洗白。
-        mask = QLinearGradient(0,0,0,h)
-        level = surface/h
-        for stop, alpha in ((0,91),(level*.46,78),(level,165),(level+.07,69),
-                            (.54,68),(.82,52),(.95,58),(1,55)):
-            mask.setColorAt(stop,QColor(0,0,0,alpha))
-        p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        p.fillRect(image.rect(),mask)
+        _wave_strip(p,w,night)
+        _edge_water(p,w,h,night)
         # 独立合成礁石，保留珊瑚的暖色，不加深输入框下方的水色。
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.setOpacity(.68)
         _seafloor(p,w,h,hud_theme('ocean'),night)
-        p.setOpacity(1.)
-        p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-        # 左侧工具和设置附近的光效平滑渐隐，避免形成矩形色块。
-        for y in (surface, h-29):
-            p.save()
-            p.translate(105,y)
-            p.scale(min(330,w*.4),64)
-            soften = QRadialGradient(P(),1)
-            soften.setColorAt(0, QColor(0,0,0,75))
-            soften.setColorAt(1, Qt.black)
-            p.fillRect(QRectF(-1,-1,2,2),soften)
-            p.restore()
     return image
 
 
@@ -255,7 +223,7 @@ class _School(Decoration):
     def _area(self, phase):
         # 让鱼群沿缓弧入场，在阅读区边缘淡出。
         w, h = self.host_area.width(), self.host_area.height()
-        x = 6+phase*(w-140)*.51
+        x = 4+phase*max(12,min(190,w*.20-132))
         if not self.rightward:
             x = w-128-x
         y = h*self.depth + min(30,h*.05)*sin(phase*2*pi)
@@ -263,7 +231,7 @@ class _School(Decoration):
 
     def _advance(self, phase):
         self.move(self._area(phase).topLeft())
-        self.setWindowOpacity(min(1.,phase*7,(1-phase)*4)*(.55-.36*phase))
+        self.setWindowOpacity(min(1.,phase*7,(1-phase)*4)*(.38-.29*phase))
         self.update()
 
     def sync(self, frame):
@@ -273,7 +241,7 @@ class _School(Decoration):
             if now < self.next_at:
                 return
             self.rightward = self.rng.choice((True,False))
-            self.depth = self.rng.uniform(.32,.68)
+            self.depth = self.rng.uniform(.58,.75)
             self.timeline.setDuration(min(14000,max(5400,round(self.host_area.width()*6.8))))
             self.next_at = now+self.timeline.duration()/1000+self.rng.uniform(16,32)
             self.setWindowOpacity(0)

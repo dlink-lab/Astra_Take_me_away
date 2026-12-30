@@ -26,7 +26,7 @@ class SkyTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
-    def test_global_black_matches_the_cosmos_panel_on_dark_surface(self):
+    def test_global_black_preserves_native_color_and_matches_panel_base(self):
         from skin_cosmos import shell
         from skins import hud_theme
 
@@ -39,7 +39,7 @@ class SkyTests(unittest.TestCase):
         with QPainter(window) as p:
             paint_sky(p, 1920, 1032, timestamp=WINTER)
 
-        # 分区比较背景，避免星点和底部月面干扰，也能发现局部蓝紫色偏。
+        # 全窗各区都使用原生底色，面板顶部的局部辉光不再扩展到正文。
         def tone(image, y):
             w, h = image.width(), image.height()
             crop = image.copy(w//4, int(y*h), w//2, h//6)
@@ -47,8 +47,8 @@ class SkyTests(unittest.TestCase):
             return [median(pixels[c::4]) for c in range(3)]
 
         for y in (.20, .40, .60):
-            for actual, reference in zip(tone(window, y), tone(panel, y)):
-                self.assertLessEqual(abs(actual-reference), 2)
+            self.assertEqual(tone(window, y), [3,0,0])  # BGRA
+        self.assertEqual(tone(window,.60),tone(panel,.60))
 
     def test_only_sparse_stars_stand_out_above_the_reading_column(self):
         image = QImage(1920, 1032, QImage.Format_RGB32)
@@ -69,7 +69,7 @@ class SkyTests(unittest.TestCase):
             image.fill(Qt.transparent)
             with QPainter(image) as p:
                 paint_sky(p,width,height,timestamp=WINTER)
-            # 侧栏星点之间应完全透出原生背景，正文和输入区保留微光。
+            # 星空各区只保留星点、连线和局部辉光。
             for name, x, y, w, h in (('sidebar', .05, .34, .11, .22),
                                       ('text', .30, .20, .40, .48),
                                       ('input', .32, .78, .42, .12)):
@@ -77,16 +77,13 @@ class SkyTests(unittest.TestCase):
                     crop = image.copy(int(width*x), int(height*y), int(width*w), int(height*h))
                     alpha = bytes(crop.constBits())[3::4]
                     floor = min(alpha)
-                    if name == 'sidebar':
-                        self.assertGreater(alpha.count(0), len(alpha)*.90)
-                    else:
-                        self.assertGreater(floor, 0)
+                    self.assertGreater(alpha.count(0), len(alpha)*.90)
                     self.assertLessEqual(max(alpha), 85 if name == 'sidebar' else 64)
                     self.assertGreater(sum(a > floor+9 for a in alpha), len(alpha)//1500)
             # 底部仍有星空，不能出现连续的月面或亮边。
             bottom = image.copy(width//4, height-8, width//2, 8)
             alpha = bytes(bottom.constBits())[3::4]
-            self.assertGreater(min(alpha), 0)
+            self.assertEqual(min(alpha), 0)
             self.assertLess(max(alpha), 50)
 
     def test_catalog_and_sidereal_rotation(self):
