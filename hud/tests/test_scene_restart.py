@@ -1,6 +1,5 @@
 """The real Codex process and user settings are never touched in these tests."""
 from concurrent.futures import Future
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -8,7 +7,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import Qt, QEvent
@@ -16,7 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from hud_qt import QtHUDWindow
-from scene_restart import APP_ID, BACKUP, CodexProcess, PaletteChange, UnsafeFocus
+from scene_restart import BACKUP, PaletteChange
 
 
 SOURCE = (b'\xef\xbb\xbf[desktop]\r\nappearanceTheme = "system" # original\r\n'
@@ -85,10 +84,10 @@ class PaletteTests(unittest.TestCase):
     def test_ocean_replaces_legacy_blue_accent_and_restores_original(self):
         self.change('ocean').commit()
         old = self.config.read_bytes().replace(
-            b'#0B3E64',b'#0D2A3F').replace(b'#006747',b'#065C8C')
+            b'#0B3E64',b'#0D2A3F').replace(b'#26BD76',b'#065C8C')
         self.config.write_bytes(old)
         PaletteChange(self.root,self.root,'ocean',automatic=True).commit()
-        for color in (b'#D5F7FC',b'#0B3E64',b'#006747'):
+        for color in (b'#D5F7FC',b'#0B3E64',b'#26BD76'):
             self.assertIn(color,self.config.read_bytes())
         self.change(None).commit()
         self.assertEqual(self.config.read_bytes(),SOURCE)
@@ -127,102 +126,6 @@ class PaletteTests(unittest.TestCase):
             self.assertFalse(self.backup.exists())
 
 
-@unittest.skipUnless(os.name=='nt','Windows quit request')
-class QuitCommandTests(unittest.TestCase):
-    def setUp(self):
-        # Never send input or window messages to the live desktop.
-        self.process = CodexProcess.__new__(CodexProcess)
-        self.process.hwnd = ctypes.c_void_p(123)
-        self.process.pid = 456
-        self.process.handle = 789
-        self.process.kernel = Mock()
-        self.process.kernel.WaitForSingleObject.return_value = 258
-        user = self.user = self.process.user = Mock()
-        def owner(hwnd, pid):
-            pid._obj.value = 456
-            return 42
-        def focus(thread, info):
-            info._obj.hwndActive = 123
-            info._obj.hwndFocus = 124
-            return True
-        user.GetWindowThreadProcessId.side_effect = owner
-        user.GetGUIThreadInfo.side_effect = focus
-        user.GetAncestor.return_value = 123
-        user.GetForegroundWindow.return_value = 123
-        user.IsIconic.return_value = False
-        user.GetAsyncKeyState.return_value = 0
-        user.SendInput.return_value = 4
-        api = self.enterContext(patch('scene_restart.windows_dll')).return_value
-        api.SHParseDisplayName.return_value = 0
-
-    def test_quit_is_one_ctrl_q_chord_never_window_close(self):
-        self.process.request_exit()
-        self.user.PostMessageW.assert_not_called()
-        self.user.SendInput.assert_called_once()
-        count, events, size = self.user.SendInput.call_args.args
-        self.assertEqual((count,size),(4,40 if ctypes.sizeof(ctypes.c_void_p)==8 else 28))
-        self.assertEqual([(e.type,e.ki.wVk,e.ki.dwFlags) for e in events],
-                         [(1,17,0),(1,81,0),(1,81,2),(1,17,2)])
-
-    def test_only_the_clicked_dialog_can_return_focus_to_codex(self):
-        self.user.GetForegroundWindow.side_effect = [999, 123]
-        self.process.request_exit(999)
-        self.user.SetForegroundWindow.assert_called_once_with(self.process.hwnd)
-        self.user.SendMessageTimeoutW.assert_called_once_with(self.process.hwnd,0,0,0,2,150,None)
-        self.user.SendInput.assert_called_once()
-
-    def test_slow_activation_or_missing_keyboard_focus_cancels_quit(self):
-        self.user.GetForegroundWindow.return_value = 999
-        self.user.SendMessageTimeoutW.return_value = 0
-        with self.assertRaises(UnsafeFocus):
-            self.process.request_exit(999)
-        self.user.GetForegroundWindow.return_value = 123
-        self.user.GetGUIThreadInfo.side_effect = None
-        self.user.GetGUIThreadInfo.return_value = False
-        with self.assertRaises(UnsafeFocus):
-            self.process.request_exit()
-        self.user.SendInput.assert_not_called()
-
-    def test_focus_stolen_before_or_after_activation_cancels_quit(self):
-        for sequence in ([555], [999,555], [123,555]):
-            self.user.GetForegroundWindow.side_effect = sequence
-            with self.assertRaises(UnsafeFocus):
-                self.process.request_exit(999)
-            self.user.SendInput.assert_not_called()
-        self.user.SetForegroundWindow.assert_called_once()
-
-    def test_foreign_child_or_disabled_host_never_receives_keys(self):
-        self.user.GetAncestor.return_value = 333
-        with self.assertRaises(UnsafeFocus):
-            self.process.request_exit()
-        self.user.GetAncestor.return_value = 123
-        self.user.IsWindowEnabled.return_value = False
-        with self.assertRaises(UnsafeFocus):
-            self.process.request_exit()
-        self.user.SendInput.assert_not_called()
-
-    def test_pressed_keys_or_refused_activation_abort_without_input(self):
-        self.user.GetForegroundWindow.return_value = 999
-        for held in (16,17,18,81,91,92,1,2):
-            self.user.GetAsyncKeyState.side_effect = lambda key: 0x8000 if held == key else 0
-            with self.assertRaises(UnsafeFocus):
-                self.process.request_exit(999)
-        self.user.SetForegroundWindow.assert_not_called()
-        self.user.GetAsyncKeyState.side_effect = None
-        self.user.SetForegroundWindow.return_value = False
-        with self.assertRaises(UnsafeFocus):
-            self.process.request_exit(999)
-        self.user.SendInput.assert_not_called()
-
-    def test_partial_input_only_releases_keys_never_retries_quit(self):
-        self.user.SendInput.side_effect = [2,2]
-        with self.assertRaises(OSError):
-            self.process.request_exit()
-        self.assertEqual(self.user.SendInput.call_count,2)
-        releases = self.user.SendInput.call_args.args[1]
-        self.assertEqual([(e.ki.wVk,e.ki.dwFlags) for e in releases],[(81,2),(17,2)])
-
-
 @unittest.skipUnless(os.name=='nt','Windows global themes')
 class RestartTests(unittest.TestCase):
     def setUp(self):
@@ -237,9 +140,7 @@ class RestartTests(unittest.TestCase):
         self.backup = w.meter.data/BACKUP
         w.resident = True
         w.host = dict(hwnd=1,pid=1)
-        self.proc = self.enterContext(patch('scene_restart.CodexProcess')).return_value
         self.launch = self.enterContext(patch('scene_restart.os.startfile'))
-        self.hint = self.enterContext(patch.object(w,'_theme_message'))
         self.job = w.scene_restart
 
     def tearDown(self):
@@ -262,31 +163,36 @@ class RestartTests(unittest.TestCase):
         button = next(b for b in dialog.findChildren(QPushButton) if b.text()==self.w.ui(label))
         QTest.mouseClick(button, Qt.LeftButton)
 
-    def test_selection_applies_now_later_does_not_restart_off_restores(self):
-        self.sample('#000003')
-        self.assertIsNone(self.w.palette_dialog)
-        self.w.set_global_view('cosmos', interactive=True)
-        self.assertIn(b'#000003', self.config.read_bytes())
-        self.assertTrue(self.backup.exists())
-        self.assertEqual({b.text() for b in self.w.palette_dialog.findChildren(QPushButton)},
-                         {self.w.ui('稍后'),self.w.ui('重启 Codex')})
-        self.sample('#d5f7fc')
-        self.click('稍后')
-        self.sample('#d5f7fc')
-        self.assertFalse(self.w.palette_dialog.isVisible())
-        self.w.set_global_view('ocean',interactive=True)
-        self.assertIn(b'#D5F7FC',self.config.read_bytes())
-        self.click('稍后')
+    def status_menu(self):
+        menu = self.w._build_context_menu()
+        themes = next(a.menu() for a in menu.actions() if a.text()==self.w.ui('外观主题'))
+        scenes = next(a.menu() for a in themes.actions() if a.text()==self.w.ui('Codex 全局主题'))
+        labels = [a.text() for a in scenes.actions() if not a.isEnabled()]
+        menu.deleteLater()
+        return labels
+
+    def test_switch_and_restore_show_restart_only_in_menu(self):
+        for scene,previous,target in [('cosmos','#D5F7FC','#000003'),('ocean','#000003','#D5F7FC')]:
+            self.w.set_global_view(scene,interactive=True)
+            self.assertIn(target.encode(),self.config.read_bytes())
+            self.sample(previous)
+            self.assertIn(self.w.ui('重启 Codex 后生效'),self.status_menu())
+            self.assertIsNone(self.w.palette_dialog)
+            self.sample(target)
+            self.assertIn(self.w.ui('已匹配'),self.status_menu())
         self.w.set_global_view('off',interactive=True)
-        self.click('稍后')
-        self.proc.request_exit.assert_not_called()
+        self.assertIsNone(self.w.palette_dialog)
+        self.assertIn(self.w.ui('重启 Codex 后生效'),self.status_menu())
+        self.w.host = dict(hwnd=2,pid=2)
+        self.assertNotIn(self.w.ui('重启 Codex 后生效'),self.status_menu())
         self.assertFalse(self.backup.exists())
         self.assertEqual(self.config.read_bytes(),SOURCE)
+        self.launch.assert_not_called()
 
     def test_close_preserves_manual_edits_and_original_mode_for_both_palettes(self):
         for scene in ('cosmos','ocean','cosmos'):
             self.w.set_global_view(scene,interactive=True)
-            self.click('稍后')
+            self.assertIsNone(self.w.palette_dialog)
         self.config.write_bytes(self.config.read_bytes().replace(
             b'contrast = 45',b'contrast = 56').replace(b'private',b'edited'))
         self.w.close(manual=True)
@@ -302,7 +208,7 @@ class RestartTests(unittest.TestCase):
         self.w.resume_scene_palette()
         self.assertFalse(self.backup.exists())
         self.w.set_global_view('ocean',interactive=True)
-        self.click('稍后')
+        self.assertIsNone(self.w.palette_dialog)
         self.w.release_scene_palette()
         self.assertEqual(self.config.read_bytes(),SOURCE)
         self.w.resume_scene_palette()
@@ -320,21 +226,6 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(before,self.config.read_bytes())
         self.w.close()
         self.assertEqual(SOURCE,self.config.read_bytes())
-        self.assertFalse(self.backup.exists())
-
-    def test_restore_after_shutdown_flush_does_not_touch_other_fields(self):
-        self.w.set_global_view('cosmos', interactive=True)
-        self.click('重启 Codex')
-        self.config.write_bytes(SOURCE.replace(b'private',b'edited'))
-        self.proc.exited.return_value = True
-        self.job.poll()
-        applied = self.config.read_bytes()
-        self.assertIn(b'#000003',applied)
-        self.w.set_global_view('off',interactive=True)
-        self.click('重启 Codex')
-        self.config.write_bytes(applied)
-        self.job.poll()
-        self.assertEqual(SOURCE.replace(b'private',b'edited'),self.config.read_bytes())
         self.assertFalse(self.backup.exists())
 
     def test_test_build_and_busy_desktop_never_write_or_draw_a_second_layer(self):
@@ -367,7 +258,7 @@ class RestartTests(unittest.TestCase):
             self.assertTrue(self.job.managed)
             self.w.visible = self.w.app_active = True
             self.sample(previous)
-            self.click('稍后')
+            self.assertIsNone(self.w.palette_dialog)
             with patch('hud_qt.client_frame',return_value=bounds), \
                     patch.object(layer,'sync',autospec=True) as old, \
                     patch.object(self.w.global_view,'sync') as new:
@@ -396,108 +287,39 @@ class RestartTests(unittest.TestCase):
         self.assertFalse(self.backup.exists())
         self.assertEqual(self.config.read_bytes(),b'[bad')
 
-    def test_visible_scenes_distinguish_wrong_tint_from_matching_surface(self):
-        for scene,wrong,correct,painted,opposite in (
-                ('cosmos','#0C0C0C','#000003','#010105','#FFFFFF'),
-                ('ocean','#FFFFFF','#D5F7FC','#CCF3FA','#000003')):
-            self.w.set_global_view(scene,interactive=True)
-            self.sample(wrong)
-            self.assertTrue(self.w._scene_ready())
-            self.assertFalse(self.w._scene_matched())
-            self.assertTrue(self.w.palette_dialog.simple)
-            self.click('稍后')
-            self.w._show_scene_palette()
-            dialog = self.w.palette_dialog
-            self.assertTrue(dialog.isVisible())
-            self.assertIn(self.w.ui('已显示，配色有差异'),dialog.background.text())
-            for color in (correct,painted):
-                self.sample(color)
-                self.assertTrue(self.w._scene_matched())
-                self.assertIn(self.w.ui('已匹配'),dialog.background.text())
-            self.sample(opposite)
-            self.assertFalse(self.w._scene_ready())
-            self.assertIn(self.w.ui('等待深色背景' if scene=='cosmos' else '等待浅色背景'),dialog.background.text())
-            self.click('稍后')
-        self.proc.request_exit.assert_not_called()
-        self.assertTrue(self.backup.exists())
-
-    def test_apply_before_restart_and_restart_after_restore_without_reapplying(self):
+    def test_manual_details_only_apply_colors_and_never_restart(self):
         self.w.set_global_view('cosmos',interactive=True)
-        self.sample('#181818')
-        self.click('重启 Codex')
-        self.assertIsNotNone(self.job.start('ocean'))
-        self.proc.request_exit.assert_called_once()
-        self.proc.exited.return_value = False
-        self.job.poll()
-        self.launch.assert_not_called()
-        self.assertIn(b'#000003',self.config.read_bytes())
-        self.proc.exited.return_value = True
-        self.job.poll()
-        self.job.poll()
-        self.launch.assert_called_once_with('shell:AppsFolder\\'+APP_ID)
-        self.assertIn(b'#000003',self.config.read_bytes())
-        self.w.set_global_view('off', interactive=True)
-        self.assertEqual(self.config.read_bytes(),SOURCE)
-        self.click('重启 Codex')
-        self.job.poll()
-        self.assertEqual(self.launch.call_count,2)
-        self.assertEqual(self.config.read_bytes(),SOURCE)
-        self.assertFalse(self.backup.exists())
-        self.assertEqual(self.w.global_theme,'off')
-
-    def test_timeout_never_writes_or_launches(self):
-        self.assertIsNone(self.job.start('ocean'))
-        self.proc.exited.return_value = False
-        self.job.deadline = 0
-        self.job.poll()
-        self.proc.close.assert_called_once()
-        self.assertFalse(self.job.timer.isActive())
-        self.assertEqual(self.config.read_bytes(),SOURCE)
-        self.assertFalse(self.backup.exists())
+        self.sample('#FFFFFF')
+        self.assertIsNone(self.w.palette_dialog)
+        self.w._show_scene_palette()
+        self.assertTrue(self.w.palette_dialog.isVisible())
+        self.click('应用配色')
+        self.assertIsNone(self.w.palette_dialog)
         self.launch.assert_not_called()
 
-    def restart_for_verification(self, scene):
-        self.w.set_global_view(scene)
-        self.assertIsNone(self.job.start(scene))
-        self.proc.exited.return_value = True
-        self.job.poll()
-        self.assertTrue(self.job.checking)
+    def restart_for_verification(self,scene):
+        self.w.set_global_view(scene,interactive=True)
         self.w.host = dict(pid=2,hwnd=2)
         self.w.visible = self.w.app_active = True
-        self.job.poll()
-        self.job.connected_at -= 12
+        self.job.follow(2)
+        self.assertTrue(self.job.checking)
+        self.job.check_started -= 12
 
-    def test_restart_requires_fresh_process_and_stable_samples(self):
-        for scene,color in [('cosmos','#010105'),('ocean','#d3f6fa')]:
-            self.w.host = dict(pid=1,hwnd=1)
-            self.restart_for_verification(scene)
-            self.sample('#181819')
-            self.sample(color)
-            self.assertTrue(self.job.checking)
-            self.sample(color)
-            self.assertFalse(self.job.checking)
-            self.assertFalse(self.job.problem)
-            self.assertFalse(self.job.timer.isActive())
-            self.assertIn('验证通过',self.hint.call_args.args[0])
-        self.assertEqual(self.launch.call_count,2)
-
-    def test_report_actual_gray_or_white_then_retry_only_on_explicit_click(self):
-        for scene,color,target in [('cosmos','#181819','#000003'),('ocean','#ECF9FC','#D5F7FC')]:
-            self.w.host = dict(pid=1,hwnd=1)
-            self.restart_for_verification(scene)
-            self.proc.request_exit.reset_mock()
-            for _ in range(3):
-                self.sample(color)
-            self.assertFalse(self.job.checking)
-            self.assertIn(color,self.job.problem)
-            self.assertIn(target,self.job.problem)
-            self.assertTrue(self.w.palette_dialog.isVisible())
-            self.proc.request_exit.assert_not_called()
-            self.click('稍后')
-            self.w._show_scene_palette()
-            self.click('重新应用并重启 Codex')
-            self.proc.request_exit.assert_called_once()
-            self.job.stop()
+    def test_manual_restart_rechecks_only_new_process(self):
+        self.w.set_global_view('cosmos',interactive=True)
+        self.job.follow(1)
+        self.assertFalse(self.job.checking)
+        self.w.host = dict(pid=2,hwnd=2)
+        self.job.follow(2)
+        self.sample('#000003')
+        self.assertTrue(self.job.checking)
+        self.job.check_started -= 12
+        self.sample('#000003')
+        self.sample('#000003')
+        self.assertFalse(self.job.checking)
+        self.assertFalse(self.job.problem)
+        self.assertIsNone(self.w.palette_dialog)
+        self.launch.assert_not_called()
 
     def test_rewritten_settings_win_over_matching_pixels(self):
         self.restart_for_verification('cosmos')
@@ -517,118 +339,41 @@ class RestartTests(unittest.TestCase):
         self.assertIn('正文已匹配',self.job.problem)
         self.assertIn('左侧 #1C1C1E',self.job.problem)
         self.assertIn('顶部 #1B1C1F',self.job.problem)
-        self.assertEqual(self.launch.call_count,1)
+        self.launch.assert_not_called()
 
-    def test_occluded_area_cannot_pass_and_failure_is_deferred_when_hidden(self):
+    def test_unstable_samples_after_restart_never_prompt_or_report_failure(self):
         self.restart_for_verification('ocean')
         for _ in range(3):
-            self.sample('#D5F7FC',左侧=None)
+            self.sample('#D6F7FB',左侧=None)
         self.assertTrue(self.job.checking)
         self.w.visible = False
-        self.job.deadline = 0
-        self.job.poll()
-        self.assertTrue(self.job.deferred)
-        self.assertIn('样本',self.job.problem)
+        self.job.check_started -= 46
+        self.sample('#D6F7FB',顶部=None)
         self.w.visible = True
-        self.sample('#D5F7FC')
-        self.click('稍后')
-        self.sample('#D5F7FC')
-        self.assertFalse(self.w.palette_dialog.isVisible())
-
-    def test_changed_profile_blocks_exit_and_wrong_readback_is_not_success(self):
-        self.w.desktop_profile = lambda: (self.w.meter.home.parent,self.w.meter.data)
-        self.assertIn('配置目录',self.job.start('ocean'))
-        self.proc.request_exit.assert_not_called()
-        self.w.desktop_profile = lambda: (self.w.meter.home,self.w.meter.data)
-        self.assertIsNone(self.job.start('ocean'))
-        self.proc.exited.return_value = True
-        with patch.object(self.job.change,'commit'):
-            self.job.poll()
-        self.assertIn('保存后回读不一致',self.job.problem)
-        self.assertIn('明暗模式',self.job.problem)
-        self.launch.assert_called_once()
+        self.sample('#D6F7FB')
         self.assertFalse(self.job.checking)
-
-    def test_wrong_window_stale_samples_and_startup_paint_cannot_pass(self):
-        self.restart_for_verification('ocean')
-        self.job.connected_at += 12
-        for _ in range(3):
-            self.sample('#000003')
-        self.job.connected_at -= 12
-        self.w.host = dict(pid=3,hwnd=2)
-        for _ in range(3):
-            self.sample('#D5F7FC')
-        self.assertTrue(self.job.checking)
-        self.hint.assert_not_called()
-        self.w.set_global_view('off')
-        self.assertFalse(self.job.checking)
-
-    def test_old_pid_timeout_and_switch_cancel(self):
-        self.w.set_global_view('cosmos')
-        self.assertIsNone(self.job.start('cosmos'))
-        self.proc.exited.return_value = True
-        self.job.poll()
-        self.job.poll()
-        self.sample('#000003')
-        self.assertTrue(self.job.checking)
-        self.job.deadline = 0
-        self.job.poll()
-        self.assertIn('新窗口',self.job.problem)
-        self.w.set_global_view('ocean')
         self.assertFalse(self.job.problem)
+        self.assertEqual(self.w._scene_status(),'已匹配')
+        self.assertIsNone(self.w.palette_dialog)
+        self.launch.assert_not_called()
+
+    def test_bad_colors_are_diagnosed_only_on_request(self):
         self.restart_for_verification('ocean')
-        self.w.set_global_view('off')
-        self.assertFalse(self.job.timer.isActive())
-        self.assertFalse(self.job.checking)
-
-    def test_focus_error_keeps_confirmation_open_and_config_unchanged(self):
+        for _ in range(3):
+            self.sample('#FFFFFF')
+        self.assertIn('正文', self.job.problem)
+        self.assertIsNone(self.w.palette_dialog)
+        self.assertIn(self.w.ui('配色需检查'),self.status_menu())
         self.w._show_scene_palette()
-        dialog = self.w.palette_dialog
-        self.proc.request_exit.side_effect = UnsafeFocus
-        self.click('应用配色并重启 Codex')
-        self.proc.request_exit.assert_called_once_with(int(dialog.winId()))
-        self.assertTrue(dialog.isVisible())
-        self.assertIn('Ctrl+Q',dialog.status.text())
-        self.assertFalse(self.job.timer.isActive())
-        self.assertEqual(self.config.read_bytes(),SOURCE)
+        self.assertTrue(self.w.palette_dialog.isVisible())
+        self.click('关闭')
         self.launch.assert_not_called()
 
-    def test_launch_failure_is_reported_and_backup_kept(self):
-        self.assertIsNone(self.job.start('ocean'))
-        self.proc.exited.return_value = True
-        self.launch.side_effect = OSError
-        self.job.poll()
-        self.assertTrue(self.backup.exists())
-        self.hint.assert_called_once_with('无法重新打开 Codex，请从开始菜单启动。')
-
-    def test_muted_tips_do_not_suppress_explicit_restart_choice(self):
-        self.w.display_options['hidden_scene_tips'] = ['cosmos']
-        self.w.set_global_view('cosmos', interactive=True)
-        self.sample('#d5f7fc')
-        self.assertTrue(self.w.palette_dialog.simple)
-        self.hint.assert_not_called()
-        self.click('稍后')
-        self.proc.request_exit.assert_not_called()
-
-    def test_reject_extra_windows_invalid_config_or_failed_close(self):
-        self.w.capture_diagnostic['targets'] = 2
-        self.assertTrue(self.job.start('ocean'))
-        self.w.capture_diagnostic['targets'] = 1
-        self.config.write_bytes(b'invalid')
-        self.assertTrue(self.job.start('ocean'))
-        self.proc.request_exit.assert_not_called()
-        self.config.write_bytes(SOURCE)
-        self.proc.request_exit.side_effect = OSError
-        self.assertTrue(self.job.start('ocean'))
-        self.proc.close.assert_called_once()
+    def test_startup_and_return_to_foreground_do_not_prompt(self):
+        self.w.display_options['manage_scene_palette']=True
+        self.w.resume_scene_palette()
+        for i in range(4):
+            self.w.host=dict(pid=1,hwnd=i+1)
+            self.sample('#000003')
+            self.assertIsNone(self.w.palette_dialog)
         self.launch.assert_not_called()
-        self.assertFalse(self.backup.exists())
-
-    def test_restart_even_if_write_fails_after_exit(self):
-        self.assertIsNone(self.job.start('cosmos'))
-        self.proc.exited.return_value = True
-        with patch('scene_restart.write_json_atomic',side_effect=OSError):
-            self.job.poll()
-        self.launch.assert_called_once()
-        self.assertEqual(self.config.read_bytes(),SOURCE)
-        self.hint.assert_called_once()

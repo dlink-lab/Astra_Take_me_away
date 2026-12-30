@@ -1,22 +1,17 @@
-"""Reversible desktop colors and an independent, user-triggered Codex restart."""
+"""Reversible desktop colors and silent checks after a manual Codex restart."""
 from copy import deepcopy
-import ctypes
-from ctypes import wintypes as W
 import json
 import os
 import re
 import time
 import tomllib
 
-from PySide6.QtCore import QIODevice, QSaveFile, QTimer
+from PySide6.QtCore import QIODevice, QSaveFile
 
 from global_view import PALETTES, surface_matches
 from local_io import write_json_atomic
-from native_window import windows_dll
 
 
-APP_ID = 'OpenAI.Codex_2p2nqsd0c76g0!App'
-LAUNCH_TARGET = 'shell:AppsFolder\\' + APP_ID
 BACKUP = 'codex-theme-backup.json'
 MODE = 'appearanceTheme'
 LEGACY_FIELDS = ('surface', 'ink', 'accent', 'accentSource', 'opaqueWindows')
@@ -221,12 +216,6 @@ class PaletteChange:
             self.backup.unlink()
         return raw != result
 
-    def reassert(self):
-        # 客户端退出时可能将旧颜色写回。只重放刚确认的颜色，不改最初备份。
-        raw = self.path.read_bytes()
-        document = tomllib.loads(raw.decode('utf-8-sig'))
-        self._write(raw, _render(raw, document, self.expected))
-
     def _write(self, raw, result):
         if self.path.is_symlink():
             raise ValueError
@@ -241,139 +230,19 @@ class PaletteChange:
                 raise OSError
 
 
-class _KeyboardInput(ctypes.Structure):
-    _fields_ = [('wVk', W.WORD), ('wScan', W.WORD), ('dwFlags', W.DWORD),
-                ('time', W.DWORD), ('dwExtraInfo', ctypes.c_size_t)]
-
-
-class _InputData(ctypes.Union):
-    # INPUT's union is sized by MOUSEINPUT, including its pointer-aligned last field.
-    _fields_ = [('ki', _KeyboardInput), ('mouse', W.BYTE * (32 if ctypes.sizeof(W.HWND) == 8 else 24))]
-
-
-class _Input(ctypes.Structure):
-    _anonymous_ = ('data',)
-    _fields_ = [('type', W.DWORD), ('data', _InputData)]
-
-
-class _GuiThreadInfo(ctypes.Structure):
-    _fields_ = [('cbSize', W.DWORD), ('flags', W.DWORD), ('hwndActive', W.HWND),
-                ('hwndFocus', W.HWND), ('hwndCapture', W.HWND), ('hwndMenuOwner', W.HWND),
-                ('hwndMoveSize', W.HWND), ('hwndCaret', W.HWND), ('rcCaret', W.RECT)]
-
-
-class UnsafeFocus(OSError):
-    """Do not redirect keystrokes after a focus change or conflicting input."""
-
-
-class CodexProcess:
-    """Pin the actual process, not its reusable PID or a window title."""
-    def __init__(self, host):
-        self.hwnd = W.HWND(host['hwnd'])
-        self.pid = host['pid']
-        self.kernel = windows_dll('kernel32')
-        self.user = windows_dll('user32')
-        self.user.GetForegroundWindow.restype = W.HWND
-        self.user.GetAncestor.restype = W.HWND
-        self.user.GetAsyncKeyState.restype = W.SHORT
-        self.user.SendInput.argtypes = [W.UINT, ctypes.POINTER(_Input), ctypes.c_int]
-        self.user.SendInput.restype = W.UINT
-        self.kernel.OpenProcess.restype = W.HANDLE
-        self.handle = W.HANDLE(self.kernel.OpenProcess(0x101000, False, self.pid))
-        if not self.handle:
-            raise OSError
-        try:
-            self._verify_identity()
-            self._verify_window()
-        except Exception:
-            self.close()
-            raise
-
-    def _verify_identity(self):
-        app = ctypes.create_unicode_buffer(256)
-        size = W.DWORD(len(app))
-        if self.kernel.GetApplicationUserModelId(self.handle, ctypes.byref(size), app) or app.value != APP_ID:
-            raise OSError
-
-    def _verify_window(self):
-        owner = W.DWORD()
-        self.user.GetWindowThreadProcessId(self.hwnd, ctypes.byref(owner))
-        if owner.value != self.pid or not self.user.IsWindowVisible(self.hwnd) or self.exited():
-            raise OSError
-
-    def _check_keys(self):
-        # Mouse buttons, Shift, Ctrl, Alt, Windows keys and Q must all be up.
-        if any(self.user.GetAsyncKeyState(vk) & 0x8000 for vk in (1,2,4,16,17,18,91,92,81)):
-            raise UnsafeFocus
-
-    def request_exit(self, source=None):
-        # Resolve the registered launch target on Qt's COM-initialized UI thread before closing.
-        item = ctypes.c_void_p()
-        if windows_dll('shell32').SHParseDisplayName(LAUNCH_TARGET, None, ctypes.byref(item), 0, None):
-            raise OSError
-        windows_dll('ole32').CoTaskMemFree(item)
-        self._verify_window()
-        user = self.user
-        if user.IsIconic(self.hwnd) or not user.IsWindowEnabled(self.hwnd):
-            raise UnsafeFocus
-        self._check_keys()
-        current = user.GetForegroundWindow()
-        if current != self.hwnd.value:
-            # Transfer focus only from the exact confirmation dialog that the user clicked.
-            if not source or current != source or not user.SetForegroundWindow(self.hwnd):
-                raise UnsafeFocus
-            # Cross-thread activation is asynchronous. Let the target handle it before checking focus.
-            if not user.SendMessageTimeoutW(self.hwnd, 0, 0, 0, 0x0002, 150, None):  # WM_NULL
-                raise UnsafeFocus
-
-        # Closing a Codex window can leave the app running in the tray. Use Quit once.
-        keys = (_Input * 4)()
-        for event, vk, flags in zip(keys, (17,81,81,17), (0,0,2,2)):
-            event.type = 1  # INPUT_KEYBOARD
-            event.ki.wVk = vk
-            event.ki.dwFlags = flags
-        info = _GuiThreadInfo(ctypes.sizeof(_GuiThreadInfo))
-        self._verify_window()
-        if (not user.GetGUIThreadInfo(0, ctypes.byref(info)) or info.flags & 0x1e
-                or info.hwndActive != self.hwnd.value or not info.hwndFocus
-                or user.GetAncestor(W.HWND(info.hwndFocus), 2) != self.hwnd.value):
-            raise UnsafeFocus
-        self._check_keys()
-        if user.GetForegroundWindow() != self.hwnd.value:
-            raise UnsafeFocus
-        sent = user.SendInput(4, keys, ctypes.sizeof(_Input))
-        if sent != 4:
-            # Release only keys left down by a partial insertion. Never retry the chord.
-            if sent:
-                releases = (_Input * 2)(keys[2], keys[3]) if sent == 2 else (_Input * 1)(keys[3])
-                user.SendInput(len(releases), releases, ctypes.sizeof(_Input))
-            raise OSError
-
-    def exited(self):
-        result = self.kernel.WaitForSingleObject(self.handle, 0)
-        if result not in (0, 258):
-            raise OSError
-        return result == 0
-
-    def close(self):
-        self.kernel.CloseHandle(self.handle)
-
-
 class SceneRestart:
     def __init__(self, hud):
         self.hud = hud
-        self.timer = QTimer(hud)
-        self.timer.timeout.connect(self.poll)
-        self.process = None
-        self.checking = False
         self.problem = ''
-        self.new_host = None
-        self.deferred = False
+        self.host_pid = None
+        self.pending_pid = None
+        self.checking = False
+        self.check_started = 0.
         self.managed = False
         self.applied = None
 
     def apply(self, scene):
-        """立即写入或恢复，退出 Codex 始终需要单独点击。"""
+        """只写入或恢复配色，不控制 Codex 进程。"""
         if not self.profile_matches():
             raise ValueError
         change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene, automatic=True)
@@ -382,6 +251,13 @@ class SceneRestart:
         self.managed = scene is not None
         if change.differences():
             raise ValueError
+        self.problem = ''
+        self.checking = False
+        pid = (self.hud.host or {}).get('pid')
+        if pid:
+            self.host_pid = pid
+        if changed:
+            self.pending_pid = pid
         return changed
 
     def restore(self):
@@ -400,174 +276,48 @@ class SceneRestart:
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    def start(self, scene, source=None, *, already_applied=False):
-        if self.process:
-            return '正在等待 Codex 退出。'
-        if self.checking:
-            return '正在验证重启后的配色。'
-        host = self.hud.host
-        if not host or not host.get('pid') or not host.get('hwnd') or not getattr(self.hud, 'resident', False):
-            return '请先打开 Codex 主窗口，再重试。'
-        if (self.hud.capture_diagnostic.get('targets') or 0) > 1:
-            return '请先保存工作并关闭其他 Codex 窗口。'
-        if not self.profile_matches():
-            return '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
-        try:
-            if already_applied:
-                self.change = self.applied
-                if not self.change or self.change.scene != scene or self.change.differences():
-                    raise ValueError
-            else:
-                self.change = PaletteChange(self.hud.meter.home, self.hud.meter.data, scene,
-                                            automatic=scene is not None)
-        except (ValueError, OSError):
-            return '无法安全读取配色或备份。请在 Codex 设置 → 外观中手动切换。'
-        try:
-            self.process = CodexProcess(host)
-            self.process.request_exit(source)
-        except UnsafeFocus:
-            self.stop()
-            return '未发送 Ctrl+Q。请松开按键，保持 Codex 在前台，再点一次。'
-        except OSError:
-            self.stop()
-            return '无法请求 Codex 正常退出。请在 Codex 设置 → 外观中手动切换。'
-        self.problem = ''
-        self.deferred = False
-        self.old_pid = host['pid']
-        self.deadline = time.monotonic() + 20
-        self.reminded = False
-        self.timer.start(250)
-        return None
-
-    def stop(self):
-        self.timer.stop()
-        self.checking = False
-        self.new_host = None
-        self.deferred = False
-        if self.process:
-            self.process.close()
-            self.process = None
-
-    def poll(self):
-        if self.checking:
-            self._wait_for_window()
+    def follow(self, pid):
+        # 只在用户重开客户端后复用现有采样，切换对话或同进程窗口不算重启。
+        if not pid:
             return
-        if not self.process:
-            return
-        try:
-            exited = self.process.exited()
-            if not exited and time.monotonic() < self.deadline:
-                if not self.reminded and time.monotonic() >= self.deadline - 16:
-                    self.reminded = True
-                    self.hud._theme_message('正在等 Codex 退出。请查看退出确认框，或在 Codex 中手动退出。')
-                return
-        except OSError:
-            exited = False
-        self.stop()
-        if not exited:
-            self._fail('未确认 Codex 退出。请检查退出快捷键后重试。')
-            return
-        error = ''
-        try:
-            if self.profile_matches():
-                if self.change is self.applied:
-                    self.change.reassert()
-                else:
-                    self.change.commit()
-                    self.applied = self.change
-                self.managed = self.change.scene is not None
-                error = self._config_error(reopened=False)
-            else:
-                error = '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
-        except (OSError, ValueError):
-            error = '配色写入或备份失败。请检查配置文件的写入权限和备份。'
-        try:
-            os.startfile(LAUNCH_TARGET)
-        except OSError:
-            self._fail((error + '\n' if error else '') + '无法重新打开 Codex，请从开始菜单启动。')
-            return
-        if error:
-            self._fail(error)
-        elif self.change.scene is not None:
-            self.checking = True
-            self.hud._reset_scene_check()
-            self.deadline = time.monotonic() + 45
-            self.timer.start(500)
-
-    def _config_error(self, *, reopened):
-        if not self.profile_matches():
-            return '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
-        try:
-            changed = self.change.differences()
-        except (OSError, ValueError):
-            return '无法回读 config.toml。请检查文件是否存在且格式正确。'
-        if not changed:
-            return ''
-        reason = '重启后以下配置与写入时不同' if reopened else '保存后回读不一致'
-        return reason + ' · ' + ' / '.join(changed)
-
-    def _fail(self, reason):
-        self.stop()
-        if self.change.scene is not None and self.change.scene == self.hud.global_theme:
-            self.problem = reason
-            if self.hud.host and self.hud.visible and self.hud.app_active:
-                self.hud._show_scene_palette()
-                return
-            self.deferred = True
-        self.hud._theme_message(reason)
-
-    def _wait_for_window(self):
-        now = time.monotonic()
-        host = self.hud.host or {}
-        key = (host.get('pid'),host.get('hwnd'))
-        if now >= self.deadline:
-            if not self.new_host:
-                self._fail('未连接到重启后的 Codex 新窗口。请打开主窗口后重试。')
-            else:
-                self._fail(self._config_error(reopened=True) or
-                           '没有取得稳定的背景样本。请让对话区保持可见，避免遮挡或滚动。')
-            return
-        if not all(key) or key[0] == self.old_pid or key == self.new_host:
-            return
-        try:
-            # Same package and live HWND checks as before restart, without a quit request.
-            process = CodexProcess(host)
-        except OSError:
-            return
-        process.close()
-        self.new_host = key
-        self.connected_at = now
-        self.matches = self.misses = 0
-        self.previous_mismatch = ()
-        self.hud._surface_task = None
-        self.hud._theme_check_at = 0
-        self.hud._scene_style = self.hud._scene_color = None
+        if self.host_pid and pid != self.host_pid:
+            self.pending_pid = None
+            self.checking = self.managed and self.applied is not None
+            self.check_started = time.monotonic()
+            self.matches = self.misses = 0
+            self.previous_mismatch = ()
+        self.host_pid = pid
+        if self.checking and time.monotonic()-self.check_started >= 45:
+            # 遮挡、滚动或后台挂起只代表无法确认，不判为失败，也不补弹。
+            self.checking = False
 
     def observe(self, samples):
-        """Consume the HUD's existing background samples only during the restart check."""
-        host = self.hud.host or {}
-        if not self.checking or self.new_host != (host.get('pid'),host.get('hwnd')):
+        if not self.checking or time.monotonic()-self.check_started < 3:
             return
-        age = time.monotonic() - self.connected_at
-        if age < 3:
-            return
-        scene = self.change.scene
-        wrong = tuple(name for name,color in samples.items() if color and not surface_matches(scene,color))
-        complete = all(samples.get(name) for name in ('正文','左侧','顶部'))
+        scene = self.applied.scene
+        wrong = tuple(k for k,v in samples.items() if v and not surface_matches(scene,v))
+        complete = all(samples.get(k) for k in ('正文','左侧','顶部'))
         self.matches = self.matches+1 if complete and not wrong else 0
         self.misses = self.misses+1 if wrong and wrong == self.previous_mismatch else int(bool(wrong))
         self.previous_mismatch = wrong
-        if self.matches < 2 and (self.misses < 3 or age < 9):
+        if self.matches < 2 and (self.misses < 3 or time.monotonic()-self.check_started < 9):
             return
-        error = self._config_error(reopened=True)
-        if error:
-            self._fail(error)
+        self.checking = False
+        self.problem = ''
+        if not self.profile_matches():
+            self.problem = '配置目录与 Astra 启动时不一致。请重新打开 Astra 后再试。'
+            return
+        try:
+            changed = self.applied.differences()
+        except (OSError,ValueError):
+            self.problem = '无法回读 config.toml。请检查文件是否存在且格式正确。'
+            return
+        if changed:
+            self.problem = '重启后以下配置与写入时不同 · ' + ' / '.join(changed)
         elif wrong:
             detail = '  /  '.join(name+' '+samples[name].upper() for name in wrong)
-            reason = ('配置已保存，但正文底色仍有差异。请核对 Codex 外观和配置目录。' if '正文' in wrong else
+            reason = ('配置已保存，但正文底色仍有差异。请核对 Codex 外观与配置目录。' if '正文' in wrong else
                       '正文已匹配，边缘仍有色差。请检查 Codex 的侧栏透明设置。')
-            self._fail(reason + '\n' + detail + '\n目标底色 ' + PALETTES[scene]['surface'])
+            self.problem = reason + '\n' + detail + '\n目标底色 ' + PALETTES[scene]['surface']
         else:
-            self.stop()
             self.hud._theme_check_at = float('inf')
-            self.hud._theme_message('Codex 已重启，配色验证通过。')

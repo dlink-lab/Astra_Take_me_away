@@ -208,7 +208,7 @@ class SceneAdaptationTests(unittest.TestCase):
                 sky=w.global_view
                 def pixels(points,allowed,*,require_foreground,with_positions):
                     return [(x,y,'#1C1C1E' if x<260 or y<45 else '#181818') for x,y in points]
-                with patch.object(w.desktop_colors,'sample',side_effect=pixels),patch.object(w,'_theme_message'):
+                with patch.object(w.desktop_colors,'sample',side_effect=pixels):
                     w._check_scene_background(w.host)
                     w._surface_task.result(timeout=5)
                     w._check_scene_background(w.host)
@@ -332,11 +332,11 @@ class SceneAdaptationTests(unittest.TestCase):
                     with patch('hud_qt.client_frame',return_value=frame), \
                             patch.object(w.global_view,'sync') as show, \
                             patch.object(w.global_view,'suspend') as pause, \
-                            patch.object(w,'_theme_message') as hint:
+                            patch.object(w,'_show_scene_palette') as hint:
                         sample(wrong)
                         sample(wrong)
                         self.assertFalse(w._scene_ready())
-                        self.assertEqual(hint.call_count,1)
+                        hint.assert_not_called()
                         self.assertTrue(pause.called)
                         show.assert_not_called()
                         sample(matched)
@@ -427,9 +427,6 @@ class SceneAdaptationTests(unittest.TestCase):
                             QTest.mouseClick(button, Qt.LeftButton)
                         clipboard.assert_not_called()
                         open_url.assert_not_called()
-                        self.assertFalse(dialog.mute.isChecked())
-                        if skin=='cosmos':
-                            dialog.mute.click()
                         press(PALETTES[skin]['surface'])
                         clipboard.return_value.setText.assert_called_once_with(PALETTES[skin]['surface'])
                         clipboard.reset_mock()
@@ -444,7 +441,7 @@ class SceneAdaptationTests(unittest.TestCase):
                     self.assertNotIn(b'surface =',config.read_bytes())
                     self.assertIsNone(w.global_view)
                     self.assertEqual(w.skin,'forest')
-                self.assertEqual(read_preferences(w.preferences_path)['display']['hidden_scene_tips'],['cosmos'])
+                self.assertIsNone(w.palette_dialog)
                 config.unlink()
                 w.set_global_view('ocean')
                 w.set_global_view('cosmos')
@@ -465,7 +462,7 @@ class SceneAdaptationTests(unittest.TestCase):
                 first,second = Future(),Future()
                 first.set_running_or_notify_cancel()
                 with patch.object(w.global_view.sampler,'submit',side_effect=[first,second]) as submit, \
-                        patch.object(w,'_theme_message') as hint:
+                        patch.object(w,'_show_scene_palette') as hint:
                     w._check_scene_background(w.host)
                     w.host = dict(w.host,hwnd=2)
                     w._check_scene_background(w.host)
@@ -475,7 +472,7 @@ class SceneAdaptationTests(unittest.TestCase):
                         w._check_scene_background(w.host)
                     self.assertEqual(submit.call_count,2)
                     self.assertEqual(w._scene_style,'light')
-                    self.assertEqual(hint.call_count,1)
+                    hint.assert_not_called()
             finally:
                 w.close()
                 w.meter.db.close()

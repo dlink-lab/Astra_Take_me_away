@@ -154,7 +154,7 @@ def _seafloor(p, w, h, theme, night):
     rng = Random(334)
     for side in (1,-1):
         p.save()
-        p.translate(0 if side==1 else w, h)
+        p.translate(0 if side==1 else w, h-(40 if side==1 else 0))
         p.scale(side*scale, scale)
         for x,y,r in ((24,-25,67),(84,-22,53),(139,-3,40),(212,6,34)):
             p.setPen(Qt.NoPen)
@@ -200,6 +200,20 @@ def _seafloor(p, w, h, theme, night):
         p.restore()
 
 
+def _clear_account_row(p,w,h):
+    # 左下角是 Codex 账户行。柔和地移除头像和文字前的沙滩、贝壳及水色。
+    p.setOpacity(1.)
+    p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+    p.setClipRect(QRectF(0,h-100,w,95))
+    p.translate(0,h-27)
+    p.scale(min(410,w*.82),67)
+    clear = QRadialGradient(P(),1)
+    clear.setColorAt(0,Qt.black)
+    clear.setColorAt(.685,Qt.black)
+    clear.setColorAt(1,Qt.transparent)
+    p.fillRect(QRectF(0,-1,1,2),clear)
+
+
 def render_ocean(w,h,night=False):
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
@@ -221,6 +235,7 @@ def render_ocean(w,h,night=False):
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.setOpacity(.68)
         _seafloor(p,w,h,hud_theme('ocean'),night)
+        _clear_account_row(p,w,h)
     return image
 
 
