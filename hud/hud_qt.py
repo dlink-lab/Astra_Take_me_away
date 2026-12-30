@@ -273,6 +273,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._surface_task = None
         self._scene_host = self._scene_color = self._scene_style = None
         self.palette_dialog = None
+        self.restart_dialog = None
         self.scene_restart = SceneRestart(self)
         self.settings_dialog = None
         self.display_dialog = None
@@ -935,6 +936,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     # --- Preference actions ---
     def _reset_scene_check(self):
         self._clear_waiting_view()
+        if self.restart_dialog:
+            self.restart_dialog.close()
+            self.restart_dialog.deleteLater()
+            self.restart_dialog = None
         self._theme_check_at = 0
         if self._surface_task is not None:
             self._surface_task.cancel()
@@ -1029,6 +1034,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     def _scene_status(self):
         job = self.scene_restart
+        if job.process:
+            return '正在等待 Codex 退出。'
         if job.problem:
             return '配色需检查'
         if job.checking:
@@ -1153,6 +1160,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def set_global_view(self, scene, *, interactive=False, restore_backup=False):
         if self.closed or self._demo_mode or release.TEST or os.name != 'nt' or scene not in GLOBAL_THEMES:
             return
+        if self.scene_restart.process:
+            return
         if scene == self.global_theme and not interactive:
             return
         if interactive or (scene == 'off' and self.scene_restart.managed):
@@ -1189,6 +1198,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._sync_global_view()
         else:
             self._release_scene()
+        return True
 
     def apply_skin(self):
         if self._scene:
@@ -1944,6 +1954,9 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _stop_services(self, manual):
         if self.closed:
             return
+        self.scene_restart.stop()
+        if self.restart_dialog:
+            self.restart_dialog.close()
         self._clear_waiting_view()
         if self.global_view:
             self.global_view.dispose()

@@ -65,7 +65,7 @@
 <summary>如何切换或恢复配色？</summary>
 
 1. 首次安装请下载[最新正式版](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)。已有安装可在 **设置与更新** 中检查更新。
-2. 主动选择全局主题后，Astra 会备份并应用配色。需要重启时只在菜单标注 **重启 Codex 后生效**，请自行保存工作并重开 Codex。
+2. 点击 **海洋世界** 或 **星空典藏** 后，Astra 会备份并应用配色。保存工作后点 **重启 Codex**，或点 **稍后** 保留选择。只在主动选择全局主题时询问。
 3. 选择 **关闭** 或正常退出 Astra 会自动恢复原配色。若窗口未立即变色，下次打开 Codex 时生效。
 
 </details>
@@ -201,7 +201,7 @@ Right-click the HUD and open **Theme → Codex global theme**. Astra saves the w
 <summary>How do I switch colors or restore my original palette?</summary>
 
 1. For a new installation, start with the [latest stable release](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest). Existing users can check for updates in **Settings & updates**.
-2. Selecting a global theme backs up your original colors and applies the new palette. If the menu says **Restart Codex to apply**, save your work and reopen Codex when convenient.
+2. Selecting Ocean World or Deep Cosmos backs up your original colors and applies the palette. Save your work and choose **Restart Codex**, or select **Later**. Only a manual theme selection shows this prompt.
 3. Choose **Off** or quit Astra normally to restore your original colors. If the window stays unchanged, reopen Codex to load them.
 
 </details>

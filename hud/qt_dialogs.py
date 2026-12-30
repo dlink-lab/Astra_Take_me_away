@@ -491,6 +491,47 @@ class _ScrollableSettings(QDialog):
         self.activateWindow()
 
 
+class SceneRestartDialog(_ScrollableSettings):
+    """只由用户在全局主题子菜单中点击具体主题打开。"""
+
+    def __init__(self, hud, scene):
+        super().__init__(hud, 362, 18, 12)
+        self.scene = scene
+        host = hud.host or {}
+        self.target = (host.get('pid'),host.get('hwnd'))
+        theme = hud._active_theme()
+        self.setWindowTitle('重启 Codex')
+        self.setStyleSheet(self.scroll_style(theme) + f"""
+            QDialog {{background:{theme['surface']};{dialog_edge(theme)}}}
+            QLabel {{font:13px 'Microsoft YaHei UI';color:{theme['fg']}}}
+            QLabel#title {{font-size:16px;font-weight:600;color:{theme['accent']}}}
+        """ + control_styles(theme))
+        title = QLabel('已选择星空典藏' if scene == 'cosmos' else '已选择海洋世界')
+        title.setObjectName('title')
+        self.body.addWidget(title)
+        self.status = QLabel('请先保存工作。现在重启 Codex 应用主题？')
+        self.status.setWordWrap(True)
+        self.body.addWidget(self.status)
+        later = QPushButton('稍后')
+        later.setDefault(True)
+        later.clicked.connect(self.reject)
+        self.footer.addWidget(later)
+        self.footer.addStretch()
+        restart = QPushButton('重启 Codex')
+        restart.setObjectName('done')
+        restart.setAutoDefault(False)
+        restart.clicked.connect(self.restart)
+        self.footer.addWidget(restart)
+
+    def restart(self):
+        error = self.hud.scene_restart.start(self.scene, int(self.winId()), self.target)
+        if error:
+            self.ui.set(self.status,error)
+            self.adjustSize()
+            return
+        self.accept()
+
+
 class ScenePaletteDialog(_ScrollableSettings):
     """Only opened from the global theme menu."""
 
@@ -1480,6 +1521,11 @@ class DialogActions:
                 self._sync_global_view()
         dialog.deleteLater()
 
+    def _choose_global_theme(self, scene):
+        if self.set_global_view(scene, interactive=True) and scene in ('cosmos','ocean'):
+            self.restart_dialog = SceneRestartDialog(self,scene)
+            self.restart_dialog.show_beside_hud(bottom=False)
+
     def _show_scene_palette(self, *, restore=False):
         if not self.global_view and not restore:
             return
@@ -1537,7 +1583,7 @@ class DialogActions:
                 option.setCheckable(True)
                 option.setChecked(self.global_theme == key)
                 group.addAction(option)
-                option.triggered.connect(lambda checked=False, scene=key: self.set_global_view(scene, interactive=True))
+                option.triggered.connect(lambda checked=False, scene=key: self._choose_global_theme(scene))
             status = self._scene_status()
             if status:
                 scenes.addSeparator()
