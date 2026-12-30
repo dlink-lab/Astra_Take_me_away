@@ -27,6 +27,65 @@ class SceneAdaptationTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_stable_scenes_stop_desktop_reads_then_recheck_on_change(self):
+        for scene, color in [('cosmos','#000003'),('ocean','#D5F7FC')]:
+            with self.subTest(scene=scene),tempfile.TemporaryDirectory() as folder:
+                w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+                try:
+                    w.set_global_view(scene)
+                    w.host=dict(hwnd=1,x=0,y=0,width=1000,height=610)
+                    f=Future()
+                    f.set_result(color)
+                    pool=w.global_view.sampler if scene=='cosmos' else w.log_pool
+                    with patch.object(pool,'submit',return_value=f) as submit:
+                        w._check_scene_background(w.host)
+                        w._check_scene_background(w.host)
+                        self.assertTrue(w._scene_ready())
+                        self.assertEqual(w._theme_check_at,float('inf'))
+                        w._check_scene_background(w.host)
+                        self.assertEqual(submit.call_count,1)
+                        w.meter.home.mkdir(exist_ok=True)
+                        (w.meter.home/'config.toml').write_text('[desktop]')
+                        w._scene_config_at=0
+                        w._check_scene_background(w.host)
+                        self.assertLess(w._theme_check_at,float('inf'))
+                        w._theme_check_at=0
+                        w._check_scene_background(w.host)
+                        self.assertEqual(submit.call_count,2)
+                        w.scene_restart.checking=True
+                        w._check_scene_background(w.host)
+                        self.assertNotEqual(w._theme_check_at,float('inf'))
+                finally:
+                    w.close()
+                    w.meter.db.close()
+                    w.deleteLater()
+                    self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_quality_persists_for_both_themes_without_disabling_effects(self):
+        with tempfile.TemporaryDirectory() as folder:
+            w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+            try:
+                for scene in ('ocean','cosmos'):
+                    w.set_global_view(scene)
+                    for option,expected in [('节能','eco'),('高画质','quality'),('平衡（默认）','balanced')]:
+                        menu=w._build_context_menu()
+                        def sub(m,title):
+                            return next(a.menu() for a in m.actions() if a.text()==w.ui(title))
+                        m=sub(sub(sub(menu,'外观主题'),'Codex 全局主题'),'性能模式')
+                        self.assertEqual(sum(a.isChecked() for a in m.actions()),1)
+                        next(a for a in m.actions() if a.text()==w.ui(option)).trigger()
+                        prefs=read_preferences(w.preferences_path)['display']
+                        self.assertEqual(prefs.get('scene_quality','balanced'),expected)
+                        self.assertTrue(prefs.get('global_motion',True))
+                        menu.deleteLater()
+            finally:
+                w.close()
+                w.meter.db.close()
+                w.deleteLater()
+                self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     def test_sky_equalizes_native_edges_without_compounding_or_dimming_uniform_background(self):
         # 内测机深灰底、透明材质实测值、纯黑底、收起侧栏与浅色模式。
         for w,h,left,top,body,side,bar in (

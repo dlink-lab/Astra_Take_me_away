@@ -1,10 +1,13 @@
 """Native click-through surfaces shared by Codex global views."""
 import ctypes
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 import os
 import json
+import time
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QWidget
 
 from native_window import configure_hwnd, windows_dll
@@ -16,6 +19,9 @@ PALETTES = {
     'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF', contrast=60),
     'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C', contrast=45),
 }
+
+# 星位间隔（秒）、流星与鱼群帧间隔（毫秒）。所有档位沿用同一份全尺寸绘制代码。
+SCENE_TIMING = {'quality': (15,33,33), 'balanced': (30,40,50), 'eco': (60,60,80)}
 
 
 def theme_code(skin):
@@ -143,3 +149,62 @@ class Decoration(QWidget):
             configure_hwnd(int(self.winId()))
         if os.name == 'nt':
             above_host(int(self.winId()), host)
+
+
+class CachedScene(Decoration):
+    """One background job at a time. Keep the old full-resolution image during a drag."""
+    def __init__(self, worker_name):
+        super().__init__()
+        self.renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix=worker_name)
+        self.pending = self.pending_key = None
+        self.render_size = self.sample_size = None
+        self.resize_until = 0
+        self.quality = 'balanced'
+        self.last_frame = None
+        self.next_sync = 0
+
+    def needs_sync(self, host, native):
+        # 原生窗口仍按原节拍跟随。静止时跳过重复的 DPI 换算和图层排序。
+        now = time.monotonic()
+        if (self.isVisible() and self.pending is None and not self.resize_until
+                and self.last_frame == (host,native) and now < self.next_sync):
+            return False
+        self.last_frame = (host,native)
+        self.next_sync = now + .5
+        return True
+
+    def render_ready(self):
+        size = self.size()
+        now = time.monotonic()
+        if size != self.render_size:
+            if self.render_size is not None:
+                self.resize_until = now + .25
+            self.render_size = size
+        if now < self.resize_until:
+            return False
+        self.resize_until = 0
+        return True
+
+    def request_image(self, key, current, render):
+        if not self.render_ready():
+            return None
+        if self.pending is not None:
+            if not self.pending.done():
+                return None
+            result = self.pending.result()
+            self.pending = None
+            if self.pending_key == key:
+                return result
+        if current != key:
+            self.pending_key = key
+            self.pending = self.renderer.submit(render, *key)
+        return None
+
+    def paint_cached(self, image):
+        if image is None:
+            return
+        with QPainter(self) as p:
+            if image.size() == self.size():
+                p.drawImage(0,0,image)
+            else:
+                p.drawImage(self.rect(),image)

@@ -22,6 +22,34 @@ class OceanTests(unittest.TestCase):
     def setUp(self):
         self.app = QApplication.instance() or QApplication([])
 
+    def test_resize_debounces_water_and_rejects_stale_worker_image(self):
+        sea = OceanFrame()
+        try:
+            with patch('global_ocean.render_ocean',wraps=render_ocean) as render:
+                sea.resize(960,600)
+                sea._sync_water()
+                sea.pending.result(timeout=5)
+                sea._sync_water()
+                water=sea.water
+                for width in range(970,1101,10):
+                    sea.resize(width,600)
+                    sea._sync_water()
+                    self.assertIs(sea.water,water)
+                self.assertEqual(render.call_count,1)
+                sea.resize_until=0
+                sea._sync_water()
+                sea.pending.result(timeout=5)
+                sea.night=True
+                sea._sync_water()
+                self.assertIs(sea.water,water)
+                sea.pending.result(timeout=5)
+                sea._sync_water()
+                self.assertEqual(sea.water,render_ocean(1100,600,True))
+                self.assertIsNone(sea.pending)
+        finally:
+            sea.dispose()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     def test_sun_water_sand_and_readable_centre(self):
         for w,h in ((460,320), (1100,740), (1920,1032)):
             with self.subTest(width=w):
@@ -110,6 +138,12 @@ class OceanTests(unittest.TestCase):
                     frame = _qt_host_frame(native,self.app.screens())
                     area = QRect(frame['x'],frame['y'],frame['width'],frame['height'])
                     sea.school.next_at = 0
+                    sea.sync(area,hwnd,True)
+                    if sea.water is not None:
+                        self.assertNotEqual(sea.water.size(),area.size())
+                        sea.resize_until = 0
+                        sea._sync_water()
+                    sea.pending.result(timeout=5)
                     sea.sync(area,hwnd,True)
                     self.app.processEvents()
                     self.assertEqual(sea.geometry(),area)

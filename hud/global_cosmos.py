@@ -7,7 +7,7 @@ import time
 from PySide6.QtCore import QEasingCurve, QLineF, QPointF as P, QRectF, QRect, Qt, QTimeLine
 from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen
 
-from global_view import Decoration, native_color, sample_regions
+from global_view import CachedScene, Decoration, SCENE_TIMING, native_color, sample_regions
 from transparent import rgb
 from sky_atlas import BEIJING, NAMES, project
 from skin_cosmos import disk, glow, star, stroke
@@ -144,12 +144,13 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english, style, lines):
     # 先在独立透明层按星等和 B-V 色指数分批画点，星座连线共用同一组投影坐标。
     image = QImage(w,h,QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    groups = {}
     highlights = []
     density = min(1., max(.54, w/1400))
     # 浅底改用靛蓝星图；深灰底只增强星光，不给整块正文加暗色蒙版。
     light = style == 'light'
     colors = ('#154da8', '#322576', '#9a4718') if light else ('#b9dcff', '#eff6ff', '#ffe2bd')
+    # 每帧固定 8 档星等 × 3 种色温，避免为每颗星构造临时列表。
+    groups = {(level,color): [] for level in range(8) for color in colors}
     boost = {'black': 0, 'gray': 9, 'mid': 15, 'light': 10}[style]
     with QPainter(image) as q:
         q.setRenderHint(QPainter.Antialiasing)
@@ -158,9 +159,9 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english, style, lines):
             q.drawLines([QLineF(*edge) for edges in figures.values() for edge in edges])
         for x,y,mag,ci in dots:
             color = colors[0 if ci < .25 else 1 if ci < .9 else 2]
-            level = min(7, max(0, int(mag)))
+            level = 0 if mag < 1 else 7 if mag >= 7 else int(mag)
             point = P(x,y)
-            groups.setdefault((level,color),[]).append(point)
+            groups[level,color].append(point)
             if mag < 3.4:
                 strength = min(1., (4-mag)/4)
                 glow(q, point, (5+12*strength)*density**2, color, 187*strength)
@@ -169,10 +170,15 @@ def _draw_atlas(p, w, h, timestamp, location, labels, english, style, lines):
                 if 40 < y < .74*h and (y < .17*h or x > .76*w or .19*w < x < .28*w):
                     highlights.append((point, strength, color))
         for (level,color), points in sorted(groups.items(), reverse=True):
+            if not points:
+                continue
             diameter = (4.6,4.1,3.5,3.,2.5,2.1,1.76,1.44)[level]
             alpha = (255,255,255,255,255,251,234,206)[level]
             q.setPen(stroke(tint(color, alpha), (diameter+.012*boost)*density))
             q.drawPoints(points)
+            if len(points) > 600:
+                # 大批次之间放开 Python 执行权，让界面线程有机会处理输入。
+                time.sleep(0)
         # 上方保留亮星，正文随背景微光减弱逐步提亮，输入区单独限亮。
         fade = QLinearGradient(0,0,0,h)
         for pos, alpha in ((0,64), (.20,49), (.42,54), (.69,54), (.78,26)):
@@ -293,17 +299,15 @@ class _Meteor(Decoration):
                          self.scale_factor, self.brightness, self.rightward, self.light)
 
 
-class SkyFrame(Decoration):
+class SkyFrame(CachedScene):
     def __init__(self):
-        super().__init__()
+        super().__init__('astra-sky')
         self.meteor = _Meteor()
-        self.renderer = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-sky')
         self.sampler = ThreadPoolExecutor(max_workers=1, thread_name_prefix='astra-sky-color')
-        self.pending = self.pending_key = self.chart = self.chart_key = None
+        self.chart = self.chart_key = None
         self.counts = (0, 0)
         self.style_key = 'black'
         self.balance = None
-        self.sample_size = None
 
     def set_balance(self, value):
         # 取色和反合成有一两个色阶的舍入误差。边界没移动时沿用原贴图。
@@ -326,23 +330,17 @@ class SkyFrame(Decoration):
         self.deleteLater()
 
     def _sync_chart(self, location, labels, english, moving, lines=True):
-        # 复用窗口跟随节拍。每 15 秒按当前时刻校正，切回窗口时不补算错过的帧。
-        instant = int(time.time()//15)*15
+        # 按真实时间定位，不补算后台错过的帧。
+        interval = SCENE_TIMING[self.quality][0]
+        instant = int(time.time()//interval)*interval
         if not moving and self.chart_key:
             instant = self.chart_key[2]
         key = (self.width(), self.height(), instant, tuple(location), labels, english, self.style_key, lines, self.balance)
-        if self.pending is not None:
-            if not self.pending.done():
-                return
-            image, counts = self.pending.result()
-            self.pending = None
-            # 计算期间窗口或观测地可能已切换。最多保留一个在途任务。
-            if self.pending_key == key:
-                self.chart, self.counts, self.chart_key = image, counts, key
-                self.update()
-        if self.chart_key != key:
-            self.pending_key = key
-            self.pending = self.renderer.submit(_render_chart, *key)
+        result = self.request_image(key,self.chart_key,_render_chart)
+        if result is not None:
+            self.chart,self.counts = result
+            self.chart_key = key
+            self.update()
 
     def sync(self, bounds, host, motion, location=BEIJING, labels=False, english=False, style='black', lines=True):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
@@ -353,11 +351,12 @@ class SkyFrame(Decoration):
         moving = motion and motion_allowed()
         self._sync_chart(location, labels, english, moving, lines)
         if moving:
+            interval = SCENE_TIMING[self.quality][1]
+            if self.meteor.timeline.updateInterval() != interval:
+                self.meteor.timeline.setUpdateInterval(interval)
             self.meteor.sync(self)
         else:
             self.meteor.stop()
 
     def paintEvent(self, event):
-        if self.chart is not None:
-            with QPainter(self) as p:
-                p.drawImage(0,0,self.chart)
+        self.paint_cached(self.chart)

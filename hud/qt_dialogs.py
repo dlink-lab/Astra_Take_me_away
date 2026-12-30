@@ -1583,6 +1583,14 @@ class DialogActions:
                 motion.setCheckable(True)
                 motion.setChecked(self.display_options.get('global_motion', True))
                 motion.triggered.connect(lambda checked: self._set_scene_option('global_motion', checked))
+                performance = scenes.addMenu('性能模式')
+                modes = QActionGroup(performance)
+                for key,label in (('quality','高画质'),('balanced','平衡（默认）'),('eco','节能')):
+                    option = performance.addAction(label)
+                    option.setCheckable(True)
+                    option.setChecked(self.display_options.get('scene_quality','balanced') == key)
+                    modes.addAction(option)
+                    option.triggered.connect(lambda checked, mode=key: self._set_scene_option('scene_quality',mode))
             if self.global_view and self.global_theme == 'cosmos':
                 for key, label, default in (('sky_lines','显示星座连线',True), ('sky_labels','显示星座名称',False)):
                     toggle = scenes.addAction(label)

@@ -6,7 +6,7 @@ import time
 from PySide6.QtCore import QEasingCurve, QPointF as P, QRect, QRectF, Qt, QTimeLine
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QRadialGradient
 
-from global_view import Decoration
+from global_view import CachedScene, Decoration, SCENE_TIMING
 from skin_scene import motion_allowed, tint
 import skin_ocean as ocean
 from skins import hud_theme
@@ -282,11 +282,11 @@ class _School(Decoration):
             paint_school(p,self.timeline.currentValue(),self.rightward)
 
 
-class OceanFrame(Decoration):
+class OceanFrame(CachedScene):
     def __init__(self):
-        super().__init__()
+        super().__init__('astra-sea')
         self.school = _School()
-        self.water = None
+        self.water = self.water_key = None
         self.night = False
 
     def suspend(self):
@@ -295,6 +295,7 @@ class OceanFrame(Decoration):
 
     def dispose(self):
         self.suspend()
+        self.renderer.shutdown(wait=True, cancel_futures=True)
         self.school.deleteLater()
         self.deleteLater()
 
@@ -302,19 +303,23 @@ class OceanFrame(Decoration):
         if bounds is None or bounds.width()<460 or bounds.height()<320:
             self.suspend()
             return
-        if self.night != night:
-            self.night = night
-            self.water = None
-            self.update()
+        self.night = night
         self.follow(bounds,host)
-        if motion and motion_allowed():
+        self._sync_water()
+        if self.water is not None and motion and motion_allowed():
+            interval = SCENE_TIMING[self.quality][2]
+            if self.school.timeline.updateInterval() != interval:
+                self.school.timeline.setUpdateInterval(interval)
             self.school.sync(self)
         else:
             self.school.stop()
 
+    def _sync_water(self):
+        key = (self.width(),self.height(),self.night)
+        result = self.request_image(key,self.water_key,render_ocean)
+        if result is not None:
+            self.water,self.water_key = result,key
+            self.update()
+
     def paintEvent(self,event):
-        # 窗口移动、滚动和鱼群动画都复用同一张水景。
-        if self.water is None or self.water.size()!=self.size():
-            self.water = render_ocean(self.width(),self.height(),self.night)
-        with QPainter(self) as p:
-            p.drawImage(0,0,self.water)
+        self.paint_cached(self.water)

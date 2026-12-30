@@ -177,6 +177,30 @@ class SkyTests(unittest.TestCase):
             sky.dispose()
             self.app.sendPostedEvents(None,QEvent.DeferredDelete)
 
+    def test_resize_keeps_cached_sky_until_settled_even_with_motion_off(self):
+        sky=SkyFrame()
+        try:
+            sky.resize(960,600)
+            def sync():sky._sync_chart(BEIJING,False,False,False)
+            sync()
+            sky.pending.result(timeout=5)
+            sync()
+            original=sky.chart
+            for w in range(970,1101,10):
+                sky.resize(w,600)
+                sync()
+                self.assertIsNone(sky.pending)
+                self.assertIs(sky.chart,original)
+            sky.resize_until=0
+            sync()
+            sky.pending.result(timeout=5)
+            sync()
+            self.assertEqual(sky.chart.size(),sky.size())
+            self.assertIsNone(sky.pending)
+        finally:
+            sky.dispose()
+            self.app.sendPostedEvents(None,QEvent.DeferredDelete)
+
     def test_random_passes_are_spaced_and_stable_during_motion(self):
         sky = SkyFrame()
         meteor = sky.meteor

@@ -480,5 +480,5 @@ class SceneRestart:
             self._fail(reason + '\n' + detail + '\n目标底色 ' + PALETTES[scene]['surface'])
         else:
             self.stop()
-            self.hud._theme_check_at = time.monotonic() + 8
+            self.hud._theme_check_at = float('inf')
             self.hud._theme_message('Codex 已重启，配色验证通过。')
