@@ -22,13 +22,14 @@ from hud_model import (
     build_hud_snapshot, display_options,
 )
 from live import visible_reply
+from message_match import MessageMatch
 from meter import Meter, ROOT
 from placement import OverlayPlacement
 from pricing import PriceCatalog
 from rate_filter import StableRate
 from release import RUST_CAPTURE
 from round_history import RoundBrowser
-from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
+from routing import AMBIGUOUS_HOST, DURABLE, IPCMonitor, UNIQUE_DOCUMENT, VISIBLE_MESSAGE, chat_document_title, current_title_matches, needs_chat_selection, resolve_thread
 from sizing import normalize_scale
 from skins import (
     DEFAULT_GLOBAL_THEME,
@@ -120,6 +121,8 @@ class RuntimeEngine:
         self.loading_since = None
         self.catalog_busy = False
         self.catalog_cache = CatalogRefresh(self.meter.home)
+        self.message_match = MessageMatch(self.meter.home)
+        self.ambiguous_ids = set()
         self.attached = False
         self.manual = False
         self.ever_matched = False
@@ -976,7 +979,13 @@ class RuntimeEngine:
                 and not (self.ipc.get('ids') or self.ipc.get('durable_ids'))
                 and chat_document_title(frame) in ('', self._remote_title)):
             return
-        ident, reason = resolve_thread(frame, self.sessions, self.ipc)
+        self.ambiguous_ids = set()
+
+        def evidence(candidates, lines):
+            self.ambiguous_ids = {row['id'] for row in candidates}
+            return self.message_match.match(candidates, lines, self.log_pool)
+
+        ident, reason = resolve_thread(frame, self.sessions, self.ipc, evidence=evidence)
         if reason in (DURABLE, AMBIGUOUS_HOST):
             self._unavailable_source(reason, frame)
             return
@@ -985,7 +994,8 @@ class RuntimeEngine:
             self.status = '正在识别当前对话'
         self.route_status = reason
         self.need_headers = reason != UNIQUE_DOCUMENT
-        self.route_source = 'ipc+header' if self.ipc.get('ids') else 'visible-header'
+        self.route_source = ('visible-message' if reason == VISIBLE_MESSAGE else
+                             'ipc+header' if self.ipc.get('ids') else 'visible-header')
         if (
             not ident
             and not frame.get('headers')
@@ -1003,7 +1013,11 @@ class RuntimeEngine:
             elif ident or frame.get('headers') or chat_document_title(frame) or view != previous_view:
                 self.reconnecting_thread = None
         if ident:
-            if view:
+            self.ambiguous_ids.clear()
+            if reason == VISIBLE_MESSAGE and view:
+                self.views.pop(view, None)
+            # 相同窗口内的两个同名对话可能复用页面节点，不能把消息命中提升为永久映射。
+            if view and reason != VISIBLE_MESSAGE:
                 self.views.pop(view, None)
                 self.views[view] = ident
                 if len(self.views) > 64:
@@ -1283,6 +1297,8 @@ class RuntimeEngine:
         self.ipc = {'connected': False, 'ids': []}
         self.notice = None
         self.catalog_cache = CatalogRefresh(self.meter.home)
+        self.message_match = MessageMatch(self.meter.home)
+        self.ambiguous_ids = set()
         self.catalog_busy = False
         self.start_catalog_refresh()
 

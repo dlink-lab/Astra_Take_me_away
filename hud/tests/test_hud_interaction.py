@@ -3200,6 +3200,24 @@ class HUDInteractionTests(unittest.TestCase):
         self.finish_animation()
         self.assertEqual(w._display_state, 'pill')
 
+    def test_ambiguous_choices_first_with_distinct_suffixes(self):
+        w = self.w
+        a, b = '10000000-0000-7000-8000-000012345678', '10000000-0000-7000-8000-000087654321'
+        w.sessions = [dict(id='other', name='对话甲'), dict(id=a, name='同一标题'), dict(id=b, name='同一标题')]
+        w.follow = True
+        w.ambiguous_ids = {a, b}
+        with patch.object(w, 'bind') as bind:
+            w.choose()
+            picker = w.selector
+            self.assertIn('同名候选', picker._list.item(0).text())
+            self.assertIn('12345678', picker._list.item(0).text())
+            self.assertIn('87654321', picker._list.item(1).text())
+            self.assertIn('对话甲', picker._list.item(2).text())
+            point = picker._list.visualItemRect(picker._list.item(1)).center()
+            QTest.mouseClick(picker._list.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+            self.app.processEvents()
+            bind.assert_called_once_with(b, manual=True)
+
     def test_selecting_a_chat_finishes_after_mouse_release_then_disposes_the_picker(self):
         w = self.w
         w.sessions = [dict(id='chat-a', name='对话甲'), dict(id='chat-b', name='对话乙')]
