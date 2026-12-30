@@ -251,7 +251,7 @@ class SceneAdaptationTests(unittest.TestCase):
                         p.fillRect(0,0,width,40,QColor(wrong))
                         p.fillRect(0,0,160,height,QColor(wrong))
                     p.drawImage(0,0,layer)
-                colors = sample_regions(SimpleNamespace(sample=pixels),1,bounds,layer)
+                colors = sample_regions(SimpleNamespace(sample=pixels),1,bounds,layer,native_body=True)
                 self.assertEqual({k for k,v in colors.items() if not surface_matches(scene,v)},
                                  {'左侧','顶部'} if bad_edges else set())
 
@@ -294,14 +294,21 @@ class SceneAdaptationTests(unittest.TestCase):
                         image = QImage(width,height,QImage.Format_RGB32)
                         image.fill(QColor(color))
                         self.assertEqual(surface_matches(scene,color),color not in wrong)
+                        layer = None
                         with QPainter(image) as p:
                             if scene == 'cosmos':
                                 paint_sky(p,width,height,timestamp=1798563975,style=surface_style(color))
                             else:
-                                p.drawImage(0,0,render_ocean(width,height))
-                        desktop = SimpleNamespace(sample=lambda points,*a,**kw:
-                                                  [image.pixelColor(x,y).name() for x,y in points])
-                        measured = sample_surface(desktop,1,dict(x=0,y=0,width=width,height=height))
+                                layer = render_ocean(width,height)
+                                p.drawImage(0,0,layer)
+                        calls = []
+                        def sample(points,allowed,*,require_foreground,with_positions=False):
+                            calls.append(len(points))
+                            values = [(x,y,image.pixelColor(x,y).name()) for x,y in points]
+                            return values if with_positions else [c for _,_,c in values]
+                        measured = sample_surface(SimpleNamespace(sample=sample),1,
+                                                  dict(x=0,y=0,width=width,height=height),layer)
+                        self.assertEqual(calls,[7])
                         self.assertEqual(surface_matches(scene,measured),color not in wrong,measured)
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
@@ -362,10 +369,10 @@ class SceneAdaptationTests(unittest.TestCase):
         self.assertGreater(dots(dark,46,1),dots(sky('black','#181818'),46,1))
         day, night = (render_ocean(960,600,night=n) for n in (False, True))
         self.assertNotEqual(day, night)
-        self.assertGreater(night.pixelColor(597,21).blue(),day.pixelColor(597,21).blue())
+        self.assertGreater(night.pixelColor(475,21).blue(),day.pixelColor(475,21).blue())
         for image in (day,night):
-            self.assertEqual(image.pixelColor(480,290).alpha(),0)
-            self.assertEqual(image.pixelColor(480,500).alpha(),0)
+            self.assertLess(image.pixelColor(480,290).alpha(),image.pixelColor(480,500).alpha())
+            self.assertLessEqual(image.pixelColor(480,500).alpha(),50)
 
     def test_theme_codes_are_separate_and_contain_only_preset_data(self):
         self.assertNotIn('sync_codex_theme',display_options({'sync_codex_theme':True}))

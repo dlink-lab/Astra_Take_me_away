@@ -12,6 +12,10 @@ import skin_ocean as ocean
 from skins import hud_theme
 
 
+SUN_X = .495
+WAVE_HEIGHT = 40
+
+
 def _surface(p, w, horizon, night):
     # 让太阳露出水面，在标题和工具按钮之间留出一条清透的天空。
     sky = QLinearGradient(0, 0, 0, horizon+15)
@@ -25,7 +29,7 @@ def _surface(p, w, horizon, night):
         for dx,dy,size in ((-1.5,0,.68),(-.6,-.32,1.),(.5,0,.81),(1.42,.12,.55)):
             ocean.disk(p, x+dx*r, y+dy*r, r*size, tint('white', 135))
 
-    x, y = w*.622, horizon-5
+    x, y = w*SUN_X, horizon-5
     radius = min(30.,horizon*.39)
     halo = QRadialGradient(P(x,y), radius*3.6)
     halo.setColorAt(0, tint('#9cdeff' if night else '#fffba8', 204))
@@ -44,7 +48,7 @@ def _surface(p, w, horizon, night):
 
 def _wave_strip(p, w, night):
     # 窗口顶部只占 40 个逻辑像素，避开第二行标签。两侧菜单和窗口按钮下渐隐。
-    height = 40
+    height = WAVE_HEIGHT
     horizon = 26
     p.save()
     band = QRectF(0,0,w,height)
@@ -60,7 +64,7 @@ def _wave_strip(p, w, night):
     ripple = ocean.wave(w,1.8,98).translated(0,horizon+4)
     p.strokePath(ripple, ocean.stroke(tint('white',126),1.0))
     fade = QLinearGradient(0,0,w,0)
-    for pos,alpha in ((0,8),(.23,14),(.36,50),(.56,98),(.622,158),
+    for pos,alpha in ((0,8),(.23,14),(.36,50),(SUN_X,158),(.56,98),
                       (.69,81),(.79,19),(.90,12),(1,6)):
         fade.setColorAt(pos,QColor(0,0,0,alpha))
     p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
@@ -68,24 +72,50 @@ def _wave_strip(p, w, night):
     p.restore()
 
 
+def _sunlit_water(p, w, depth, night):
+    # 水面保持原生浅海蓝，越靠近海床和两侧，蓝色越深。
+    water = QRectF(0,0,w,depth)
+    sea = QLinearGradient(0,0,0,depth)
+    for y,alpha in ((0,0),(.19,10),(.45,24),(.70,41),(.93,57),(1,58)):
+        sea.setColorAt(y,tint('#062955' if night else '#00368D', alpha))
+    p.fillRect(water,sea)
+    sides = QLinearGradient(0,0,w,0)
+    for x,alpha in ((0,255),(.12,240),(.29,202),(.74,202),(.92,247),(1,255)):
+        sides.setColorAt(x,QColor(0,0,0,alpha))
+    p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
+    p.fillRect(water,sides)
+
+    # 按浮窗的六个入水点绘制向左下方散开的斜光。主要用透出底色的方式
+    # 提亮光路，浅水中的亮边只轻叠一层，避免同时冲淡标题和正文。
+    for x,width,slant in ocean.SUNLIGHT_BANDS:
+        start = w*x
+        span = w*width/365
+        length = depth*(.58 + width/210)
+        drift = min(length/263,w/460)
+        end = start - slant*drift
+        path = QPainterPath()
+        path.addPolygon(ocean.poly((start,0),(start+span,0),
+                                   (end+span,length),(end-40*drift,length)))
+        beam = QLinearGradient(0,0,0,length)
+        light = QLinearGradient(0,0,0,length)
+        for pos,cut,glow in ((0,239,14),(.18,220,18),(.45,181,13),(.75,70,4),(1,0,0)):
+            beam.setColorAt(pos,QColor(0,0,0,cut))
+            light.setColorAt(pos,tint('#66caff' if night else '#f5ffff',glow))
+        p.setCompositionMode(QPainter.CompositionMode_DestinationOut)
+        p.fillPath(path,beam)
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+        p.fillPath(path,light)
+
+
 def _edge_water(p, w, h, night):
-    # 水光与气泡只占两侧窄边。中间直接露出原生底色，缩放时也不会盖住正文。
+    # 近处的气泡留在两侧，中央只保留水色和阳光。
     edge = min(74.,w*.07)
     rng = Random(702)
     for side in (1,-1):
         p.save()
         p.translate(0 if side==1 else w,0)
         p.scale(side,1)
-        p.setClipRect(QRectF(0,40,edge,h-40))
-        for i in range(3):
-            x = edge*(.1+i*.24)
-            length = min(h*.45,360)*rng.uniform(.55,1.)
-            beam = QPainterPath()
-            beam.addPolygon(ocean.poly((x,40),(x+edge*.18,40),(x*.74,40+length),(x*.25,40+length)))
-            light = QLinearGradient(0,40,0,40+length)
-            light.setColorAt(0,tint('#51b1e5' if night else 'white',20))
-            light.setColorAt(1,Qt.transparent)
-            p.fillPath(beam,light)
+        p.setClipRect(QRectF(0,WAVE_HEIGHT,edge,h-WAVE_HEIGHT))
         groups = max(3,round(h/148))
         p.setOpacity(.24)
         for i in range(groups):
@@ -155,6 +185,16 @@ def render_ocean(w,h,night=False):
     with QPainter(image) as p:
         p.setRenderHint(QPainter.Antialiasing)
         _wave_strip(p,w,night)
+        # 只有柔光和渐变使用小画布，合成到静态缓存后不随鱼群动画重算。
+        depth = h-WAVE_HEIGHT
+        scale = min(1., 720/w, 540/depth)
+        light = QImage(round(w*scale),round(depth*scale),image.format())
+        light.fill(Qt.transparent)
+        with QPainter(light) as q:
+            q.setRenderHint(QPainter.Antialiasing)
+            _sunlit_water(q,light.width(),light.height(),night)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawImage(QRectF(0,WAVE_HEIGHT,w,depth),light)
         _edge_water(p,w,h,night)
         # 独立合成礁石，保留珊瑚的暖色，不加深输入框下方的水色。
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)

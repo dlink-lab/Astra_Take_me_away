@@ -55,24 +55,57 @@ class OceanTests(unittest.TestCase):
             with self.subTest(width=w):
                 layer = render_ocean(w,h)
                 self.assertEqual(layer, render_ocean(w,h))
-                # 标签、正文和输入区中央必须完全透出原生背景。
+                # 保留轻微的水深变化，但不让光束和波峰洗白标题、正文或输入框。
                 centre = layer.copy(w//4,40,w//2,h-60)
-                self.assertFalse(any(bytes(centre.constBits())[3::4]))
+                self.assertLessEqual(max(bytes(centre.constBits())[3::4]), 50)
                 tabs = layer.copy(int(w*.09),44,int(w*.82),52)
-                self.assertFalse(any(bytes(tabs.constBits())[3::4]))
+                self.assertLessEqual(max(bytes(tabs.constBits())[3::4]), 20)
                 edge = layer.copy(0,70,int(w*.08),h//2)
                 self.assertTrue(any(bytes(edge.constBits())[3::4]))
                 canvas = QImage(w,h,QImage.Format_RGB32)
                 canvas.fill(QColor(PALETTES['ocean']['surface']))
                 with QPainter(canvas) as p:
                     p.drawImage(0,0,layer)
-                sun = canvas.pixelColor(round(w*.622),21)
+                sun = canvas.pixelColor(round(w*.495),21)
                 water = canvas.pixelColor(w//2,h//2)
                 sand = canvas.pixelColor(w//2,h-3)
                 self.assertGreater(sun.red(), sun.blue())
                 self.assertGreater(water.blue(), water.red())
                 self.assertGreater(water.lightness(), 185)
                 self.assertGreater(sand.red(), sand.blue())
+                # 光束斜穿同一纵列，水深改用整行的平均颜色比较。
+                def row_red(y):
+                    return sum(canvas.pixelColor(round(w*x/100),round(h*y)).red()
+                               for x in range(25,75))/50
+                shallow, middle, deep = map(row_red,(.20,.52,.90))
+                self.assertGreater(shallow-middle, 4)
+                self.assertGreater(middle-deep, 12)
+                self.assertGreater(canvas.pixelColor(w//3,round(h*.90)).blue()-deep,60)
+                self.assertLess(canvas.pixelColor(w//10,round(h*.90)).red(),deep)
+                # 宽光带向左下方移动，接近海床时淡出。
+                def sunlight(depth):
+                    y = round(40+(h-40)*depth)
+                    return canvas.pixelColor(round(w*.38),y).red()-canvas.pixelColor(round(w*.64),y).red()
+                self.assertLess(sunlight(.06),-2)
+                self.assertGreater(sunlight(.33),7)
+                self.assertLessEqual(abs(sunlight(.94)),1)
+
+    def test_underwater_text_contrast_after_compositing(self):
+        from transparent import contrast
+        layer = render_ocean(1100,740)
+        def painted(field):
+            image = QImage(layer.size(),QImage.Format_RGB32)
+            image.fill(QColor(PALETTES['ocean'][field]))
+            with QPainter(image) as painter:
+                painter.drawImage(0,0,layer)
+            return image
+        bg = painted('surface')
+        for field in ('ink','accent'):
+            text = painted(field)
+            for y in range(42,720,11):
+                for x in range(240,860,17):
+                    ratio = contrast(text.pixelColor(x,y).name(),bg.pixelColor(x,y).name())
+                    self.assertGreaterEqual(ratio,4.5,(field,x,y))
 
     def test_blue_body_green_links_and_original_sea_background(self):
         from skins import hud_theme

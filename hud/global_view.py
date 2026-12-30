@@ -44,8 +44,12 @@ def _body_points(bounds):
             ((.27,.31),(.34,.67),(.43,.44),(.53,.58),(.63,.24),(.70,.49),(.76,.64))]
 
 
-def sample_surface(desktop, hwnd, bounds):
-    return background_color(desktop.sample(_body_points(bounds), {hwnd}, require_foreground=False))
+def sample_surface(desktop, hwnd, bounds, layer=None):
+    points = _body_points(bounds)
+    if layer is not None:
+        # 沿用七个样本，扣除缓存中的水深渐变与光束后再校验原生配色。
+        return native_color(desktop, hwnd, bounds, layer, points)
+    return background_color(desktop.sample(points, {hwnd}, require_foreground=False))
 
 
 def native_color(desktop, hwnd, bounds, layer, points):
@@ -81,7 +85,6 @@ def surface_matches(scene, color):
         return False
     r,g,b = (sample-target for sample,target in zip(rgb(color), rgb(PALETTES[scene]['surface'])))
     if scene == 'ocean':
-        # 正文不再覆盖水色，直接比对原生底色。
         return max(abs(r),abs(g),abs(b)) <= 12
     return max(abs(r),abs(g),abs(b)) <= 8
 

@@ -1038,9 +1038,13 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 layer = sky.chart if sky.isVisible() else None
                 self._surface_task = sky.sampler.submit(global_cosmos.sample_sky, self.desktop_colors,
                                                         hwnd, native, layer, sky.balance)
-            elif self.scene_restart.checking and not sky:
+            elif not sky:
                 layer = self.global_view.water if self.global_view.isVisible() else None
-                self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd, native, layer)
+                if self.scene_restart.checking:
+                    self._surface_task = self.log_pool.submit(sample_regions, self.desktop_colors, hwnd,
+                                                              native, layer, native_body=True)
+                else:
+                    self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native, layer)
             else:
                 self._surface_task = self.log_pool.submit(sample_surface, self.desktop_colors, hwnd, native)
 

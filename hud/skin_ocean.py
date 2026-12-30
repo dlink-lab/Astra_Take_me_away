@@ -26,6 +26,11 @@ COST_INSET = 4
 MARINE_INK = '#104756'
 OUTLINE_SCALE = .9
 NAVY, BLUE, AQUA, CORAL = '#0d2a3f', '#07699e', '#3ea9d1', '#e86642'
+# 入水位置、浮窗参考宽度及向左偏移量。全局海洋也沿用这六束阳光。
+SUNLIGHT_BANDS = (
+    (.06,25,94), (.29,8,104), (.44,49,111),
+    (.62,15,91), (.76,31,90), (.95,9,47),
+)
 
 
 def stroke(ink, width=1.4):
@@ -251,14 +256,7 @@ def shell(p, w, h, t, pill, compact, stops):
             light.setColorAt(0, tint('white', 142))
             light.setColorAt(0.45, tint('white', 89))
             light.setColorAt(1, tint('white', 0))
-            for x, width, slant in (
-                (0.06, 25, 94),
-                (0.29, 8, 104),
-                (0.44, 49, 111),
-                (0.62, 15, 91),
-                (0.76, 31, 90),
-                (0.95, 9, 47),
-            ):
+            for x, width, slant in SUNLIGHT_BANDS:
                 start = x * w
                 beam = QPainterPath()
                 beam.addPolygon(
