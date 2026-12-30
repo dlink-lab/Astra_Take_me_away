@@ -10,6 +10,7 @@ import uuid
 UUID=re.compile(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$',re.I)
 
 UNIQUE_DOCUMENT = '当前文档标题已校验'
+VISIBLE_MESSAGE = '同名对话 · 可见消息已校验'
 DURABLE = 'Durable 对话 · 暂无本地用量数据'
 AMBIGUOUS_HOST = '多个来源待确认 · 请选对话'
 
@@ -59,7 +60,7 @@ class ActiveRoutes:
             (durable if host == 'durable' else local).add(ident)
         return dict(connected=self.connected, ids=sorted(local), durable_ids=sorted(durable), version=self.version)
 
-def resolve_thread(frame,sessions,ipc):
+def resolve_thread(frame,sessions,ipc,*,evidence=None):
     """The active window's unique header outranks IPC, which can retain cached routes."""
     document = chat_document_title(frame)
     headers = {normalized(v) for v in frame.get('headers', []) if v}
@@ -83,11 +84,20 @@ def resolve_thread(frame,sessions,ipc):
     matches={s['id'] for s in candidates}
     ids=set(ipc.get('ids',[])) if ipc.get('connected') else set()
     if len(matches)>1:
-        lines={normalized(v) for v in frame.get('text','').splitlines()}
+        # UIA 也会返回标题和侧栏条目。它们不能充当独立的正文证据。
+        excluded = titles | {normalized(s.get('name')) for s in sessions}
+        content = [v for v in frame.get('text','').splitlines() if normalized(v) not in excluded]
+        lines={normalized(v) for v in content}
         anchored={s['id'] for s in candidates if any(a in lines for a in s.get('anchors',[]))}
-        if len(anchored)==1:return next(iter(anchored)),'同名对话 · 消息锚点已校验'
         mapped=frame.get('mapped_thread')
         native=(matches & ids)-set(frame.get('ipc_conflicts',[]))
+        visible = evidence(candidates, content) & matches if evidence else set()
+        if visible:
+            if (len(visible)>1 or (anchored and visible.isdisjoint(anchored))
+                    or (native and visible.isdisjoint(native))):
+                return None,'同名标识冲突 · 右键可手动固定'
+            return next(iter(visible)),VISIBLE_MESSAGE
+        if len(anchored)==1:return next(iter(anchored)),'同名对话 · 消息锚点已校验'
         if mapped in matches:
             if len(native)==1 and mapped not in native:return None,'同名标识冲突 · 右键可手动固定'
             return mapped,'同名对话 · 页面标识已校验'

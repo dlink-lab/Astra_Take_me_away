@@ -1083,6 +1083,8 @@ EN = {
     "无法读取 Codex 窗口": "Cannot read Codex window",
     "请将 Codex 恢复到前台，并确认两款应用以相同的普通用户权限运行。": "Bring Codex to the foreground. Run both apps as the same non-admin user.",
     "同名对话待识别": "Ambiguous chat",
+    "同名候选": "Same-title chat",
+    "可见消息已校验": "Visible messages verified",
     "同名标识冲突": "Chat IDs conflict",
     "右键可手动固定": "Right-click to pin a chat",
     "目录读取失败": "Cannot read index",

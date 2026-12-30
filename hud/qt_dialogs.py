@@ -192,7 +192,9 @@ class _ChatPickerDialog(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self._theme = theme
         self.ui = parent.ui
-        self._sessions = list(sessions)
+        # 只调整手选列表，不把列表顺序当作自动绑定证据。
+        self._candidates = parent.ambiguous_ids if follow else set()
+        self._sessions = sorted(sessions, key=lambda row: row['id'] not in self._candidates)
         self._durable = {ident: dict(name=name) for ident, name in parent.durable_sessions.items()}
         for ident in parent.ipc.get('durable_ids', ()):
             self._durable.setdefault(ident, dict(name=ident[:8]))
@@ -318,6 +320,8 @@ class _ChatPickerDialog(QWidget):
                 continue
             if durable:
                 caption = self.ui('Durable · 只读') + '  ·  ' + short
+            elif ident in self._candidates:
+                caption = self.ui('同名候选') + '  ·  ' + short + '…' + ident[-8:]
             else:
                 caption = short + (self.ui('  · 当前') if ident == self._current else '')
             if project and project != name:
