@@ -272,6 +272,10 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         self._scene_config_stamp = None
         self._surface_task = None
         self._scene_host = self._scene_color = self._scene_style = None
+        self._scene_pid = self._pending_style = None
+        self._scene_grace = QTimer(self)
+        self._scene_grace.setSingleShot(True)
+        self._scene_grace.timeout.connect(self._expire_scene)
         self.palette_dialog = None
         self.restart_dialog = None
         self.scene_restart = SceneRestart(self)
@@ -460,16 +464,33 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         p = self.pos()
         return (p.x(), p.y())
 
+    def _expire_scene(self):
+        view = self._waiting_view or self.global_view
+        if view:
+            view.suspend()
+
     def _park_scene(self):
         # 输入栏短暂消失或切到别的应用时，只保留原窗口上的静态层。
         # 不在后台重绘、采样或唤起隐藏窗口。窗口失效或最小化时立即隐藏。
         view = self._waiting_view or self.global_view
-        native = (client_frame(self.host) if view.isVisible() and (self._waiting_view or self._scene_ready())
-                  and self.capture_diagnostic.get('state') == 'connected'
-                  and self.host and self.host.get('hwnd') == self._scene_host else None)
+        # 采集器断开会清除会话锚点。仅凭上次的 HWND 和 PID 复核原生窗口，
+        # 允许短暂保留静态图，不延长会话信息的显示，也不反复重置宽限时间。
+        state = self.capture_diagnostic.get('state')
+        transient = state in ('uia','stalled','exited')
+        host = self.host
+        if transient and not host and self._scene_pid:
+            host = dict(hwnd=self._scene_host, pid=self._scene_pid)
+        native = (client_frame(host) if view.isVisible() and (self._waiting_view or self._scene_ready())
+                  and (transient or state == 'connected')
+                  and host and host.get('hwnd') == self._scene_host else None)
         if not native or native['width'] < 460 or native['height'] < 320:
+            self._scene_grace.stop()
             view.suspend()
             return
+        if not transient:
+            self._scene_grace.stop()
+        elif not self._scene_grace.isActive():
+            self._scene_grace.start(1500)
         frame = _qt_host_frame(native, QApplication.screens())
         view.pause_motion()
         view.follow(QRect(frame['x'],frame['y'],frame['width'],frame['height']),self._scene_host)
@@ -935,6 +956,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
 
     # --- Preference actions ---
     def _reset_scene_check(self):
+        self._scene_grace.stop()
+        self._pending_style = None
         self._clear_waiting_view()
         if self.restart_dialog:
             self.restart_dialog.close()
@@ -953,6 +976,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
     def _check_scene_background(self, native):
         # 仅在宿主可见时后台采样，切窗丢弃旧结果，不在界面线程等待桌面取色。
         hwnd = self.host['hwnd']
+        self._scene_pid = self.host.get('pid')
         self.scene_restart.follow(self.host.get('pid'))
         now = time.monotonic()
         size = native.get('width'),native.get('height')
@@ -970,7 +994,8 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             changed = self._scene_config_stamp not in (None,stamp)
             self._scene_config_stamp = stamp
         if self._scene_host != hwnd or resized or changed:
-            if sky:
+            self._pending_style = None
+            if sky and (self._scene_host != hwnd or resized):
                 sky.balance = None
             if self._surface_task is not None:
                 self._surface_task.cancel()
@@ -984,14 +1009,24 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
                 return
             sample = self._surface_task.result()
             self._surface_task = None
-            if sky and isinstance(sample,tuple):
+            has_balance = sky and isinstance(sample,tuple)
+            if has_balance:
                 sample,balance = sample
-                if all(sample.values()):
-                    sky.set_balance(balance)
             color = sample.get('正文') if isinstance(sample,dict) else sample
             if color:
+                # 正文偶尔会采到代码块或弹层。已显示的场景换色前复核一次，
+                # 首次识别、手动切换及重启验证仍直接使用当前样本。
+                style = surface_style(color, self._scene_style)
+                if (self._scene_ready() and not self.scene_restart.checking
+                        and style != self._scene_style and style != self._pending_style):
+                    self._pending_style = style
+                    self._theme_check_at = now + .6
+                    return
+                self._pending_style = None
+                if has_balance and all(sample.values()):
+                    sky.set_balance(balance)
                 self._scene_color = color
-                self._scene_style = surface_style(color, self._scene_style)
+                self._scene_style = style
                 if self._scene_matched():
                     self.scene_restart.pending_pid = None
                 if self.scene_restart.checking:
@@ -1055,6 +1090,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
         return '等待深色背景' if self.global_theme == 'cosmos' else '等待浅色背景'
 
     def _sync_global_view(self, *, periodic=False):
+        self._scene_grace.stop()
         native = client_frame(self.host) if self.visible and self.app_active else None
         if not native or not self._claim_scene():
             self.global_view.suspend()
@@ -1975,6 +2011,7 @@ class QtHUDWindow(QWidget, RuntimeEngine, DialogActions, HUDPainting):
             self._poll_timer,
             self._catalog_timer,
             self._appear_timer,
+            self._scene_grace,
         ):
             t.stop()
         self._tooltip.close()

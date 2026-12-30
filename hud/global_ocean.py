@@ -313,6 +313,9 @@ class _School(Decoration):
         self.timeline.start()
 
     def stop(self):
+        # 游到一半被切窗打断时，避免继续等待整段游程和休息时间。
+        if self.isVisible():
+            self.next_at = min(self.next_at, time.monotonic() + 2)
         self.timeline.stop()
         self.hide()
 

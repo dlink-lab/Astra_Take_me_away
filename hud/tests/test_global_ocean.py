@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -286,6 +287,7 @@ class OceanTests(unittest.TestCase):
                                              native['y']+round(pt.y()*native['height']/h))
                         self.assertEqual(user.WindowFromPoint(hit),hwnd)
                     sea.sync(area,hwnd,False)
+                    self.assertLessEqual(sea.school.next_at, time.monotonic() + 2)
                     self.assertFalse(sea.school.isVisible())
                     self.assertEqual(sea.school.timeline.state(),sea.school.timeline.State.NotRunning)
                 sea.sync(None,hwnd,True)

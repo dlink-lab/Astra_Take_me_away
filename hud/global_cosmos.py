@@ -254,6 +254,9 @@ class _Meteor(Decoration):
         self.next_at = time.monotonic() + self.rng.uniform(4, 10)
 
     def stop(self):
+        # 被切窗打断的流星按首次出场的节奏补一次，正常结束仍保持低频。
+        if self.isVisible():
+            self.next_at = min(self.next_at, time.monotonic() + self.rng.uniform(4, 10))
         self.timeline.stop()
         self.hide()
 
