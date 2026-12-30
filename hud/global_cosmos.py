@@ -318,8 +318,11 @@ class SkyFrame(CachedScene):
             return
         self.balance = value
 
-    def suspend(self):
+    def pause_motion(self):
         self.meteor.stop()
+
+    def suspend(self):
+        self.pause_motion()
         self.hide()
 
     def dispose(self):

@@ -62,7 +62,7 @@ class OceanTests(unittest.TestCase):
                     self.assertGreater(min(alpha), 0)
                     self.assertLessEqual(max(alpha), 70)
                 canvas = QImage(w,h,QImage.Format_RGB32)
-                canvas.fill(QColor('#d5f7fc'))
+                canvas.fill(QColor('#c5f2fa'))
                 with QPainter(canvas) as p:
                     p.drawImage(0,0,layer)
                 sun = canvas.pixelColor(round(w*.714),min(76,max(52,round(h*.07)))-8)
@@ -80,6 +80,8 @@ class OceanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             w = QtHUDWindow(home=Path(folder)/'home', data=Path(folder)/'data', start_services=False)
             try:
+                w.meter.home.mkdir(exist_ok=True)
+                (w.meter.home/'config.toml').write_text('[desktop]\n')
                 w.set_skin('forest')
                 for click, expected in (('ocean','ocean'), ('cosmos','cosmos'),
                                         ('ocean','ocean'), ('off','off')):

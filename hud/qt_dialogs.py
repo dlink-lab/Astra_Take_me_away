@@ -490,9 +490,10 @@ class _ScrollableSettings(QDialog):
 class ScenePaletteDialog(_ScrollableSettings):
     """Optional, user-initiated native appearance handoff for the current scene."""
 
-    def __init__(self, hud, restore=False):
-        super().__init__(hud, 468 if hud.ui.en else 418, 18, 12)
+    def __init__(self, hud, restore=False, *, simple=False):
+        super().__init__(hud, 352 if simple else 468 if hud.ui.en else 418, 18, 12)
         self.skin = None if restore else hud.global_theme
+        self.simple = simple
         t = hud._active_theme()
         self.setWindowTitle('恢复原配色' if restore else '全局主题配色')
         self.setStyleSheet(self.scroll_style(t) + f"""
@@ -503,6 +504,9 @@ class ScenePaletteDialog(_ScrollableSettings):
         """ + control_styles(t))
         title = QLabel('恢复 Codex 原配色' if restore else
                        '星空典藏 · 推荐深色' if self.skin=='cosmos' else '海洋世界 · 推荐浅色')
+        if simple:
+            title.setText('已恢复原配色' if restore else
+                          '已应用星空典藏' if self.skin=='cosmos' else '已应用海洋世界')
         title.setObjectName('title')
         self.body.addWidget(title)
         problem = None if restore else hud.scene_restart.problem
@@ -512,13 +516,10 @@ class ScenePaletteDialog(_ScrollableSettings):
             reason.setWordWrap(True)
             reason.setTextFormat(Qt.PlainText)
             self.body.addWidget(reason)
-        if not restore:
+        if not restore and not simple:
             self.add_colors()
-        note = QLabel('将恢复备份中的明暗模式、配色和已记录的对比度，覆盖这些项目后来的修改。' if restore else
-                      '将备份原配色和对比度，应用推荐配色与明暗模式，关闭窗口透明效果。保留无障碍设置。')
-        note.setWordWrap(True)
-        self.body.addWidget(note)
-        warning = QLabel('请先保存工作。将向 Codex 发送 Ctrl+Q 退出，可能中断任务。')
+        warning = QLabel('保存工作后重启 Codex，即可看到新配色。' if simple else
+                         '请先保存工作。将向 Codex 发送 Ctrl+Q 退出，可能中断任务。')
         warning.setObjectName('status')
         warning.setWordWrap(True)
         self.body.addWidget(warning)
@@ -528,14 +529,14 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.status.setWordWrap(True)
         self.status.setObjectName('status')
         self.body.addWidget(self.status)
-        if not restore:
+        if not restore and not simple:
             self.add_manual_options()
         later = QPushButton('稍后')
         later.clicked.connect(self.reject)
         later.setDefault(True)
         self.footer.addWidget(later)
         self.footer.addStretch()
-        apply = QPushButton('恢复原配色并重启 Codex' if restore else
+        apply = QPushButton('重启 Codex' if simple else '恢复原配色并重启 Codex' if restore else
                             '重新应用并重启 Codex' if problem else '应用配色并重启 Codex')
         apply.setObjectName('done')
         apply.setAutoDefault(False)
@@ -543,7 +544,8 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.footer.addWidget(apply)
 
     def restart(self):
-        error = self.hud.scene_restart.start(self.skin, int(self.winId()))
+        error = self.hud.scene_restart.start(self.skin, int(self.winId()),
+                                             already_applied=self.simple)
         if error:
             self.ui.set(self.status, error)
             return
@@ -594,7 +596,7 @@ class ScenePaletteDialog(_ScrollableSettings):
         self.body.addLayout(manual)
 
     def update_background(self, color):
-        if self.skin is None:
+        if self.simple or self.skin is None:
             return
         self.background.setText(self.ui('当前背景近似色')+'   '+(color.upper() if color else '—')+
                                 '   ·   '+self.ui(self.hud._scene_status()))
@@ -1505,7 +1507,7 @@ class DialogActions:
                 self._sync_global_view()
         dialog.deleteLater()
 
-    def _show_scene_palette(self, *, restore=False):
+    def _show_scene_palette(self, *, restore=False, simple=False):
         if not self.global_view and not restore:
             return
         if self.scene_restart.checking:
@@ -1518,7 +1520,7 @@ class DialogActions:
         self._theme_check_at = 0
         if self.palette_dialog:
             self.palette_dialog.deleteLater()
-        self.palette_dialog = ScenePaletteDialog(self, restore)
+        self.palette_dialog = ScenePaletteDialog(self, restore, simple=simple)
         self.palette_dialog.show_beside_hud(bottom=False)
 
     def _build_context_menu(self):
@@ -1576,7 +1578,7 @@ class DialogActions:
                 if self.global_theme == 'cosmos' and self.global_view.balance:
                     scenes.addAction('已启用星空边缘校色').setEnabled(False)
                 scenes.addAction('全局主题配色…').triggered.connect(self._show_scene_palette)
-            if (self.meter.data / BACKUP).is_file():
+            if (self.meter.data / BACKUP).is_file() and not self.scene_restart.managed:
                 scenes.addAction('恢复原配色…').triggered.connect(lambda: self._show_scene_palette(restore=True))
             if self.global_view:
                 motion = scenes.addAction('全局动效')

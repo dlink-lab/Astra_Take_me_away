@@ -65,8 +65,8 @@
 <summary>如何切换或恢复配色？</summary>
 
 1. 首次安装请下载[最新正式版](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest)。已有安装可在 **设置与更新** 中检查更新。
-2. 如果主题与底色不匹配，可选 **稍后**。如需应用推荐配色，请先保存工作，再选择 **应用配色并重启 Codex**。Astra 会备份原配色，并在重启后检查窗口底色。
-3. 在 **Codex 全局主题** 中选择 **关闭** 可隐藏场景。若要还原底色，请选 **恢复原配色…** 并确认重启。
+2. 主动选择全局主题后，Astra 会备份并应用配色。如果需要重启，请先保存工作，点 **重启 Codex** 或 **稍后**。
+3. 选择 **关闭** 或正常退出 Astra 会自动恢复原配色。若窗口未立即变色，下次打开 Codex 时生效。
 
 </details>
 
@@ -201,8 +201,8 @@ Right-click the HUD and open **Theme → Codex global theme**. Astra saves the w
 <summary>How do I switch colors or restore my original palette?</summary>
 
 1. For a new installation, start with the [latest stable release](https://github.com/zhaotingding/Astra_Take_me_away/releases/latest). Existing users can check for updates in **Settings & updates**.
-2. If the background doesn’t match, choose **Later** to keep your current colors. To apply the suggested palette, save your work first, then choose **Apply colors and restart Codex**. Astra backs up your colors and checks the window after restart.
-3. Choose **Off** under **Codex global theme** to hide the scene. To restore the previous palette, choose **Restore original colors…** and confirm the restart.
+2. Selecting a global theme backs up your original colors and applies the new palette. If prompted, save your work and choose **Restart Codex** or **Later**.
+3. Choose **Off** or quit Astra normally to restore your original colors. If the window stays unchanged, reopen Codex to load them.
 
 </details>
 

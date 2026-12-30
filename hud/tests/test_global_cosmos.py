@@ -299,6 +299,8 @@ class SkyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
             try:
+                w.meter.home.mkdir(exist_ok=True)
+                (w.meter.home/'config.toml').write_text('[desktop]\n')
                 w.set_skin('ocean')
                 def global_menu(menu):
                     themes = next(a.menu() for a in menu.actions() if a.text()==w.ui('外观主题'))

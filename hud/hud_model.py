@@ -329,6 +329,8 @@ def display_options(raw=None):
         options['sky_labels'] = True
     if raw.get('scene_quality') in ('quality','eco'):
         options['scene_quality'] = raw['scene_quality']
+    if raw.get('manage_scene_palette') is True:
+        options['manage_scene_palette'] = True
     hidden_tips = raw.get('hidden_scene_tips')
     if isinstance(hidden_tips, list) and hidden_tips:
         options['hidden_scene_tips'] = [k for k in ('cosmos','ocean') if k in hidden_tips]

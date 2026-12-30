@@ -45,15 +45,16 @@ def _surface(p, w, horizon, night):
 def _water(p, w, h, y, night):
     # 顶部双层波峰。沿海面向下拉出长短不一、逐渐消散的透光带。
     back = ocean.wave(w, 3.5, 114).translated(0, y-4)
-    ocean.below(p, w, h, back, tint('#07699e' if night else '#4bbfe1', 68))
+    ocean.below(p, w, h, back, tint('#07699e' if night else '#70d6ea', 68 if night else 18))
     p.strokePath(back, ocean.stroke(tint('white', 210), 2.2))
     crest = ocean.wave(w, 4.4, 166).translated(0, y)
     sea = QLinearGradient(0, y, 0, h)
     # 深色背景用青蓝浪缘和透光带，水下不叠大面积的浅白色。
     stops = ((0,'#28e3db',218),(.045,'#1388c3',170),(.28,'#06487d',95),
              (.80,'#072c55',100),(1,'#07979d',160)) if night else (
-             (0,'#26b6db',218),(.028,'#67e1eb',148),(.13,'#d5f7fc',30),
-             (.43,'#73dcea',65),(.72,'#35b3d2',107),(.94,'#198cb9',156),(1,'#87daed',74))
+             (0,'#26b6db',218),(.028,'#67e1eb',148),(.13,'#edffff',116),
+             (.36,'#bff4fc',44),(.62,'#24acdc',120),(.80,'#036aa0',200),
+             (.94,'#087dad',213),(1,'#87daed',74))
     for k, ink, opacity in stops:
         sea.setColorAt(k, tint(ink,opacity))
     ocean.below(p,w,h,crest,sea)
@@ -71,7 +72,9 @@ def _water(p, w, h, y, night):
         beam.addPolygon(ocean.poly((x,y),(x+width,y),(x+width*1.6+dx,y+length),
                                    (x+dx-width*.5,y+length)))
         light = QLinearGradient(0,y,0,y+length)
-        light.setColorAt(0,tint('#51b1e5' if night else 'white',rng.uniform(70,172)))
+        # 主要水色由原生底色承载，光束不再用亮白覆盖文字。
+        light.setColorAt(0,tint('#51b1e5' if night else '#e1ffff',
+                                rng.uniform(70,172) if night else rng.uniform(42,110)))
         light.setColorAt(1,tint('white',0))
         p.fillPath(beam, light)
     for j in range(3):
@@ -289,8 +292,11 @@ class OceanFrame(CachedScene):
         self.water = self.water_key = None
         self.night = False
 
-    def suspend(self):
+    def pause_motion(self):
         self.school.stop()
+
+    def suspend(self):
+        self.pause_motion()
         self.hide()
 
     def dispose(self):

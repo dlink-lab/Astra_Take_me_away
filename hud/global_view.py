@@ -17,7 +17,7 @@ from transparent import background_color, hex_color, rgb
 # 手动导入与用户确认的本机切换共用同一套色值。
 PALETTES = {
     'cosmos': dict(variant='dark', surface='#000003', ink='#FFFFFF', accent='#339CFF', contrast=60),
-    'ocean': dict(variant='light', surface='#D5F7FC', ink='#0D2A3F', accent='#065C8C', contrast=45),
+    'ocean': dict(variant='light', surface='#C5F2FA', ink='#0D2A3F', accent='#065C8C', contrast=45),
 }
 
 # 星位间隔（秒）、流星与鱼群帧间隔（毫秒）。所有档位沿用同一份全尺寸绘制代码。

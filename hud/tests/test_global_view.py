@@ -28,8 +28,35 @@ class SceneAdaptationTests(unittest.TestCase):
         self.app = QApplication.instance() or QApplication([])
 
     @unittest.skipUnless(os.name=='nt','Windows global themes')
+    def test_inactive_visible_host_keeps_only_static_background(self):
+        with tempfile.TemporaryDirectory() as folder:
+            w = QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
+            try:
+                for scene,style in [('ocean','light'),('cosmos','black')]:
+                    w.set_global_view(scene)
+                    w._scene_host = 1
+                    w._scene_style = style
+                    w.capture_diagnostic = {'state':'connected'}
+                    w.host = dict(hwnd=1,pid=2)
+                    view = w.global_view
+                    bounds = dict(x=0,y=0,width=960,height=610)
+                    with patch('hud_qt.client_frame',side_effect=[bounds,None]), \
+                            patch.object(view,'isVisible',return_value=True), \
+                            patch.object(view,'pause_motion') as pause, \
+                            patch.object(view,'follow') as follow, patch.object(view,'suspend') as suspend:
+                        w._ui_hide()
+                        pause.assert_called_once()
+                        follow.assert_called_once()
+                        suspend.assert_not_called()
+                        w._ui_hide()
+                        suspend.assert_called_once()
+            finally:
+                w.close()
+                w.meter.db.close()
+
+    @unittest.skipUnless(os.name=='nt','Windows global themes')
     def test_stable_scenes_stop_desktop_reads_then_recheck_on_change(self):
-        for scene, color in [('cosmos','#000003'),('ocean','#D5F7FC')]:
+        for scene, color in [('cosmos','#000003'),('ocean','#C5F2FA')]:
             with self.subTest(scene=scene),tempfile.TemporaryDirectory() as folder:
                 w=QtHUDWindow(home=Path(folder)/'home',data=Path(folder)/'data',start_services=False)
                 try:
@@ -352,7 +379,7 @@ class SceneAdaptationTests(unittest.TestCase):
             self.assertEqual(theme_code(skin),prefix+':'+raw)
 
     @unittest.skipUnless(os.name=='nt','Windows preview menu')
-    def test_global_theme_menu_never_writes_host_or_copies_without_click(self):
+    def test_global_theme_menu_applies_host_palette_and_copies_only_on_click(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             w = QtHUDWindow(home=root/'home', data=root/'data', start_services=False)
@@ -401,8 +428,11 @@ class SceneAdaptationTests(unittest.TestCase):
                         clipboard.return_value.setText.assert_called_once_with(theme_code(skin))
                         press('打开 Codex 设置…')
                         self.assertEqual(open_url.call_args.args[0].toString(),'codex://settings')
-                        self.assertEqual(config.read_bytes(),source)
+                        self.assertIn(PALETTES[skin]['surface'].encode(),config.read_bytes())
+                        self.assertIn(b'# user choice',config.read_bytes())
                     click('关闭')
+                    self.assertIn(source,config.read_bytes())
+                    self.assertNotIn(b'surface =',config.read_bytes())
                     self.assertIsNone(w.global_view)
                     self.assertEqual(w.skin,'forest')
                 self.assertEqual(read_preferences(w.preferences_path)['display']['hidden_scene_tips'],['cosmos'])
